@@ -132,3 +132,8 @@ Reviewer ran the phone's 20 S9 rescuer cases against the local Q8_0 student 2 an
 - Structural hazard only, nobody hurt: 29 med / 14 low / 7 high → the frozen prompt has no rule. **User decision: med** (nobody found at all stays low). Enforced via generation prompt + validator, not the frozen system prompt.
 - Config `config-topup2.yaml`: `hard_case` mutator (#-id 3, id inside longer report / Uhr / lowercase 2, one-of-n unconscious 3, all fine → low 1, structural-only → med 1.5), rescuer-only, validator rules (12) urgency conventions, (13) no "no" for unmentioned people. Target 400 rows, dry run **$0.91** (balance $198.40).
 - When we next train: also drop/relabel the 12 inconsistent "all fine" rows in v2 before building v3.
+
+## 2026-11-28: top-up 2 (/bin/zsh.91) → training 3
+- `fb1bccb9`: +400 rows (2476). New rows: #-watch-id 53 (all 53 ids correct), id inside sentence / Uhr / lowercase 68 (67 with id), one-of-n unconscious 80 (74 others unknown), structural-only nobody hurt 23 (all med), all fine 30 low / 4 not.
+- v3 clean: 36 lang_hint repaired, 3 dropped (structure), 5 dropped (one unconscious + others "yes" not supported by transcript), urgency relabelled under the user's conventions (5 → low, 2 → med; rows mentioning a child, water, smoke, bleeding left alone) → **`data/train-v3-2468.jsonl`** → dataset `20586b84-9ff0-4632-b73d-2fb9b354a6c0`.
+- Training 3 (Qwen3.5-0.8B, same settings, $0.06): `91adb4de-46cc-4e39-a1c8-7ce7d0050b91`, running.
