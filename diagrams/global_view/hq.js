@@ -57,7 +57,9 @@
       const prop = z.status === 'proposed';
       const pts = z.polygon.map(([la, ln]) => project(la, ln)); screenPolys.push({ z, pts });
       c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath();
-      c.fillStyle = prop ? hatchFaint : hatch; c.fill();
+      let pat = prop ? hatchFaint : hatch;
+      if (z.hazard === 'water' && pat.setTransform) { pat.setTransform(new DOMMatrix().translateSelf((performance.now() / 90) % 8, 0)); }
+      c.fillStyle = pat; c.fill();
       c.strokeStyle = z.level === 'high' ? (z.outlook === 'now' ? P1 : P2) : GREY; c.lineWidth = z.level === 'high' ? 1.5 : 1;
       if (prop) c.setLineDash([5, 4]); c.stroke(); c.setLineDash([]);
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -230,6 +232,35 @@
     } catch (e) { HQ.status = 'offline'; HQ.data = null; }
   }
   poll(); setInterval(poll, 10000);
-  window.CAIRN_HQ = { drawZones, panel };
+  // ---------- Gemini proposals on the map: moves as marching arrows, re-prioritised cases ringed ----------
+  function postXY(id, project) { const p = SIM.POSTS.find((x) => x.id === id); return p ? project(p.lat, p.lng) : null; }
+  function drawProposals(c, project, now, valley) {
+    if (!live()) return;
+    (HQ.data.proposals || []).forEach((p) => {
+      const a = p.args || {}, appr = p.status === 'approved';
+      if (p.type === 'preposition') {
+        const A = postXY(a.from_post, project), B = postXY(a.to_post, project); if (!A || !B) return;
+        const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2 - Math.max(30, Math.hypot(B[0] - A[0], B[1] - A[1]) * 0.25);
+        c.strokeStyle = '#78a9ff'; c.lineWidth = appr ? 2 : 1.5; c.setLineDash(appr ? [] : [6, 5]); c.lineDashOffset = -now / 40;
+        c.beginPath(); c.moveTo(A[0], A[1]); c.quadraticCurveTo(mx, my, B[0], B[1]); c.stroke(); c.setLineDash([]);
+        const t = (now / 2600) % 1, x = (1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * mx + t * t * B[0], y = (1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * my + t * t * B[1];
+        c.fillStyle = '#78a9ff'; c.fillRect(x - 4, y - 4, 8, 8);
+        c.font = '12px ' + FONT; c.fillStyle = '#c6c6c6'; c.fillText(RES(a.resource) + (appr ? ' · approved' : ' · proposed'), mx + 6, my);
+      } else if (p.type === 'reprioritise' && valley) {
+        const ids = new Set(a.case_ids || []);
+        valley.cases.forEach((cs) => { if (cs.post !== a.post || !ids.has(cs.id)) return; const [x, y] = project(cs.lat, cs.lng);
+          c.strokeStyle = appr ? P1 : '#78a9ff'; c.lineWidth = 1.5; c.setLineDash([3, 3]); c.lineDashOffset = -now / 60;
+          c.beginPath(); c.arc(x, y, 9, 0, 6.283); c.stroke(); c.setLineDash([]); });
+      } else if (p.type === 'blind_spot' && a.post) {
+        const A = postXY(a.post, project); if (!A) return; const r = 26 + 4 * Math.sin(now / 700);
+        c.strokeStyle = '#8d8d8d'; c.lineWidth = 1; c.setLineDash([2, 4]); c.beginPath(); c.arc(A[0], A[1], r, 0, 6.283); c.stroke(); c.setLineDash([]);
+        c.font = '12px ' + FONT; c.fillStyle = '#8d8d8d'; c.fillText('blind spot?', A[0] + r + 4, A[1] - r + 8);
+      }
+    });
+    // ticker: a new Gemini assessment
+    const ts = (HQ.data.model || {}).last_assessed_ts;
+    if (ts && ts !== HQ.lastTs) { if (HQ.lastTs && window.CAIRN_TICK) CAIRN_TICK('Gemini · new assessment, ' + (HQ.data.proposals || []).filter((p) => p.status === 'pending').length + ' proposals', 'ai'); HQ.lastTs = ts; }
+  }
+  window.CAIRN_HQ = { drawZones, panel, drawProposals };
   panel(SIM.getSim());
 })();

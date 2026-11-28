@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAIRN Global View</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="config.example.js"></script>
 <script src="config.js"></script>
 <script src="http://localhost:8010/api/maps_config.js"></script>
@@ -31,6 +31,7 @@
     <div id="map"></div>
     <canvas id="base"></canvas>
     <canvas id="overlay"></canvas>
+    <div id="ticker" class="ticker" aria-live="polite"></div>
     <div class="legend">
       <span><i class="sym tri"></i>P1</span><span><i class="sym dia"></i>P2</span><span><i class="sym cir"></i>P3</span>
       <span><i class="ring"></i>Post, synced</span><span><i class="ring off"></i>Post, offline</span><span><i class="sym sq"></i>Rescue team</span><span>White outline = live case</span><span><i class="sym hatch"></i>Risk zone</span>

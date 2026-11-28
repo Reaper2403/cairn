@@ -82,8 +82,37 @@
       const r = await fetch(VALLEY_URL, { cache: 'no-store' }); if (!r.ok) throw 0;
       const j = await r.json();
       if (j.schema !== 'cairn.hqvalley.v1' || !j.uplink || !(j.posts || []).some((p) => p.has_data)) throw 0;
-      VAL.data = j; VAL.status = 'ok';
+      diffValley(j); VAL.data = j; VAL.status = 'ok';
     } catch (e) { VAL.status = 'offline'; VAL.data = null; }
+  }
+  // ---------- live change detection → map effects + event ticker (every effect = a real change in the synced data) ----------
+  const FX = [], TICK = [];
+  let prevCases = null;
+  const hhmm = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function tick(text, kind) {
+    TICK.unshift({ text: hhmm() + '  ' + text, kind }); TICK.length = Math.min(TICK.length, 7);
+    const el = document.getElementById('ticker'); if (!el) return;
+    el.innerHTML = TICK.map((t) => '<div class="tk ' + t.kind + '">' + t.text.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])) + '</div>').join('');
+  }
+  window.CAIRN_TICK = tick;
+  function diffValley(j) {
+    const now = performance.now(), cur = new Map(j.cases.map((c) => [c.post + '/' + c.id, c]));
+    if (prevCases) {
+      const per = {};
+      cur.forEach((c, k) => {
+        const p = prevCases.get(k), b = per[c.post] = per[c.post] || { n: 0, p1: 0, up: [], done: [] };
+        if (!p) { if (c.open) { b.n++; if (c.priority === 1) b.p1++; if (FX.length < 80) FX.push({ k: 'new', lat: c.lat, lng: c.lng, pr: c.priority, start: now + Math.random() * 1500 }); } }
+        else if (p.open && !c.open) { b.done.push(c.id); FX.push({ k: 'reached', lat: c.lat, lng: c.lng, start: now + Math.random() * 1500 }); }
+        else if (c.open && c.priority < p.priority) { b.up.push(c.id + '→P' + c.priority); FX.push({ k: 'up', lat: c.lat, lng: c.lng, pr: c.priority, start: now + Math.random() * 1500 }); }
+      });
+      Object.entries(per).forEach(([post, b]) => {
+        const sim = (j.posts.find((x) => x.post === post) || {}).simulated ? ' (sim)' : '';
+        if (b.n) tick(post + sim + ' · ' + b.n + ' new case' + (b.n > 1 ? 's' : '') + (b.p1 ? ', ' + b.p1 + ' P1' : ''), b.p1 ? 'p1' : '');
+        if (b.up.length) tick(post + sim + ' · raised ' + b.up.slice(0, 3).join(', ') + (b.up.length > 3 ? ' +' + (b.up.length - 3) : ''), 'p1');
+        if (b.done.length) tick(post + sim + ' · ' + b.done.length + ' reached by a team', 'ok');
+      });
+    }
+    prevCases = cur;
   }
   pollValley(); setInterval(pollValley, 10000);
   const liveMode = () => VAL.status === 'ok';
@@ -202,6 +231,22 @@
     c.fill(); if (real) { c.strokeStyle = '#ffffff'; c.lineWidth = 1.25; c.stroke(); }
   }
   const pulses = [];
+  function drawFX(c, S, now) {
+    // P1 urgency: a slow breathing halo on every open P1 case (only P1: grey-first rule)
+    if (S.live) S.open.forEach((v) => { if (v.pr !== 1 || v.live) return;
+      const ph = ((now / 1800) + (hashId(v.id) % 100) / 100) % 1, [x, y] = project(v.lat, v.lng);
+      c.globalAlpha = 0.5 * (1 - ph); c.strokeStyle = C.p1; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 6 + ph * 9, 0, 6.283); c.stroke(); });
+    c.globalAlpha = 1;
+    for (let i = FX.length - 1; i >= 0; i--) {
+      const f = FX[i], k = (now - f.start) / 2200; if (k < 0) continue; if (k > 1) { FX.splice(i, 1); continue; }
+      const [x, y] = project(f.lat, f.lng), col = f.k === 'reached' ? C.p3 : f.pr === 1 ? C.p1 : f.pr === 2 ? C.p2 : C.fg2;
+      c.strokeStyle = col; c.lineWidth = 2; c.globalAlpha = 1 - k;
+      if (f.k === 'new') { c.beginPath(); c.arc(x, y, 4 + k * 26, 0, 6.283); c.stroke(); }
+      else if (f.k === 'up') { [0, 0.35].forEach((o) => { const kk = Math.max(0, k - o); c.beginPath(); c.arc(x, y, 5 + kk * 22, 0, 6.283); c.stroke(); }); }
+      else { c.beginPath(); c.arc(x, y, 24 - k * 18, 0, 6.283); c.stroke(); c.beginPath(); c.moveTo(x - 4, y); c.lineTo(x - 1, y + 3); c.lineTo(x + 5, y - 4); c.stroke(); }
+    }
+    c.globalAlpha = 1;
+  }
   function drawOverlay(S, now) {
     const c = octx; c.clearRect(0, 0, W, H);
     const [hx, hy] = project(HQ.lat, HQ.lng);
@@ -210,6 +255,8 @@
     S.seen.forEach((v) => { if (!v.live && v.resolve <= S.ls[v.post]) { const [x, y] = project(v.lat, v.lng); c.fillStyle = '#3a3a3a'; c.fillRect(x - 1, y - 1, 2, 2); } });
     if (window.CAIRN_HQ) CAIRN_HQ.drawZones(c, project);
     ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, 1); } }));
+    if (window.CAIRN_HQ && CAIRN_HQ.drawProposals) CAIRN_HQ.drawProposals(c, project, now, S.live ? VAL.data : null);
+    drawFX(c, S, now);
     // live post anchor + live cases (white outline = real; channel sim = plain)
     if (LIVE.status === 'ok') {
       // inset: the live cases sit within 150 m of the anchor, too small at valley scale
@@ -235,8 +282,11 @@
     for (let i = pulses.length - 1; i >= 0; i--) {
       const pl = pulses[i], k = (now - pl.start) / 1600; if (k > 1.6) { pulses.splice(i, 1); continue; }
       const p = POSTS[pl.post], [x, y] = project(p.lat, p.lng), e = Math.min(1, k), fade = k > 1 ? 1 - (k - 1) / 0.6 : 1;
-      c.globalAlpha = fade; c.strokeStyle = C.accent; c.lineWidth = 1.5;
+      c.globalAlpha = fade * 0.5; c.strokeStyle = C.accent; c.lineWidth = 1;
       c.beginPath(); c.moveTo(x, y); c.lineTo(x + (hx - x) * e, y + (hy - y) * e); c.stroke();
+      c.globalAlpha = fade; c.fillStyle = C.accent;   // data packets: more rows = more packets
+      const np = Math.min(8, 2 + Math.round(Math.log10(1 + pl.n) * 2));
+      for (let q = 0; q < np; q++) { const u = (k * 1.25 - q * 0.09); if (u < 0 || u > 1) continue; c.beginPath(); c.arc(x + (hx - x) * u, y + (hy - y) * u, 2.6, 0, 6.283); c.fill(); }
       c.fillStyle = C.accent; c.font = '13px ' + FONT; c.fillText('+' + fmtN(pl.n) + ' events', (x + hx) / 2 + 8, (y + hy) / 2 - 4);
       c.globalAlpha = 1;
     }
@@ -246,6 +296,8 @@
       c.fillStyle = C.s1; c.beginPath(); c.arc(x, y, 10, 0, 6.283); c.fill();
       c.lineWidth = 2; c.strokeStyle = st.live && st.on ? '#ffffff' : st.on ? C.fg2 : C.off; c.setLineDash(st.on ? [] : [3, 3]);
       c.beginPath(); c.arc(x, y, 10, 0, 6.283); c.stroke(); c.setLineDash([]);
+      if (!st.on && st.ago != null) { const f = Math.min(1, st.ago / 30); c.strokeStyle = f >= 1 ? C.p2 : C.muted; c.lineWidth = 3;
+        c.globalAlpha = f >= 1 ? 0.55 + 0.45 * Math.sin(now / 500) : 1; c.beginPath(); c.arc(x, y, 15, -Math.PI / 2, -Math.PI / 2 + f * 6.283); c.stroke(); c.globalAlpha = 1; }
       c.fillStyle = st.on ? C.fg : C.muted; c.font = '600 12px ' + FONT; c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 4); c.textAlign = 'left';
       const lx = x + p.lab[0], ly = y + p.lab[1];
       c.font = '600 13px ' + FONT; c.fillStyle = C.fg; c.fillText(p.id + ' ' + p.name, lx, ly);
@@ -394,7 +446,7 @@
     if (playing) { simT += dt; if (simT >= T_END) { simT = 0; prevLs = POSTS.map(() => -1); prevEv = 0; } scrub.value = simT; }
     const S = snapshot(simT);
     let jumped = false;
-    if (S.live) POSTS.forEach((p, i) => { const r = S.per[i].rows || 0; if (prevRows[i] != null && r > prevRows[i]) { pulses.push({ post: i, start: now, n: r - prevRows[i] }); jumped = true; } prevRows[i] = r; });
+    if (S.live) POSTS.forEach((p, i) => { const r = S.per[i].rows || 0; if (prevRows[i] != null && r > prevRows[i]) { pulses.push({ post: i, start: now, n: r - prevRows[i] }); jumped = true; if (r - prevRows[i] > 200) tick(p.id + (S.per[i].sim ? ' (sim)' : '') + ' · uplink back, synced +' + fmtN(r - prevRows[i]) + ' events', 'sync'); } prevRows[i] = r; });
     else POSTS.forEach((p, i) => {
       if (S.ls[i] - prevLs[i] > 1.5) { pulses.push({ post: i, start: now, n: evAt(p, S.ls[i]) - evAt(p, prevLs[i]) }); jumped = true; }
       prevLs[i] = S.ls[i];
