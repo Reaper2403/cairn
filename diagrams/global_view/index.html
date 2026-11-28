@@ -32,7 +32,7 @@
     <canvas id="overlay"></canvas>
     <div class="legend">
       <span><i class="sym tri"></i>P1</span><span><i class="sym dia"></i>P2</span><span><i class="sym cir"></i>P3</span>
-      <span><i class="ring"></i>Post, synced</span><span><i class="ring off"></i>Post, offline</span><span><i class="sym sq"></i>Rescue team</span><span>White outline = live case</span>
+      <span><i class="ring"></i>Post, synced</span><span><i class="ring off"></i>Post, offline</span><span><i class="sym sq"></i>Rescue team</span><span>White outline = live case</span><span><i class="sym hatch"></i>Risk zone</span>
     </div>
   </div>
 
@@ -42,17 +42,26 @@
       <div id="postlist"></div>
     </div>
     <div class="card plan">
-      <h3>HQ plan · Gemini <span class="muted">simulated proposals</span></h3>
+      <h3>Situation · Gemini <span class="muted" id="hqmode">simulated</span></h3>
       <p id="situation"></p>
+      <p id="sources"></p>
       <ol id="plan"></ol>
     </div>
+    <details class="card concept">
+      <summary>Missing-person matching · concept <span class="muted">(not running)</span></summary>
+      <ul>
+        <li><b>Inquiry #F-001</b> · "Erika Musterfrau", 80–89, walker → case 4DD3 at cc-5 (age band, mobility aid, area) · conf. 0.62</li>
+        <li><b>Inquiry #F-002</b> · "Max Mustermann", 30–39 → case S-031 at cc-3 (area, language) · conf. 0.41</li>
+      </ul>
+      <p class="muted">Fictional examples. Health data is special-category (GDPR Art. 9): would need a legal basis, anonymised matching, and a human check before any family is contacted.</p>
+    </details>
   </aside>
 </main>
 
 <section class="charts">
   <div class="card"><h3>Is the caseload growing?</h3><div id="c-area" class="chart"></div></div>
   <div class="card"><h3>Are we reaching people fast enough?</h3><div id="c-hist" class="chart"></div></div>
-  <div class="card"><h3>Who is deciding?</h3><div id="c-donut" class="chart"></div></div>
+  <div class="card health"><h3>Edge model health <span class="muted" id="healthmode">HQ review of post decisions · last 2 h · simulated</span></h3><div id="health"></div></div>
 </section>
 
 <section class="bottom">
@@ -69,5 +78,6 @@
   </div>
 </section>
 <script src="sim.js"></script>
+<script src="hq.js"></script>
 </body>
 </html>

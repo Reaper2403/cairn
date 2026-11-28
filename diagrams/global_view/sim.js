@@ -165,6 +165,7 @@
     // closed cases faint, then open P3, P2, P1 on top
     const ord = [3, 2, 1];
     S.seen.forEach((v) => { if (!v.live && v.resolve <= S.ls[v.post]) { const [x, y] = project(v.lat, v.lng); c.fillStyle = '#3a3a3a'; c.fillRect(x - 1, y - 1, 2, 2); } });
+    if (window.CAIRN_HQ) CAIRN_HQ.drawZones(c, project);
     ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, 1); } }));
     // live post anchor + live cases (white outline = real; channel sim = plain)
     if (LIVE.status === 'ok') {
@@ -297,7 +298,7 @@
       M({ bar: { groupWidth: '82%' }, hAxis: Object.assign({}, CB.hAxis, { title: 'minutes to first contact (target < 5)', titleTextStyle: { color: C.muted, fontSize: 13, italic: false } }), chartArea: { left: 40, top: 8, right: 8, bottom: 40 } }));
     const dc = { A0: 0, A1: 0, A2: 0 }; S.seen.forEach((v) => { if (v.dec) dc[v.dec]++; });
     if (LIVE.status === 'ok' && LIVE.data.decisions) ['A0', 'A1', 'A2'].forEach((k) => dc[k] += LIVE.data.decisions[k] || 0);
-    CH.donut.draw(G.arrayToDataTable([['level', 'n'], ['A0 model alone', dc.A0], ['A1 human confirms', dc.A1], ['A2 human decides', dc.A2]]),
+    if (CH.donut) CH.donut.draw(G.arrayToDataTable([['level', 'n'], ['A0 model alone', dc.A0], ['A1 human confirms', dc.A1], ['A2 human decides', dc.A2]]),
       Object.assign({}, CB, { pieHole: 0.62, colors: [C.series[0], C.series[1], C.series[2]], pieSliceBorderColor: C.s1, pieSliceText: 'none',
         chartArea: { left: 8, top: 4, right: 8, bottom: 4 }, legend: { position: 'right', alignment: 'center', textStyle: { color: C.fg2, fontSize: 13 } } }));
   }
@@ -305,10 +306,10 @@
     google.charts.load('current', { packages: ['corechart'] });
     google.charts.setOnLoadCallback(() => {
       const G = google.visualization;
-      CH.area = new G.AreaChart($('c-area')); CH.hist = new G.ColumnChart($('c-hist')); CH.donut = new G.PieChart($('c-donut'));
+      CH.area = new G.AreaChart($('c-area')); CH.hist = new G.ColumnChart($('c-hist')); if ($('c-donut')) CH.donut = new G.PieChart($('c-donut'));
       chartsReady = true; drawCharts(snapshot(simT));
     });
-  } else ['c-area', 'c-hist', 'c-donut'].forEach((id) => { $(id).innerHTML = '<div class="nochart">Google Charts unavailable (offline)</div>'; });
+  } else ['c-area', 'c-hist'].forEach((id) => { $(id).innerHTML = '<div class="nochart">Google Charts unavailable (offline)</div>'; });
 
   // ---------- sparkline + schedule ----------
   const spark = [], sctx = $('spark').getContext('2d');
@@ -349,7 +350,7 @@
     if (sparkAcc > 0.25) { spark.push(Math.max(0, (S.ev - prevEv) / sparkAcc)); if (spark.length > 120) spark.shift(); prevEv = S.ev; $('ingestnow').textContent = fmtN(Math.round(spark[spark.length - 1])) + ' rows/s'; sparkAcc = 0; drawSpark(); }
     updatePanels(S); drawOverlay(S, now); drawSched(simT);
     if (jumped || now - lastChart > 3000) { drawCharts(S); lastChart = now; }
-    if (jumped || Math.abs(simT - lastPlan) > 5 || LIVE.status !== lastLive) { plan(S); lastPlan = simT; lastLive = LIVE.status; }
+    if (jumped || Math.abs(simT - lastPlan) > 5 || LIVE.status !== lastLive) { (window.CAIRN_HQ ? CAIRN_HQ.panel(S) : plan(S)); lastPlan = simT; lastLive = LIVE.status; }
     requestAnimationFrame(frame);
   }
 
@@ -362,6 +363,7 @@
     const gmap = new google.maps.Map(el, { center: { lat: 50.545, lng: 7.12 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, backgroundColor: C.land });
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
+  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, fmtClock, project, ANCHOR, getSim: () => snapshot(simT) };
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');

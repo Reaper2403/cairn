@@ -60,3 +60,6 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - Hotspot device limit; noisy hall breaking speech-to-text (keep a typed fallback).
 - Agent mistakes live: validate every tool call against the case store; keep the stub fallback.
 - Disk: internal ~18 GB free; big files on the SD card (`CLAUDE.md`).
+
+**Global HQ layer (`docs/layers/GLOBAL.md`, FROZEN; built last):**
+- [ ] G0 dashboard: risk zones, Situation card, Edge model health, missing-persons concept · [ ] G1 HQ API skeleton · [ ] G2 ClickHouse query tools · [ ] G3 Neon fusion loop · [ ] G4 sources (Tavily PDFs/images) · [ ] G5 approve + overlay · [ ] G6 audit sampler · [ ] G7 review + Distil top-up export · [ ] G8 (opt, needs COMMAND change) hq_outbox

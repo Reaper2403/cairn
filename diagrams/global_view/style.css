@@ -20,7 +20,7 @@ header{display:flex;align-items:center;gap:16px;height:28px}
 .kpi b{font-size:30px;font-weight:600;line-height:1.15}
 .kpi em{font-style:normal;font-size:13px;color:var(--muted);padding-bottom:5px}
 .kpi.alarm b{color:var(--p1)}
-main{display:grid;grid-template-columns:1fr 520px;gap:8px;height:576px}
+main{display:grid;grid-template-columns:1fr 520px;gap:8px;height:592px}
 .mapwrap{position:relative;padding:0;overflow:hidden;background:#1c1c1c}
 #map,#base,#overlay{position:absolute;inset:0;width:100%;height:100%}
 #map{display:none}
@@ -34,7 +34,7 @@ main{display:grid;grid-template-columns:1fr 520px;gap:8px;height:576px}
 .ring{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid var(--fg2);margin-right:6px;vertical-align:-1px}
 .ring.off{border:2px dashed var(--off)}
 aside{display:flex;flex-direction:column;gap:8px;min-height:0}
-.post{display:grid;grid-template-columns:18px 1fr 96px 52px;align-items:center;gap:8px;padding:3px 0;font-size:14px;border-top:1px solid var(--border);color:var(--fg2)}
+.post{display:grid;grid-template-columns:18px 1fr 96px 52px;align-items:center;gap:8px;padding:2px 0;font-size:14px;border-top:1px solid var(--border);color:var(--fg2)}
 .post:first-child{border-top:0}
 .post .s{width:11px;height:11px;border-radius:50%;border:2px solid var(--fg2)}
 .post.off .s{border:2px dashed var(--off)}
@@ -46,7 +46,7 @@ aside{display:flex;flex-direction:column;gap:8px;min-height:0}
 .plan{flex:1;min-height:0;overflow:hidden}
 #situation{margin:0 0 8px;color:var(--fg2);font-size:13px}
 #plan{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-#plan li{background:var(--s2);border:1px solid var(--border);padding:8px 12px;display:grid;grid-template-columns:1fr auto;gap:2px 12px}
+#plan li{background:var(--s2);border:1px solid var(--border);padding:6px 10px;display:grid;grid-template-columns:1fr auto;gap:2px 12px}
 #plan li>span:not(.btns){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #plan .act{font-weight:600;color:var(--fg)}
 #plan .why,#plan .eff{font-size:13px;color:var(--fg2)}
@@ -56,7 +56,7 @@ aside{display:flex;flex-direction:column;gap:8px;min-height:0}
 .btn{background:var(--s1);color:var(--fg);border:1px solid var(--border);border-radius:2px;padding:2px 10px;font:13px inherit;font-family:inherit;cursor:pointer}
 .btn.pri{border-color:var(--accent);color:var(--accent)}
 .btn:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:1px}
-.charts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;height:178px}
+.charts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;height:168px}
 .charts .card{padding-bottom:4px}
 .chart{width:100%;height:calc(100% - 26px)}
 .bottom{display:grid;grid-template-columns:1fr 520px;gap:8px}
@@ -80,3 +80,21 @@ button#play{background:var(--s2);color:var(--fg);border:1px solid var(--border);
 .post.live .s{border:2px solid #fff}
 .post.live.off .s{border:2px dashed var(--off)}
 .livetag{border:1px solid #fff;color:#fff;font-size:12px;font-weight:600;padding:0 5px}
+#sources{margin:0 0 8px;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.concept{padding:8px 16px;width:100%}
+.concept summary{font-size:14px;color:var(--fg2);cursor:pointer}
+.concept ul{margin:8px 0;padding-left:18px;font-size:13px;color:var(--fg2)}
+.concept p{margin:0;font-size:13px}
+.sym.hatch{width:12px;height:10px;border:1px solid var(--fg2);background:repeating-linear-gradient(45deg,#8d8d8d 0 1px,transparent 1px 4px)}
+.health table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.health td,.health th{padding:1px 4px;text-align:right;color:var(--fg2);font-weight:400}
+.health th{color:var(--muted)}
+.health td:first-child,.health th:first-child{text-align:left}
+.health tr.live td:first-child{color:var(--fg);font-weight:600}
+.health .bar{display:inline-block;height:6px;background:var(--accent);vertical-align:middle;margin-right:6px}
+.health .topup{margin:4px 0 0;font-size:13px;color:var(--fg2)}
+.health h3 .muted{font-size:13px}
+.ztip{position:absolute;z-index:4;max-width:300px;background:var(--s1);border:1px solid var(--border);padding:8px 12px;font-size:13px;color:var(--fg2);pointer-events:none;display:none}
+.ztip b{color:var(--fg)}
+.ltag{border:1px solid #fff;color:#fff;font-size:12px;padding:0 4px;margin-left:6px}
+.health td,.health th{padding:0 4px}.health h3{margin-bottom:4px}
