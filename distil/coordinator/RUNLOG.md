@@ -39,3 +39,4 @@ Skipped for speed (hackathon skill): blind review of smokes (I read them myself)
 - 2026-11-28 ~19:00: the iCloud Desktop & Documents move took the repo away; it's now at ~/Developer/BBH 2026. Platform jobs unaffected.
 - score_coord.py (deterministic metrics, same for every model). Teacher on the frozen test: exact 0.441/0.500, tools 0.596/0.610, priority 0.934, request_human recall 0.769/0.782, rule errors 2.2%.
 - Base Qwen3.5-2B (untrained, Q4_K_M, llama-server, thinking off) on the frozen test: exact 0.059, tools 0.096, priority 0.507, request_human recall 0.103, rule errors 10.3%.
+- Base Qwen3.5-4B (untrained, Q4_K_M): exact 0.081, tools 0.081, priority 0.765, request_human recall 0.090, rule errors 16.2%.
