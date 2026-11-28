@@ -44,3 +44,4 @@ Skipped for speed (hackathon skill): blind review of smokes (I read them myself)
 - 20:36Z: the platform said it's fixed; jobs 62ae4361/d11fc584 were stuck at 'Launching managed job', so I cancelled them. Resubmit #3 (dry-run $0.36 each): 4B e4b30401-5bba-44f7-a6f7-556fc1b4c25f · 2B 2af0a792-d00f-4169-ad8a-347dcfd7b3d7. Spent: $33.93
 - 20:54Z Distil (Maciej, Slack): the config bug is fixed, but the cluster is short of GPUs, so 'Launching managed job' = queued for a GPU. Keeping e4b30401 / 2af0a792; no more resubmits.
 - 20:57Z: the user cancelled both (e4b30401, 2af0a792) while they waited for GPUs. No Coordinator training is running now.
+- 21:01Z: the user confirmed a resubmit (#4), same Dataset and configs (dry-run $0.36 each): 4B 184db6d0-8b31-4e73-a2f8-1ac4e25ea658 · 2B ce4003a0-8042-4a1e-902f-153533846a80. Leave them in the GPU queue; no more cancels. Spent: $34.65
