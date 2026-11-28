@@ -222,3 +222,24 @@ def test_gemini_disagreement_flag(server, monkeypatch):
     assert flag and flag["text"].startswith("Gemini suggests: update_case(P2)")
     assert hub.store.case("4DD0")["priority"] == 1  # never auto-executed
     g.uplink = False
+
+
+def test_release_resumes_even_if_model_forgets(server):
+    """'Give back to AI' must not depend on the model choosing resume_autopilot (safety net)."""
+    async def no_resume(inp):
+        return "{}", [{"name": "update_case", "arguments": {"id": "4DD0", "priority": 2, "reason": "trapped"}}]
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
+        await asyncio.sleep(0.5)
+        server.hub.coordinator.call_model = no_resume
+        server.call(server.hub.dash_op, {"op": "take_over", "case_id": "4DD0"})
+        server.call(server.hub.dash_op, {"op": "release", "case_id": "4DD0"})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        assert c["autopilot"] is True and c["owner"] is None
+        d = server.hub.store.all("decision")[-1]
+        assert d["source"] == "model" and "resume_autopilot" in [x["name"] for x in d["calls"]]
+        await ph.close()
+    asyncio.run(go())

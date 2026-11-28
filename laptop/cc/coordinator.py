@@ -140,6 +140,12 @@ class Coordinator:
             if verdicts and all(v["verdict"] != "ok" for v in verdicts):
                 fallback_reason = "all calls rejected"
                 calls = None
+        if calls is not None and event.get("type") == "released" and not any(
+                v["call"]["name"] == "resume_autopilot" and v["verdict"] == "ok" for v in verdicts):
+            # safety net: "Give back to AI" must not depend on the model choosing resume_autopilot
+            calls = calls + [c for c in rule_calls(event, case, teams) if c["name"] == "resume_autopilot"]
+            verdicts = validate(calls, case, teams, case_ids)
+            fallback_reason = "safety rule added resume_autopilot"
         if calls is None:
             source = "rule"
             calls = rule_calls(event, case, teams)
