@@ -146,6 +146,8 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
         return "rejected:unknown_team"
     if n == "brief_team" and str(a["team"]) not in free_ids:
         return "rejected:team_not_free"  # never propose a busy or offline team
+    if n == "play_phrase" and a.get("phrase_id") in ("HELP_COMING", "RESCUERS_CLOSE", "RESCUERS_MINUTES") and not case.get("has_task"):
+        return "rejected:no_team_assigned"  # never promise help before a team is assigned
     if n == "play_phrase" and a["lang"] != lang:
         return "rejected:wrong_lang"
     if n in VICTIM_TOOLS and case.get("channel") == "report":

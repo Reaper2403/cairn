@@ -405,7 +405,7 @@ class Hub:
     def take_over(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
         if c:
-            c["owner"], c["autopilot"] = by, False
+            c["owner"], c["autopilot"], c["taken_ts"] = by, False, int(time.time())
             executor.add_history(c, f"taken over by {by}")
             self.store.save_case(c)
 
@@ -546,7 +546,7 @@ class Hub:
                               "clips": c.get("clips", [])[-5:], "gemini": c.get("gemini_flag"),
                               "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript"),
                               "answers": c.get("answers") or {}, "place": self._place(c),
-                              "label": self.label(c), "journey": c.get("journey") or [],
+                              "label": self.label(c), "taken_s": int(time.time() - c["taken_ts"]) if c.get("taken_ts") and not c.get("autopilot", True) else None, "journey": c.get("journey") or [],
                               "last_contact_s": int(time.time() - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
                               "age_s": int(time.time() - (c.get("created_ts") or time.time())),
                               "team": (self.store.get("task", c["has_task"]) or {}).get("team_id") if c.get("has_task") else None})
@@ -602,6 +602,17 @@ class Hub:
             executor.decide_approval(self, op["approval_id"], True)
         elif o == "decline":
             executor.decide_approval(self, op["approval_id"], False)
+        elif o == "send_team":  # manual dispatch by the operator (a human decided: no approval card)
+            c, t = self.store.case(op["case_id"]), self.store.get("team", str(op.get("team")))
+            if c and t and t.get("status") == "free" and not c.get("has_task"):
+                executor.journey(c, "decision", "operator", f"Sent Team {t['team_id']} manually")
+                executor.create_task(self, c, str(t["team_id"]), f"{c['case_id']}: {c.get('reason') or 'check victim'}"[:200], c.get("priority") or 2)
+                self.store.save_case(c)
+        elif o == "touch":  # operator still talking: reset the take-over nudge
+            c = self.store.case(op["case_id"])
+            if c:
+                c["taken_ts"] = int(time.time())
+                self.store.save_case(c)
         elif o == "hq_approve":
             self.hqlink.approve(op["hq_id"], op.get("team"))
         elif o == "hq_decline":
@@ -819,6 +830,17 @@ def create_app(data_dir=None, enable_chdb=True, use_model=True, start_bg=True) -
             sql += " WHERE " + " AND ".join(where)
         sql += f" ORDER BY version DESC LIMIT {int(limit)}"
         return await asyncio.to_thread(hub.log.query, sql)
+
+    @app.get("/api/hq_case/{cid}")
+    async def hq_case(cid: str):
+        """One case's hops for HQ (structured only, no transcripts or voice)."""
+        c = hub.store.case(cid)
+        if not c:
+            raise HTTPException(404)
+        hop = {"task": "team_assigned", "accepted": "en_route", "done": "reached"}
+        return JSONResponse({"id": cid, "label": hub.label(c), "priority": c.get("priority"), "state": c.get("state"),
+                             "hops": [{"t": j["ts"], "hop": hop.get(j["step"], j["step"]), "text": (j.get("text") or "")[:100], "by": j["by"]}
+                                      for j in c.get("journey") or []]}, headers={"Access-Control-Allow-Origin": "*"})
 
     @app.get("/api/hq_feed")
     async def hq_feed():

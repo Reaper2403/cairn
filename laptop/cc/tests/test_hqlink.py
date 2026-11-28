@@ -34,7 +34,7 @@ def test_poll_creates_cards_once_and_asks_for_own_post(server):
     reqs = hub.dash_state()["hq"]["requests"]
     assert [r["kind"] for r in reqs] == ["team", "info"]
     assert reqs[0]["text"].startswith("HQ request: send 1 rescue team to Bad Neuenahr.") and "life-threatening (P1)" in reqs[0]["text"]
-    assert feed(server)["hq_requests"] == []  # pending items are not reported up
+    assert [x["status"] for x in feed(server)["hq_requests"]] == ["received", "received"]
 
 
 def test_approve_briefs_team_and_done_flows_up(server):
@@ -69,3 +69,18 @@ def test_decline_with_reason(server):
 def test_poller_idle_while_uplink_off(server):
     assert server.hub.globalsvc.uplink is False
     assert server.hub.hqlink.last_poll_ts is None
+
+
+def test_outbox_v2_shape_and_hq_case(server):
+    hub = server.hub
+    hub.store.new_case("4DD0", "watch", "P1")
+    hub.hqlink.ingest([{"request_id": "r-9", "kind": "preposition", "title": "Send 1 team", "detail": "18 P1 at cc-4", "case_ids": [],
+                        "resource": "team 1", "to_post": "cc-4", "approved_ts": 1, "approved_by": "HQ duty officer"}])
+    r = hub.hqlink.get("r-9")
+    assert r["kind"] == "team" and "Bad Neuenahr-Ahrweiler" in r["text"]
+    from cc import executor
+    c = hub.store.case("4DD0")
+    executor.journey(c, "found", "rescuer phone P1", "watch heard")
+    hub.store.save_case(c)
+    d = json.loads(urllib.request.urlopen(f"{server.http}/api/hq_case/4DD0").read())
+    assert d["hops"][0]["hop"] == "found" and d["label"] == "Case 4DD0 · Sinzig"

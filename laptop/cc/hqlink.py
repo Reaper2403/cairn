@@ -79,7 +79,22 @@ class HQLink:
                 "pending": sum(1 for r in self.requests() if r["status"] == "pending")}
 
     # ---- down: poll -------------------------------------------------------------------------------------------------
+    @staticmethod
+    def normalise(it: dict) -> dict:
+        """HQ outbox v2 ({request_id, kind, title, detail, case_ids, resource, to_post}) → {id, type, args, rationale}."""
+        if "request_id" not in it:
+            return it
+        a = {"case_ids": it.get("case_ids") or [], "to_post": it.get("to_post"), "resource": it.get("resource"),
+             "reason": it.get("detail"), "title": it.get("title")}
+        if it.get("kind") == "preposition":
+            a["from_post"] = config.SITE
+        if it.get("kind") == "reprioritise":
+            a.update(post=config.SITE, to_priority=it.get("to_priority", 1))
+        return {"id": it["request_id"], "type": it.get("kind"), "args": a, "rationale": it.get("detail"),
+                "approved_ts": it.get("approved_ts"), "approved_by": it.get("approved_by")}
+
     def ingest(self, items: list[dict]) -> int:
+        items = [self.normalise(i) for i in items]
         reqs = self.requests()
         seen = {r["hq_id"] for r in reqs}
         new = 0
@@ -135,7 +150,7 @@ class HQLink:
             hub.store.put("task", task)
             team.update(status="busy", task_id=task["task_id"])
             hub.store.put("team", team)
-            payload = {"task_id": task["task_id"], "team": str(team_id), "watch": "", "brief": task["brief"], "priority": 2}
+            payload = {"task_id": task["task_id"], "team": str(team_id), "watch": "", "brief": task["brief"], "priority": 2, "origin": "hq"}
             if team.get("simulated"):
                 hub.sim_task(payload)
             elif team.get("node"):
@@ -182,5 +197,6 @@ class HQLink:
             self._update(task["hq_id"], status="declined", reason="team declined", ts=int(time.time()))
 
     def feed(self) -> list[dict]:
-        return [{"hq_id": r["hq_id"], "status": r["status"], "reason": r.get("reason"), "team": r.get("team"),
-                 "case_id": r.get("case_id"), "ts": r.get("ts")} for r in self.requests() if r["status"] != "pending"]
+        return [{"hq_id": r["hq_id"], "request_id": r["hq_id"], "status": "received" if r["status"] == "pending" else r["status"],
+                 "reason": r.get("reason"), "note": r.get("reason"), "by": r.get("by"), "team": r.get("team"),
+                 "case_id": r.get("case_id"), "ts": r.get("ts") or r["received_ts"]} for r in self.requests()]

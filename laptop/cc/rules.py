@@ -152,8 +152,12 @@ def rule_calls(event: dict, case: dict, teams: list[dict]) -> list[dict]:
     # 3. trapped yes
     if et == "answer" and det.get("question_id") == "ARE_YOU_TRAPPED" and det.get("answer") == "yes":
         rows.append([("update_case", {"id": cid, "priority": 1, "reason": "trapped", "fields": {"trapped": "yes"}}),
-                     ("play_phrase", {"id": cid, "phrase_id": "HELP_COMING", "lang": lang}),
+                     ("play_phrase", {"id": cid, "phrase_id": "HELP_COMING" if case.get("has_task") else "WE_HEARD_YOU", "lang": lang}),
                      ("ask_victim", {"id": cid, "question_id": "ARE_YOU_HURT"})])
+    # 3a. breathing not normal → P1 at once
+    if (et == "answer" and det.get("question_id") == "BREATHING_OK" and det.get("answer") == "no") or (case.get("answers") or {}).get("BREATHING_OK") == "no":
+        rows.append([("update_case", {"id": cid, "priority": 1, "reason": "not breathing normally"}),
+                     ("request_human", {"id": cid, "reason": "not breathing normally"})])
     # 3b. unclear answer → human (MODELS.md validator rule: ambiguous speech)
     if et == "answer" and det.get("answer") == "unclear":
         rows.append([("request_human", {"id": cid, "reason": "unclear answer"})])
@@ -179,7 +183,7 @@ def rule_calls(event: dict, case: dict, teams: list[dict]) -> list[dict]:
     if et == "approval" and det.get("tool") == "brief_team" and det.get("status") == "declined":
         rows.append([("request_human", {"id": cid, "reason": "brief declined"})])
     # 6e. team free -> brief a P1 case without a team
-    if et == "team_free" and case.get("priority") == 1 and not case.get("has_task"):
+    if et in ("team_free", "unattended_p1") and case.get("priority") == 1 and not case.get("has_task"):
         t = next((t for t in teams if str(t["team_id"]) == str(det.get("team")) and t.get("status") == "free"), None) or pick_team(teams, case)
         if t:
             rows.append([("brief_team", {"team": str(t["team_id"]), "text": brief_text(case, w, case.get("reason") or "P1"), "priority": 1, "id": cid})])
@@ -216,7 +220,7 @@ def rule_calls(event: dict, case: dict, teams: list[dict]) -> list[dict]:
             del calls["update_case"]
     order = ["resume_autopilot", "update_case", "request_human", "play_phrase", "ask_victim", "set_checkin", "brief_team", "merge_reports"]
     if not case.get("autopilot", True) and "resume_autopilot" not in calls:
-        order = ["update_case", "request_human"]
+        order = ["update_case", "request_human", "brief_team"]  # a team proposal still needs the operator's OK
     if "resume_autopilot" in calls:
         order = ["resume_autopilot"]
     # don't re-request a human for the same reason

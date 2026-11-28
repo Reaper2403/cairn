@@ -104,6 +104,11 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
             continue
         call = v["call"]
         if v["autonomy"] == "A2":
+            dup = next((x for x in hub.store.all("approval") if x["status"] == "pending" and x["case_id"] == case["case_id"]
+                        and x["call"]["name"] == call["name"] and x["call"]["arguments"].get("team") == call["arguments"].get("team")), None)
+            if dup:  # same proposal already waiting: don't stack cards
+                executed.append({"index": i, "name": call["name"], "status": "approval", "approval_id": dup["approval_id"]})
+                continue
             ap = {"approval_id": new_id("ap-"), "decision_id": decision["decision_id"], "case_id": case["case_id"], "call": call,
                   "status": "pending", "by": None, "ts": int(now)}
             hub.store.put("approval", ap)
@@ -232,6 +237,11 @@ def task_ack(hub, task_id: str, status: str, note: str = ""):
                     {"done": "victim reached", "accepted": "on the way", "declined": "declined"}[status])
         if status == "done":
             case["state"] = "reached"
+            case["reason"], case["needs_human"] = "reached by team", False
+            for al in hub.store.all("alert"):
+                if al["case_id"] == case["case_id"] and not al.get("acked"):
+                    al["acked"] = True
+                    hub.store.put("alert", al)
             add_history(case, f"team {task['team_id']} reached victim")
         elif status == "declined":
             case["has_task"] = None
