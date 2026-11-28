@@ -1,0 +1,24 @@
+{
+ "voice_id": "NoJdNY6JTz-VJLwz",
+ "voice_name": "Max (Gradium catalogue, en-ca, calm measured)",
+ "source": "docs/layers/WATCH.md \u00a710",
+ "phrases": {
+  "HELP_COMING": "Help is coming. You are not alone.",
+  "STAY_STILL": "Stay where you are if it is safe.",
+  "MOVE_IF_HEAR": "If you can hear me, move your wrist.",
+  "ARE_YOU_OK": "Are you okay? Twist your wrist for yes. Move your hand up and down for no.",
+  "ARE_YOU_TRAPPED": "Are you trapped? Twist your wrist for yes. Move your hand up and down for no.",
+  "ARE_YOU_HURT": "Are you hurt? Twist your wrist for yes. Move your hand up and down for no.",
+  "CAN_YOU_MOVE": "Can you move? Twist your wrist for yes. Move your hand up and down for no.",
+  "ANYONE_WITH_YOU": "Is anyone with you? Twist your wrist for yes. Move your hand up and down for no.",
+  "BREATHING_OK": "Are you breathing normally? Twist your wrist for yes. Move your hand up and down for no.",
+  "RESCUERS_CLOSE": "Rescuers are close. Knock or shout when you hear them.",
+  "RESCUERS_MINUTES": "Rescuers are on their way.",
+  "COVER_MOUTH": "Cover your mouth and nose from dust.",
+  "GO_UP": "If water is rising and you can move, go upstairs.",
+  "SAVE_ENERGY": "Rest and save your energy. We are checking on you.",
+  "WE_HEARD_YOU": "We heard you. Help is on the way.",
+  "SPEAK_NOW": "Speak after the tone.",
+  "CHECKING_AGAIN": "We will check on you again soon."
+ }
+}

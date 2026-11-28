@@ -29,6 +29,7 @@ class GlobalSvc:
         self.gemini_flags = 0
         self._wake = asyncio.Event()
         self._ch = None
+        self._gemini_busy = False
 
     def status(self) -> dict:
         return {"uplink": self.uplink, "last_sync_ts": self.last_sync_ts, "synced_total": self.synced_total,
@@ -62,7 +63,10 @@ class GlobalSvc:
                 if now - self.last_tavily_ts >= config.TAVILY_EVERY_S:
                     self.last_tavily_ts = now
                     await self.tavily_once()
-                await self.gemini_step()
+                if self.gemini_q and not self._gemini_busy:
+                    self._gemini_busy = True
+                    t = asyncio.create_task(self.gemini_step())
+                    t.add_done_callback(lambda _: setattr(self, "_gemini_busy", False))
             except Exception as e:
                 self.last_error = f"{type(e).__name__}: {str(e)[:120]}"
                 self.hub.note(f"global service error: {self.last_error}")
@@ -227,6 +231,17 @@ def to_genai_schema(s: dict) -> dict:
     return out
 
 
+def _ints(v):
+    """GenAI returns numbers as floats; tools.json wants integers."""
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, dict):
+        return {k: _ints(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_ints(x) for x in v]
+    return v
+
+
 def gemini_calls(model_input: dict, system: str | None = None) -> list[dict]:
     from google import genai
     from google.genai import types
@@ -243,6 +258,6 @@ def gemini_calls(model_input: dict, system: str | None = None) -> list[dict]:
     for cand in r.candidates or []:
         for part in (cand.content.parts if cand.content else []) or []:
             if part.function_call:
-                calls.append({"name": part.function_call.name, "arguments": dict(part.function_call.args or {})})
+                calls.append({"name": part.function_call.name, "arguments": _ints(dict(part.function_call.args or {}))})
         break
     return calls

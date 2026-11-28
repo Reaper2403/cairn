@@ -158,3 +158,26 @@ def test_offline_outbox_redelivers_task(server):
         await ph2.wait_for(lambda x: x["type"] == "task")
         await ph2.close()
     asyncio.run(go())
+
+
+def test_gemini_disagreement_flag(server, monkeypatch):
+    """C13: a Gemini disagreement shows as a flag on the case (Gemini call stubbed; never executed)."""
+    import os
+
+    from cc import globalsvc
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(globalsvc, "gemini_calls", lambda inp: [{"name": "update_case", "arguments": {"id": "4DD0", "priority": 2}}])
+    hub = server.hub
+    g = hub.globalsvc
+    g.uplink = True
+    c = hub.store.new_case("4DD0", "watch", "P1")
+    c["priority"] = 1
+    hub.store.save_case(c)
+    d = {"decision_id": "d-1", "source": "model", "calls": [{"name": "update_case", "arguments": {"id": "4DD0", "priority": 1}}], "input": {}}
+    g.maybe_second_opinion(d, c)
+    assert len(g.gemini_q) == 1
+    server.call(g.gemini_step)
+    flag = hub.store.case("4DD0")["gemini_flag"]
+    assert flag and flag["text"].startswith("Gemini suggests: update_case(P2)")
+    assert hub.store.case("4DD0")["priority"] == 1  # never auto-executed
+    g.uplink = False

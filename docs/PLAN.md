@@ -21,9 +21,9 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] S12 (P2) Interpreter 0.8B on the phone · [ ] S13 (P3) 2B mini-coordinator on the phone
 
 **Command centre (hub): spec `docs/layers/COMMAND.md` (FROZEN) + `diagrams/command_scope.png`. Decisions C-D1…C-D6 approved the user (autonomy levels, Gemini role, chDB, dashboard tech, global layer in-doc, simulated Team 1):**
-- [ ] C1 FastAPI skeleton + `/ws/street` protocol (`mock_street.py`) · [ ] C2 case store + `case_view` · [ ] C3 `tools.json` + validator · [ ] C4 rule fallback + executor/approvals · [ ] C5 llama-server runner + fallback · [ ] C6 scheduler
-- [ ] C7 dashboard (approvals, buddy log, take-over, QR) · [ ] C8 judges' virtual watch `/v/<code>` · [ ] C9 simulated victims `ahr_street.json` (SIM badge) · [ ] C10 chDB event log
-- [ ] C11 uplink switch + ClickHouse Cloud sync · [ ] C12 Tavily updates + approval · [ ] C13 Gemini second opinion + scoring harness · [ ] C14 `gen_phrases.py` · [ ] C15 (ext) Vonage, HQ summary, trace export
+- [x] C1 FastAPI skeleton + `/ws/street` protocol (`mock_street.py`) · [x] C2 case store + `case_view` · [x] C3 `tools.json` + validator · [x] C4 rule fallback + executor/approvals · [ ] C5 llama-server runner + fallback (code + fallback done; not yet run against a GGUF) · [x] C6 scheduler
+- [x] C7 dashboard (approvals, buddy log, take-over, QR) · [x] C8 judges' virtual watch `/v/<code>` · [x] C9 simulated victims `ahr_street.json` (SIM badge) · [x] C10 chDB event log
+- [x] C11 uplink switch + ClickHouse Cloud sync · [x] C12 Tavily updates + approval · [x] C13 Gemini second opinion + scoring harness (no scores yet: test set empty) · [x] C14 `gen_phrases.py` (WAVs not committed; android/ belongs to the phone session) · [ ] C15 (ext) Vonage, HQ summary, trace export
 
 **P0: the core concept works without ML**
 - [ ] Command centre base without ML: **C1–C7** (protocol, case store, validator, rule fallback, scheduler, dashboard with buddy log + approvals). Rescuer UI is the phone app (S1–S9)
