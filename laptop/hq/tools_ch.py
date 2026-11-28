@@ -82,6 +82,37 @@ def _live_feed():
 _LAST_UP = {"feed": None, "ts": None}
 
 
+_TEAM_STATES = ("assigned", "accepted", "en_route", "on_way", "on_scene")
+_CONTACT_STEPS = ("contact", "answered", "answer", "reply", "contacted")
+
+
+def _current_incident(c: dict, feed_ts: float) -> dict:
+    """One live case reduced to its CURRENT incident. The post moves old hops into previous_journeys; older feeds don't,
+    so as a fallback the journey is split at its last 'found' hop. Contact and needs_human come from that incident only."""
+    c = dict(c)
+    j = sorted(c.get("journey") or [], key=lambda h: h.get("ts") or 0)
+    prev = list(c.get("previous_journeys") or [])
+    cut = max((i for i, h in enumerate(j) if h.get("step") == "found"), default=0)
+    if cut > 0:   # older incidents still inline: fold them into previous_journeys
+        prev.append({"closed_ts": j[cut - 1].get("ts"), "journey": j[:cut]})
+        j = j[cut:]
+    c["journey"], c["previous_journeys"] = j, prev
+    start = j[0]["ts"] if j and j[0].get("ts") else None
+    contact_hops = [h for h in j if h.get("step") in _CONTACT_STEPS]
+    fc = c.get("first_contact_s")
+    if contact_hops and start:
+        fc = contact_hops[0]["ts"] - start
+    elif start and fc is not None and feed_ts - fc < start - 5 and "last_answer_s" not in c:
+        fc = None   # first_contact_s is older than this incident: stale
+    c["contact_min"] = round(fc / 60, 1) if fc else None
+    la = c.get("last_answer_s")
+    c["answering"] = bool(contact_hops) or (la is not None and la < 600)
+    team = c.get("state") in _TEAM_STATES or any(h.get("step") in ("task", "approved", "assigned", "accepted", "on_way", "en_route") for h in j)
+    c["team_on_way"] = team
+    c["needs_human"] = bool(c.get("needs_human")) and not team
+    return c
+
+
 def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
     """The live post's feed (aggregates + case summaries) for LIVE_SITE. Offline-first: HQ only takes data the post sends
     while its HQ link (uplink) is on; with the link off HQ keeps the last copy and marks it with its age."""
@@ -101,14 +132,29 @@ def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
     site = config.LIVE_SITE
     cases[:] = [c for c in cases if c["post"] != site]
     for c in f.get("cases") or []:
+        c = _current_incident(c, f.get("ts") or now)
         lat, lng = approx_pos(site, c["id"], "sim" if c.get("channel") == "sim" else "P1")
         op = c.get("state") not in ("closed", "reached")   # same rule as the dashboard (sim.js liveOpen)
         cases.append({"id": c["id"], "post": site, "channel": c.get("channel"), "priority": c.get("priority") or 3, "state": c.get("state"), "open": op,
-                      "needs_human": bool(c.get("needs_human")), "body_state": None, "still_min": 0, "trapped": "unknown", "injury": [], "hazards": [],
-                      "first_ts": now - (c.get("last_seen_s") or 0), "last_ts": now, "contact_min": round(c["first_contact_s"] / 60, 1) if c.get("first_contact_s") else None,
+                      "needs_human": c["needs_human"], "body_state": None, "still_min": 0, "trapped": "unknown", "injury": [], "hazards": [],
+                      "first_ts": now - (c.get("last_seen_s") or 0), "last_ts": now, "contact_min": c["contact_min"], "answering": c["answering"],
+                      "team_on_way": c["team_on_way"],
                       "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim" or bool(c.get("simulated")), "live_feed": True})
     oc = [c for c in cases if c["post"] == site and c["open"]]
-    teams = f.get("teams") or []
+    teams = [dict(t) for t in f.get("teams") or []]
+    # a team named in an open case's current-incident task/accept hop is busy, whatever an older team row says
+    import re
+    on_task = set()
+    for c in f.get("cases") or []:
+        ci = _current_incident(c, f.get("ts") or now)
+        if ci.get("state") in ("closed", "reached") or not ci["team_on_way"]:
+            continue
+        for h in ci["journey"]:
+            if h.get("step") in ("task", "accepted", "assigned", "approved"):
+                on_task.update(re.findall(r"[Tt]eam\s*(\w+)", f"{h.get('text') or ''} {h.get('by') or ''}"))
+    for t in teams:
+        if str(t.get("id")) in on_task and t.get("status") != "busy":
+            t["status"] = "busy"
     age = 0.0 if link_on else round((now - (_LAST_UP["ts"] or now)) / 60, 1)
     posts[site].update({"has_data": True, "live_feed": True, "connected": link_on, "link": "on" if link_on else "off", "last_sync_age_min": age,
                         "p1_waiting_no_team": f.get("p1_waiting_no_team", (f.get("kpis") or {}).get("p1_waiting_no_team")), "located_total": len([c for c in cases if c["post"] == site]),
@@ -117,9 +163,8 @@ def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
                         "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
                         "teams_free": sum(1 for t in teams if t.get("status") == "free"), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
                         "events_per_min": f.get("events_per_min", 0)})
-    nh = f.get("needs_human", (f.get("kpis") or {}).get("needs_human"))
-    if nh is not None:
-        posts[site]["needs_human"] = nh
+    # needs_human / p1_waiting_no_team are derived from the same per-case state as the table (not the post's KPI copy)
+    posts[site]["p1_waiting_no_team"] = sum(1 for c in oc if c["priority"] == 1 and not c.get("team_on_way"))
 
 
 def _j(s, default):

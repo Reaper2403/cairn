@@ -50,6 +50,33 @@
   function hashId(id) { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
   // ONE definition of the live post's numbers, used by every panel (same rule as laptop/hq/tools_ch.py → Gemini input)
   const liveOpen = (c) => c.state !== 'closed' && c.state !== 'reached';
+  // Each live case reduced to its CURRENT incident (same rule as laptop/hq/tools_ch.py _current_incident): earlier
+  // incidents go to previous_journeys, contact comes from this incident only, a case with a team on the way needs no decision,
+  // and a team named in such a case's task hop is busy. Every panel and the Gemini input then read the same state.
+  const TEAM_STATES = ['assigned', 'accepted', 'en_route', 'on_way', 'on_scene'], TEAM_STEPS = ['task', 'approved', 'assigned', 'accepted', 'on_way', 'en_route'];
+  const CONTACT_STEPS = ['contact', 'answered', 'answer', 'reply', 'contacted'];
+  function normFeed(f) {
+    if (!f || !f.cases) return f;
+    const now = f.ts || Date.now() / 1000, onTask = new Set();
+    const cases = f.cases.map((c0) => {
+      const c = Object.assign({}, c0);
+      let j = (c.journey || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      const prev = (c.previous_journeys || []).slice(), cut = j.map((h) => h.step).lastIndexOf('found');
+      if (cut > 0) { prev.push({ closed_ts: j[cut - 1].ts, journey: j.slice(0, cut) }); j = j.slice(cut); }
+      c.journey = j; c.previous_journeys = prev;
+      const start = j.length ? j[0].ts : null, ch = j.filter((h) => CONTACT_STEPS.includes(h.step));
+      if (ch.length && start) c.first_contact_s = ch[0].ts - start;
+      else if (start && c.first_contact_s != null && now - c.first_contact_s < start - 5 && c.last_answer_s == null) c.first_contact_s = null;
+      const team = TEAM_STATES.includes(c.state) || j.some((h) => TEAM_STEPS.includes(h.step));
+      c.team_on_way = team; c.needs_human = !!c.needs_human && !team;
+      if (team && liveOpen(c)) j.filter((h) => TEAM_STEPS.includes(h.step)).forEach((h) => ((h.text || '') + ' ' + (h.by || '')).replace(/team\s*(\w+)/gi, (m, id) => onTask.add(String(id))));
+      return c;
+    });
+    const teams = (f.teams || []).map((t) => (onTask.has(String(t.id)) && t.status !== 'busy' ? Object.assign({}, t, { status: 'busy' }) : t));
+    const o = cases.filter(liveOpen), kpis = Object.assign({}, f.kpis || {}, { needs_human: o.filter((c) => c.needs_human).length,
+      p1_waiting_no_team: o.filter((c) => c.priority === 1 && !c.team_on_way).length, teams_free: teams.filter((t) => t.status === 'free').length });
+    return Object.assign({}, f, { cases, teams, kpis, needs_human: kpis.needs_human, p1_waiting_no_team: kpis.p1_waiting_no_team });
+  }
   function liveDerived(L) {
     if (!L) return null;
     const cs = L.cases || [], o = cs.filter(liveOpen), tm = L.teams || [], K = L.kpis || {};
@@ -85,9 +112,10 @@
     try {
       const r = await fetch(FEED_URL, { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
+      let j = await r.json();
       if (j.schema !== 'cairn.hq.v1') throw new Error('schema ' + j.schema);
       // offline-first: HQ only "receives" the post's data while the post's HQ link (uplink) is on; otherwise it keeps the last copy
+      j = normFeed(j);
       LIVE.raw = j; LIVE.reach = true; LIVE.link = j.uplink ? 'on' : 'off'; LIVE.at = Date.now();
       if (j.uplink) { diffLive(LIVE.data, j); LIVE.data = j; LIVE.upAt = Date.now(); }
       LIVE.status = LIVE.data ? 'ok' : 'offline';
