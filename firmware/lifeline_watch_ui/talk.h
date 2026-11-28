@@ -24,9 +24,22 @@ static void talkUpload() {
   if (ms < TALK_MIN_MS) { talkSt = TK_IDLE; return; }   // accidental tap
   if (!rescuerKnown || WiFi.status() != WL_CONNECTED) { evt("error,no_wifi"); talkSt = TK_IDLE; return; }
   wavHeader(clipMem, recLen * 2);
-  HTTPClient http; http.setTimeout(10000);
-  http.begin("http://" + rescuerIp.toString() + ":8000/api/watch/" + id4 + "/clip"); http.addHeader("Content-Type", "audio/wav");
-  int code = http.POST(clipMem, 44 + recLen * 2); String resp = code > 0 ? http.getString() : ""; http.end();
+  // Plain-socket POST in 4 KB chunks: HTTPClient's single large write failed (http_-1) on a slow network.
+  size_t total = 44 + recLen * 2; WiFiClient c; c.setTimeout(10);
+  if (!c.connect(rescuerIp, 8000)) { evt("error,http_-1"); talkSt = TK_IDLE; return; }
+  c.printf("POST /api/watch/%s/clip HTTP/1.1\r\nHost: %s:8000\r\nContent-Type: audio/wav\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
+           id4, rescuerIp.toString().c_str(), (unsigned)total);
+  size_t sent = 0; uint32_t t0 = millis();
+  while (sent < total && c.connected() && millis() - t0 < 30000) {
+    size_t w = c.write(clipMem + sent, min((size_t)4096, total - sent));
+    if (w == 0) { delay(10); continue; }
+    sent += w;
+  }
+  if (sent < total) { c.stop(); evt("error,upload_incomplete"); talkSt = TK_IDLE; return; }
+  String resp; t0 = millis();
+  while ((c.connected() || c.available()) && millis() - t0 < 10000) { if (c.available()) resp += (char)c.read(); else delay(5); }
+  c.stop();
+  int code = resp.startsWith("HTTP/1.") ? resp.substring(9, 12).toInt() : -1;
   if (code < 200 || code >= 300) { evt("error,http_%d", code); talkSt = TK_IDLE; return; }
   int i = resp.indexOf("\"clip_id\""); String id = "?";
   if (i >= 0) { int a = resp.indexOf('"', resp.indexOf(':', i) + 1), b = resp.indexOf('"', a + 1); if (a > 0 && b > a) id = resp.substring(a + 1, b); }
