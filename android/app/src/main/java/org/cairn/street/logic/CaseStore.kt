@@ -74,7 +74,9 @@ data class Case(
 }
 
 data class Task(val taskId: String, val team: String, val watch: String?, val brief: String, val priority: Int,
-                val source: String, val state: String = "new") // new|accepted|declined|done
+                val source: String, val state: String = "new",  // new|accepted|declined|done
+                val caseId: String? = null,                      // the id the CC/HQ dashboards show (case_id, else watch)
+                val viaHq: Boolean = false)
 
 data class Alert(val kind: String, val id4: String, val cause: String) // stopped | very_close
 

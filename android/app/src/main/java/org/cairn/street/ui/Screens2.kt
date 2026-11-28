@@ -307,7 +307,11 @@ fun ReportScreen(node: Node, nav: NavController) {
 fun TaskOverlay(node: Node, t: Task, nav: NavController) {
     val cases by node.store.cases.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(Color(0xFF1A0F22)).systemBarsPadding().padding(16.dp)) {
-        Text("NEW TASK FROM COMMAND", color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("NEW TASK FROM COMMAND", color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            if (t.viaHq) { Spacer(Modifier.width(8.dp)); Chip("via HQ", C.coordBg, C.coordText) }
+        }
+        t.caseId?.let { Text("#$it", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Mono, modifier = Modifier.padding(top = 8.dp)) }
         Text(t.brief.lineSequence().first(), color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(vertical = 12.dp))
         CardBox(bg = C.coordBg, border = C.coord) {
             Row(verticalAlignment = Alignment.CenterVertically) { SourceDot(if (t.source == "rule") "rule" else "coordinator", true); Text(t.brief, color = C.text, fontSize = 16.sp) }

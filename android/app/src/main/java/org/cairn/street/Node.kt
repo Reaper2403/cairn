@@ -534,8 +534,12 @@ class Node(private val ctx: Context) {
                 calls.firstOrNull { it.name == "ask_victim" }?.let { a -> w?.let { store.mutate(it) { c -> c.copy(nextQuestion = a.str("question_id")) } } }
                 execute(w, calls, "coordinator", e.id)
             }
-            "task" -> showTask(Task(p["task_id"]!!.jsonPrimitive.content, p["team"]?.jsonPrimitive?.contentOrNull ?: "", p["watch"]?.jsonPrimitive?.contentOrNull,
-                p["brief"]?.jsonPrimitive?.contentOrNull ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2, "coordinator"))
+            "task" -> {
+                fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
+                val hq = listOf("origin", "via", "source").any { str(it).equals("hq", ignoreCase = true) }
+                showTask(Task(str("task_id") ?: return, str("team") ?: "", str("watch"), str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
+                    "coordinator", caseId = str("case_id") ?: str("watch"), viaHq = hq))
+            }
             "update" -> scope.launch {
                 db.updates().put(OfficialUpdate(p["update_id"]!!.jsonPrimitive.content, p["kind"]?.jsonPrimitive?.contentOrNull ?: "OFFICIAL",
                     p["text"]?.jsonPrimitive?.contentOrNull ?: "", p["source"]?.jsonPrimitive?.contentOrNull, p["expires_ts"]?.jsonPrimitive?.longOrNull))
@@ -630,7 +634,11 @@ class Node(private val ctx: Context) {
     data class VictimClip(val id4: String, val clipId: String, val file: File, val transcript: String?, val facts: VictimFacts?)
     val lastVictimClip = MutableStateFlow<VictimClip?>(null)
 
-    /** WAV → recognizer (EXTRA_AUDIO_SOURCE); if that fails, play on the speaker and use the mic (PHONE §6.6). */
+    /**
+     * Victim clip → text. This phone's recognizers ignore EXTRA_AUDIO_SOURCE (tested: even the phone's own recordings
+     * come back empty) and listen to the mic. So: start listening, then play the clip loudly on the speaker
+     * (media volume raised for the clip, restored after). PHONE §6.6 allows this speaker→mic fallback.
+     */
     /** Debug (adb): re-run speech-to-text + Interpreter on a stored clip. */
     fun debugTranscribe(clipId: String) {
         val f = File(http.clipsDir, "$clipId.wav")
@@ -639,27 +647,28 @@ class Node(private val ctx: Context) {
 
     private fun transcribeClip(id4: String, clipId: String, f: File) {
         val lang = store.get(id4)?.lang
-        speech.listen(lang, {}, { text, err ->
-            if (text != null) onVictimTranscript(id4, clipId, f, text)
-            else main.postDelayed({
-              L.i("on-device stt from wav failed ($err), trying default recognizer (prefer offline)")
-              speech.listen(lang, {}, { text2, err2 ->
-               if (text2 != null) onVictimTranscript(id4, clipId, f, text2)
-               else {
-                L.i("stt from wav failed ($err2), speaker→mic fallback")
-                // let the first recognizer shut down fully, then listen and play the clip once the mic is ready
-                speech.stop()
-                main.postDelayed({
-                    speech.listen(lang, {}, { t2, e2 ->
-                        Player.stop()
-                        if (t2 != null) onVictimTranscript(id4, clipId, f, t2)
-                        else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e2)", "rule") }
-                    }, onReady = { Player.play(f) })
-                }, 1500)
-               }
-              }, wav = f, onDevice = false)
-            }, 800)
-        }, wav = f)
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        val prev = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        fun restore() { runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, prev, 0) } }
+        val pieces = mutableListOf<String>()
+        var playing = true
+        fun session() {
+            speech.listen(lang, {}, { t, e ->
+                if (t != null) pieces += t
+                if (playing) { session(); return@listen }
+                Player.stop(); restore()
+                val all = pieces.joinToString(" ").trim()
+                L.i("clip stt: ${all.ifEmpty { "(nothing, $e)" }}")
+                if (all.isNotEmpty()) onVictimTranscript(id4, clipId, f, all)
+                else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e)", "rule") }
+            }, onReady = {
+                if (pieces.isEmpty() && !Player.isPlaying()) {
+                    runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC), 0) }
+                    Player.play(f) { playing = false; main.postDelayed({ speech.finish() }, 1200) }
+                }
+            })
+        }
+        session()
     }
 
     private fun onVictimTranscript(id4: String, clipId: String, f: File, text: String) = scope.launch {

@@ -69,8 +69,12 @@ class Speech(private val ctx: Context) {
                                 val c = v.toInt().coerceIn(-32768, 32767)
                                 pcm[2 * i] = c.toByte(); pcm[2 * i + 1] = (c shr 8).toByte()
                             }
-                            out.write(pcm)
-                            out.write(ByteArray(16000 * 2 * 3 / 2))   // 1.5 s silence so the end of speech is detected
+                            // real-time pacing (like a mic): 20 ms chunks, then up to 4 s of silence while the recognizer finishes
+                            val chunk = 640
+                            var i = 0
+                            while (i < pcm.size) { val n = minOf(chunk, pcm.size - i); out.write(pcm, i, n); out.flush(); i += n; Thread.sleep(20) }
+                            val sil = ByteArray(chunk)
+                            repeat(200) { out.write(sil); out.flush(); Thread.sleep(20) }
                         }
                     }
                 }.start()
