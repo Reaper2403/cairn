@@ -161,11 +161,21 @@ class Coordinator:
         r = await asyncio.wait_for(self.client.post(f"{config.LLAMA_URL}/v1/chat/completions", json=body), config.MODEL_TIMEOUT_S)
         r.raise_for_status()
         d = r.json()
-        self.model_version = d.get("model") or self.model_version
+        if not self.model_version:
+            await self.refresh_model_version()
         msg = d["choices"][0]["message"]
         return json.dumps(msg), parse_model_output(msg)
 
     async def refresh_model_version(self):
+        """model_version = the GGUF file name (COMMAND §7.3), from llama-server /props."""
+        try:
+            r = await self.client.get(f"{config.LLAMA_URL}/props", timeout=2)
+            path = r.json().get("model_path")
+            if path:
+                self.model_version = path.rsplit("/", 1)[-1]
+                return True
+        except Exception:
+            pass
         try:
             r = await self.client.get(f"{config.LLAMA_URL}/v1/models", timeout=2)
             data = r.json().get("data") or []
