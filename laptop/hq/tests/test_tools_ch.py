@@ -14,6 +14,7 @@ T = "hq_test_events"
 
 @pytest.fixture(scope="module")
 def table():
+    config.LIVE_FEED_URL = "http://127.0.0.1:9/none"   # fixture data only: no live-post feed merged in
     ch.client().command(ch.DDL.replace("events", T, 1))
     ch.client().command(f"TRUNCATE TABLE {T}")
     rows = [r for r in gen.PostGen("cc-2", 3, time.time() - 200 * 60).generate() if r["synced_at"] is not None and r["t"] <= 200]
