@@ -1,0 +1,32 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "hq-api",
+      "runtimeExecutable": "laptop/hq/.venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "hq.app:app",
+        "--app-dir",
+        "laptop",
+        "--port",
+        "8010"
+      ],
+      "port": 8010,
+      "autoPort": false
+    },
+    {
+      "name": "hq-dashboard",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8020",
+        "-d",
+        "diagrams/global_view"
+      ],
+      "port": 8020
+    }
+  ]
+}

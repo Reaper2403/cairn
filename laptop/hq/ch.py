@@ -42,7 +42,11 @@ def insert(rows: list[dict]) -> int:
 
 
 def query(sql: str, params: dict | None = None) -> list[dict]:
-    r = client().query(sql, parameters=params or {})
+    try:
+        r = client().query(sql, parameters=params or {})
+    except Exception:  # Cloud services idle and wake up slowly: retry once on a fresh client
+        _local.c = None
+        r = client().query(sql, parameters=params or {})
     return [dict(zip(r.column_names, row)) for row in r.result_rows]
 
 

@@ -72,13 +72,56 @@
   }
   pollFeed(); setInterval(pollFeed, 5000);
 
+  // ---------- real HQ valley (GLOBAL §6; laptop/hq /api/valley from ClickHouse Cloud). cc-1..cc-4 there are SIMULATED posts ----------
+  const VALLEY_URL = window.CAIRN_VALLEY_URL || (window.CAIRN_HQ_URL || 'http://localhost:8010/api/hq_state').replace(/hq_state$/, 'valley');
+  const FORCE_SIM = /[?&]sim=1/.test(location.search);
+  const VAL = { status: 'pending', data: null, t0: null };
+  async function pollValley() {
+    if (FORCE_SIM) { VAL.status = 'off'; return; }
+    try {
+      const r = await fetch(VALLEY_URL, { cache: 'no-store' }); if (!r.ok) throw 0;
+      const j = await r.json();
+      if (j.schema !== 'cairn.hqvalley.v1' || !j.uplink || !(j.posts || []).some((p) => p.has_data)) throw 0;
+      VAL.data = j; VAL.status = 'ok';
+    } catch (e) { VAL.status = 'offline'; VAL.data = null; }
+  }
+  pollValley(); setInterval(pollValley, 10000);
+  const liveMode = () => VAL.status === 'ok';
+  let CUR_T0 = null;
+  function liveSnapshot() {
+    const d = VAL.data, now = Date.now() / 1000, L = LIVE.status === 'ok' ? LIVE.data : null;
+    if (!VAL.t0) VAL.t0 = Math.floor(Math.min(now, ...d.cases.map((c) => c.first_ts)) / 900) * 900;
+    const T0s = VAL.t0, t = (now - T0s) / 60; CUR_T0 = T0s;
+    const lc = liveCases();
+    const vs = d.cases.filter((c) => !(L && c.post === 'cc-5')).map((c) => ({ cloud: true, sim: c.simulated, id: c.id, post: POSTS.findIndex((p) => p.id === c.post),
+      pr: c.priority, lat: c.lat, lng: c.lng, tl: (c.first_ts - T0s) / 60, resolve: c.open ? Infinity : (c.last_ts - T0s) / 60, open: c.open,
+      contact: c.contact_min == null ? null : c.contact_min, needs: c.needs_human })).filter((v) => v.post >= 0);
+    const seen = vs.concat(lc), open = seen.filter((v) => v.open);
+    const per = POSTS.map((p, i) => {
+      const vp = d.posts.find((x) => x.post === p.id) || {};
+      if (i === LIVE_IDX && L) {
+        const o = lc.filter((v) => v.open), tm = L.teams || [];
+        return { live: true, liveOk: true, p1: L.kpis.p1_open != null ? L.kpis.p1_open : o.filter((v) => v.pr === 1).length, open: o.length,
+          busy: tm.filter((x) => x.status === 'busy').length, free: tm.filter((x) => x.status !== 'busy').length, nteams: tm.length, on: true, ago: 0, rows: vp.rows || 0 };
+      }
+      const age = vp.last_sync_age_min;
+      return { cloud: true, sim: !!vp.simulated, live: i === LIVE_IDX, liveOk: false, p1: vp.p1_open || 0, open: open.filter((v) => v.post === i).length,
+        busy: vp.teams_busy || 0, free: vp.teams_free || 0, nteams: (vp.teams || []).length, on: age != null && age < 1.5,
+        ago: age == null ? null : Math.round(age), rows: vp.rows || 0, hasData: !!vp.has_data };
+    });
+    const ev = (d.rows_total || 0) + (L ? (L.kpis && L.kpis.events_total) || 0 : 0);
+    return { live: true, t, T0s, ls: POSTS.map(() => 1e9), seen, open, ev, rows: d.rows_total || 0, per, qms: d.query_ms };
+  }
+
   // ---------- state ----------
   const isOn = (p, t) => p === POSTS[4] ? LIVE.status === 'ok' : p.on.some(([a, b]) => t >= a && t < b);
   function lastSync(p, t) { let ls = -1; for (const [a, b] of p.on) { if (t >= b) ls = b; else if (t >= a) ls = t; } return ls; }
   const evAt = (p, ls) => ls < 0 ? 0 : Math.floor(p.rate * ls + 9 * Math.sin(ls / 7) + 40);
-  const fmtClock = (m) => { const x = T0 + m; return String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(x % 60)).padStart(2, '0'); };
+  const fmtClock = (m) => { if (CUR_T0) { const d = new Date((CUR_T0 + m * 60) * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } const x = T0 + m; return String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(x % 60)).padStart(2, '0'); };
   const fmtN = (n) => n.toLocaleString('en-US');
   function snapshot(t) {
+    if (liveMode()) return liveSnapshot();
+    CUR_T0 = null;
     const ls = POSTS.map((p) => lastSync(p, t));
     const lc = liveCases(), L = LIVE.status === 'ok' ? LIVE.data : null;
     const seen = victims.filter((v) => v.post !== LIVE_IDX && ls[v.post] >= v.tl).concat(lc);
@@ -208,6 +251,7 @@
       c.font = '600 13px ' + FONT; c.fillStyle = C.fg; c.fillText(p.id + ' ' + p.name, lx, ly);
       if (st.live && st.on) { const tw = c.measureText(p.id + ' ' + p.name).width + 8; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(lx + tw, ly - 12, 36, 16); c.font = '600 12px ' + FONT; c.fillText('LIVE', lx + tw + 5, ly + 1); }
       c.font = '13px ' + FONT; c.fillStyle = st.on ? C.fg2 : C.muted;
+      if (st.cloud && !(st.live && st.liveOk)) { c.fillText((st.on ? 'synced · live' : st.ago === null ? 'no data yet' : 'offline · last sync ' + st.ago + ' min') + (st.sim ? ' · simulated' : st.live ? ' · via Cloud' : ''), lx, ly + 16); return; }
       c.fillText(st.live ? (st.on ? 'real CAIRN feed' + (MOCK ? ' (mock)' : '') + ' · ' + st.open + ' open' : 'live feed offline') : st.on ? 'synced · live' : st.ago === null ? 'offline · never synced' : 'offline · last sync ' + st.ago + ' min', lx, ly + 16);
     });
     // HQ
@@ -226,8 +270,14 @@
   }
   function updatePanels(S) {
     $('simclock').textContent = fmtClock(S.t);
-    const c5 = S.seen.length ? Math.round(S.seen.filter((v) => v.contact < 5).length / S.seen.length * 100) : 0;
-    $('foot').textContent = LIVE.status === 'ok' ? 'Incl. 1 live post (cc-5 Sinzig, real CAIRN feed' + (MOCK ? ', mock file' : '') + '); other posts simulated.' : 'All figures simulated · live feed for cc-5 offline.';
+    const withC = S.seen.filter((v) => v.contact != null);
+    const c5 = withC.length ? Math.round(withC.filter((v) => v.contact < 5).length / withC.length * 100) : 0;
+    document.querySelector('.badge').textContent = S.live ? 'Live · ClickHouse Cloud' : 'Simulated data';
+    document.querySelector('.clock .muted').textContent = S.live ? 'local time · live' : 'replay · 60×';
+    document.querySelector('.tl').style.display = S.live ? 'none' : '';
+    $('foot').textContent = S.live ? 'cc-1–cc-4 are SIMULATED posts replayed into ClickHouse Cloud like real syncs (source=sim); cc-5 Sinzig ' +
+      (LIVE.status === 'ok' ? 'is the real CAIRN feed' + (MOCK ? ' (mock file)' : '') : 'live feed offline') + '. Case positions approximate (street-node sector).' :
+      LIVE.status === 'ok' ? 'Incl. 1 live post (cc-5 Sinzig, real CAIRN feed' + (MOCK ? ', mock file' : '') + '); other posts simulated.' : 'All figures simulated · live feed for cc-5 offline.';
     const p1 = S.per.reduce((a, x, i) => a + (i === LIVE_IDX ? x.p1 : 0), 0) + S.open.filter((v) => v.pr === 1 && !v.live).length, live = S.per.filter((x) => x.on).length;
     const cur = { t: S.t, loc: S.seen.length, p1, c5, ev: S.ev };
     if (hist.length && S.t < hist[hist.length - 1].t) hist.length = 0;
@@ -238,11 +288,11 @@
     $('k-ev').textContent = fmtN(S.ev); $('d-ev').textContent = delta(S.ev, 'ev', S.t, (x) => (x / 1000).toFixed(1) + 'k');
     $('k-posts').textContent = live + '/' + POSTS.length;
     $('rows').textContent = fmtN(S.rows);
-    $('qms').textContent = (38 + (S.rows % 23)) + ' ms';
+    $('qms').textContent = S.live ? S.qms + ' ms' : (38 + (S.rows % 23)) + ' ms';
     $('postlist').innerHTML = '<div class="post hdr"><span></span><span>Post</span><span class="ls">Last sync</span><span class="p">P1 open</span></div>' + POSTS.map((p, i) => {
       const st = S.per[i];
       return '<div class="post' + (st.on ? '' : ' off') + (st.live ? ' live' : '') + '"><i class="s"></i><span class="nm">' + p.id + ' · ' + p.name + '</span><span class="ls">' +
-        (st.live ? (st.on ? '<span class="livetag">LIVE</span>' : 'feed offline') : st.on ? 'live' : st.ago === null ? 'never' : st.ago + ' min ago') + '</span><span class="p' + (st.p1 ? ' hot' : '') + '">' + st.p1 + '</span></div>';
+        (st.live && st.liveOk ? '<span class="livetag">LIVE</span>' : st.live && !st.cloud ? (st.on ? '<span class="livetag">LIVE</span>' : 'feed offline') : (st.on ? 'live' : st.ago === null ? 'never' : st.ago + ' min ago') + (st.sim ? ' <span class="simtag">SIM</span>' : '')) + '</span><span class="p' + (st.p1 ? ' hot' : '') + '">' + st.p1 + '</span></div>';
     }).join('');
   }
 
@@ -293,7 +343,7 @@
     }
     CH.area.draw(G.arrayToDataTable([['t', 'Located (total)', 'Open now'], ...rows]), M({ colors: [C.series[0], C.series[1]], areaOpacity: 0.15, lineWidth: 1.5,
       legend: { position: 'top', alignment: 'end', textStyle: { color: C.fg2, fontSize: 13 } }, chartArea: { left: 40, top: 22, right: 8, bottom: 26 }, hAxis: Object.assign({}, CB.hAxis, { showTextEvery: 4 }) }));
-    const bins = Array(10).fill(0); S.seen.forEach((v) => bins[Math.min(9, Math.floor(v.contact))]++);
+    const bins = Array(10).fill(0); S.seen.forEach((v) => { if (v.contact != null) bins[Math.min(9, Math.floor(v.contact))]++; });
     CH.hist.draw(G.arrayToDataTable([['min', 'people', { role: 'style' }], ...bins.map((n, i) => [i === 9 ? '9+' : String(i), n, i < 5 ? C.series[0] : '#525252'])]),
       M({ bar: { groupWidth: '82%' }, hAxis: Object.assign({}, CB.hAxis, { title: 'minutes to first contact (target < 5)', titleTextStyle: { color: C.muted, fontSize: 13, italic: false } }), chartArea: { left: 40, top: 8, right: 8, bottom: 40 } }));
     const dc = { A0: 0, A1: 0, A2: 0 }; S.seen.forEach((v) => { if (v.dec) dc[v.dec]++; });
@@ -333,7 +383,8 @@
   }
 
   // ---------- loop ----------
-  let lastLive = '', simT = START, playing = true, last = performance.now(), prevLs = POSTS.map((p) => lastSync(p, START)), prevEv = snapshot(START).ev, lastChart = 0, lastPlan = -99, sparkAcc = 0;
+  const prevRows = POSTS.map(() => null);
+  let lastPanelWall = 0, lastLive = '', simT = START, playing = true, last = performance.now(), prevLs = POSTS.map((p) => lastSync(p, START)), prevEv = snapshot(START).ev, lastChart = 0, lastPlan = -99, sparkAcc = 0;
   const scrub = $('scrub');
   $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '❚❚' : '▶'; };
   scrub.oninput = () => { simT = +scrub.value; prevLs = POSTS.map((p) => lastSync(p, simT)); prevEv = snapshot(simT).ev; lastChart = 0; lastPlan = -99; };
@@ -342,28 +393,38 @@
     if (playing) { simT += dt; if (simT >= T_END) { simT = 0; prevLs = POSTS.map(() => -1); prevEv = 0; } scrub.value = simT; }
     const S = snapshot(simT);
     let jumped = false;
-    POSTS.forEach((p, i) => {
+    if (S.live) POSTS.forEach((p, i) => { const r = S.per[i].rows || 0; if (prevRows[i] != null && r > prevRows[i]) { pulses.push({ post: i, start: now, n: r - prevRows[i] }); jumped = true; } prevRows[i] = r; });
+    else POSTS.forEach((p, i) => {
       if (S.ls[i] - prevLs[i] > 1.5) { pulses.push({ post: i, start: now, n: evAt(p, S.ls[i]) - evAt(p, prevLs[i]) }); jumped = true; }
       prevLs[i] = S.ls[i];
     });
     sparkAcc += dt;
     if (sparkAcc > 0.25) { spark.push(Math.max(0, (S.ev - prevEv) / sparkAcc)); if (spark.length > 120) spark.shift(); prevEv = S.ev; $('ingestnow').textContent = fmtN(Math.round(spark[spark.length - 1])) + ' rows/s'; sparkAcc = 0; drawSpark(); }
-    updatePanels(S); drawOverlay(S, now); drawSched(simT);
+    updatePanels(S); drawOverlay(S, now); if (!S.live) drawSched(simT);
     if (jumped || now - lastChart > 3000) { drawCharts(S); lastChart = now; }
-    if (jumped || Math.abs(simT - lastPlan) > 5 || LIVE.status !== lastLive) { (window.CAIRN_HQ ? CAIRN_HQ.panel(S) : plan(S)); lastPlan = simT; lastLive = LIVE.status; }
+    if (jumped || Math.abs(simT - lastPlan) > 5 || LIVE.status !== lastLive || (S.live && now - lastPanelWall > 3000)) { (window.CAIRN_HQ ? CAIRN_HQ.panel(S) : plan(S)); lastPlan = simT; lastLive = LIVE.status; lastPanelWall = now; }
     requestAnimationFrame(frame);
   }
 
   // ---------- Google Maps (optional, only with a key in config.js) ----------
-  const STYLE = [{ elementType: 'geometry', stylers: [{ color: C.land }] }, { elementType: 'labels.text.fill', stylers: [{ color: C.labels }] }, { elementType: 'labels.text.stroke', stylers: [{ color: C.bg }] },
-    { featureType: 'water', elementType: 'geometry', stylers: [{ color: C.water }] }, { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2a2a2a' }] },
-    { featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'transit', stylers: [{ visibility: 'off' }] }];
+  const STYLE = [{ elementType: 'geometry', stylers: [{ color: C.land }] }, { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: C.labels }] }, { elementType: 'labels.text.stroke', stylers: [{ color: C.bg }] },
+    { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#393939' }] },
+    { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: C.fg2 }] },
+    { featureType: 'landscape.natural.terrain', elementType: 'geometry', stylers: [{ color: '#202020' }] },
+    { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#232323' }] },
+    { featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2a2a2a' }] }, { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#333333' }] },
+    { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#6f6f6f' }] }, { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: C.water }] }, { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#5a6b80' }] }];
   window.__cairnMapsReady = function () {
     const el = $('map'); el.style.display = 'block'; base.style.display = 'none';
-    const gmap = new google.maps.Map(el, { center: { lat: 50.545, lng: 7.12 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, backgroundColor: C.land });
+    const gmap = new google.maps.Map(el, { center: { lat: 50.540, lng: 7.115 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, mapTypeControl: true,
+      mapTypeControlOptions: { mapTypeIds: ['roadmap', 'terrain', 'hybrid'], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT }, backgroundColor: C.land, gestureHandling: 'greedy' });
+    gmap.fitBounds({ south: 50.500, west: 6.965, north: 50.585, east: 7.300 }, 8);
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
-  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, fmtClock, project, ANCHOR, getSim: () => snapshot(simT) };
+  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');

@@ -230,9 +230,9 @@ class PostGen:
             t_acc = t_ok + 0.2 + self.rng.random()
             self.emit(t_acc, "task", dict(task, status="accepted"), c, node=self.team_node[team])
             c.state, c.owner = "assigned", f"team {team}"
-            reach = t_acc + 12 + self.rng.expovariate(1 / 22)
+            reach = t_acc + 8 + self.rng.expovariate(1 / 14)
             c.t_end = min(c.t_end, reach) if c.t_end else reach
-            self.team_busy[team] = c.t_end + 4 + self.rng.random() * 8
+            self.team_busy[team] = c.t_end + 2 + self.rng.random() * 4
             c.watch["team_task"] = (task, team)
 
     # ------------------------------------------------------------------ one victim
@@ -256,6 +256,7 @@ class PostGen:
         calls = self.decide(c, t + 0.06, ev)
         answers = profile["answers"]
         unresp = profile["unresponsive"]
+        prof_sev = kind in ("sos", "fall")
         next_snap = t + 1.5 + rng.random() * 2
         steps = 0
         while steps < 14:
@@ -265,6 +266,8 @@ class PostGen:
             if asked:
                 qid = asked["arguments"]["question_id"]
                 t += 0.3 + rng.random() * 1.6
+                if steps == 1:   # first contact: the watch only answers once a street node is close enough to link
+                    t += rng.expovariate(1 / (2.4 if prof_sev else 4.0)) + (rng.random() * 9 if rng.random() < 0.12 else 0)
                 if t >= c.t_end:
                     break
                 while next_snap < t:
@@ -397,7 +400,7 @@ class PostGen:
                 c = Case(cid=f"{dev & 0xFFFF:04X}", channel="watch", node=node, t0=t0, lang=rng.choices(["de", "en", "ar"], [0.8, 0.12, 0.08])[0], dev=dev)
             trapped = rng.random() < SEVERITY[self.site]
             injury = rng.choice([[], [], ["leg"], ["head"], ["arm"], ["bleeding"], ["breathing"], ["leg", "bleeding"]])
-            prof = {"kind": rng.choices(["sos", "still", "fall", "checkin"], [0.38, 0.27, 0.08, 0.27])[0], "unresponsive": rng.random() < 0.1,
+            prof = {"kind": rng.choices(["sos", "still", "fall", "checkin"], [0.26, 0.27, 0.07, 0.40])[0], "unresponsive": rng.random() < 0.1,
                     "injury": injury, "others": rng.choice([0, 0, 0, 1, 2]),
                     "answers": {"ARE_YOU_TRAPPED": "yes" if trapped else "no", "ARE_YOU_HURT": "yes" if injury else "no",
                                 "ANYONE_WITH_YOU": "yes" if rng.random() < 0.35 else "no", "BREATHING_OK": "no" if "breathing" in injury else "yes",

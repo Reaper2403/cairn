@@ -1,0 +1,198 @@
+"""G1/G5: CAIRN HQ API on :8010 (GLOBAL §6). Read-mostly; CORS * for the standalone dashboard (diagrams/global_view/).
+
+    cd laptop && hq/.venv/bin/uvicorn hq.app:app --port 8010
+
+Cloud calls (ClickHouse, Gemini, Tavily) only happen while `uplink` is on (POST /api/uplink {"on":false} to cut it).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import time
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from . import audit, config, db, neon, sources, tools_ch
+
+app = FastAPI(title="CAIRN HQ", version="0.1")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
+STATE = {"uplink": config.UPLINK_DEFAULT, "valley_error": None, "last_rows": None, "auto": True}
+
+
+def _need_uplink():
+    if not STATE["uplink"]:
+        raise HTTPException(409, "uplink is off: HQ makes no cloud calls")
+
+
+def _bg(fn, *a):
+    threading.Thread(target=fn, args=a, daemon=True).start()
+
+
+# ------------------------------------------------------------------ state
+def hq_state() -> dict:
+    zones = [{"id": z["id"], "polygon": json.loads(z["polygon"]), "hazard": z["hazard"], "level": z["level"], "outlook": z["outlook"],
+              "rationale": z["rationale"], "sources": json.loads(z["sources"] or "[]"), "confidence": z["confidence"], "status": z["status"],
+              "proposal_id": z["proposal_id"]}
+             for z in db.rows("SELECT * FROM risk_zone WHERE status IN ('proposed','approved') ORDER BY created_ts DESC LIMIT 12")]
+    props = [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"]), "rationale": p["rationale"], "confidence": p["confidence"],
+              "status": p["status"], "created_ts": p["created_ts"], "sources": json.loads(p["sources"] or "[]")}
+             for p in db.rows("SELECT * FROM proposal WHERE status IN ('pending','approved') ORDER BY status='approved', rank, created_ts DESC LIMIT 12")]
+    summ = db.kv_get("summary") or {}
+    last = db.kv_get("last_fusion") or {}
+    return {"schema": "cairn.hqstate.v1", "ts": int(time.time()), "uplink": STATE["uplink"], "summary": summ.get("text", ""),
+            "risk_zones": zones, "proposals": props, "audit": audit.health(), "sources": sources.listing(),
+            # additive, read-only extras for the dashboard (not part of the frozen core keys)
+            "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"], "running": neon.STATUS["running"],
+                      "last_error": neon.STATUS["last_error"], "last_assessed_ts": summ.get("ts") or last.get("ts"), "last_run": last}}
+
+
+@app.get("/api/hq_state")
+def get_state():
+    return hq_state()
+
+
+@app.get("/api/valley")
+def get_valley():
+    """Posts + anonymised case positions for the HQ map, from ClickHouse Cloud (FINAL). Positions are approximate (street-node sector)."""
+    if not STATE["uplink"]:
+        return {"schema": "cairn.hqvalley.v1", "uplink": False, "posts": [], "cases": []}
+    try:
+        v = tools_ch.valley()
+        STATE["valley_error"] = None
+    except Exception as e:
+        STATE["valley_error"] = f"{type(e).__name__}"
+        return JSONResponse({"schema": "cairn.hqvalley.v1", "uplink": True, "error": STATE["valley_error"], "posts": [], "cases": []}, status_code=503)
+    keys = ("id", "post", "channel", "priority", "open", "needs_human", "body_state", "still_min", "first_ts", "last_ts", "contact_min", "lat", "lng", "simulated")
+    tot = sum(p["rows"] for p in v["posts"].values())
+    return {"schema": "cairn.hqvalley.v1", "ts": int(v["ts"]), "uplink": True, "query_ms": v["query_ms"], "rows_total": tot,
+            "posts": list(v["posts"].values()), "cases": [{k: c[k] for k in keys} for c in v["cases"]],
+            "positions": "approximate: street-node sector + deterministic offset (events carry no coordinates)"}
+
+
+# ------------------------------------------------------------------ actions
+@app.post("/api/proposal/{pid}")
+async def decide_proposal(pid: str, req: Request):
+    body = await req.json()
+    act = body.get("action")
+    if act not in ("approve", "dismiss"):
+        raise HTTPException(400, "action must be approve|dismiss")
+    p = db.one("SELECT * FROM proposal WHERE id=?", (pid,))
+    if not p:
+        raise HTTPException(404, "no such proposal")
+    st = "approved" if act == "approve" else "dismissed"
+    db.ex("UPDATE proposal SET status=?, decided_ts=? WHERE id=?", (st, time.time(), pid))
+    if p["type"] == "risk_zone":
+        db.ex("UPDATE risk_zone SET status=?, decided_ts=? WHERE proposal_id=?", (st, time.time(), pid))
+    if STATE["uplink"]:
+        _bg(neon.log_cloud, {"type": "proposal_decision", "proposal_id": pid, "proposal_type": p["type"], "status": st, "by": "hq_operator"}, "human")
+    return {"ok": True, "id": pid, "status": st}
+
+
+@app.post("/api/audit/{aid}")
+async def review_audit(aid: str, req: Request):
+    body = await req.json()
+    try:
+        return audit.review(aid, body.get("verdict"), body.get("corrected_calls"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/audit")
+def audit_queue(status: str = "pending"):
+    return {"items": audit.queue(status)}
+
+
+@app.post("/api/audit_run")
+def audit_run(post: str | None = None, n: int | None = None):
+    _need_uplink()
+    _bg(audit.run_audit, post, n)
+    return {"ok": True, "started": True}
+
+
+@app.post("/api/export_topups")
+def export_topups():
+    return audit.export_topups()
+
+
+@app.post("/api/source")
+async def add_source(req: Request):
+    """Upload an image/PDF as the raw request body. Headers: Content-Type, X-Title, X-Publisher, X-Georef (optional)."""
+    data = await req.body()
+    mime = (req.headers.get("content-type") or "").split(";")[0].strip()
+    try:
+        d = sources.upload(data, mime, req.headers.get("x-title", ""), req.headers.get("x-publisher", ""), req.headers.get("x-georef", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "id": d["id"], "kind": d["kind"]}
+
+
+@app.post("/api/source/demo_flood_map")
+def add_demo_map():
+    d = sources.add_demo_flood_map()
+    return {"ok": True, "id": d["id"], "simulated": True}
+
+
+@app.post("/api/source/tavily")
+def pull_tavily():
+    _need_uplink()
+    return sources.tavily_pull()
+
+
+@app.post("/api/reassess")
+def reassess(wait: bool = False):
+    _need_uplink()
+    last = db.kv_get("last_fusion") or {}
+    if time.time() - last.get("ts", 0) < config.FUSION_MIN_GAP_S and not wait:
+        return {"ok": False, "error": f"rate limit: 1 run per {config.FUSION_MIN_GAP_S // 60} min", "last": last}
+    if wait:
+        return neon.run_fusion("reassess")
+    _bg(neon.run_fusion, "reassess")
+    return {"ok": True, "started": True}
+
+
+@app.post("/api/uplink")
+async def set_uplink(req: Request):
+    body = await req.json()
+    STATE["uplink"] = bool(body.get("on"))
+    return {"uplink": STATE["uplink"]}
+
+
+@app.get("/api/hq_outbox")
+def hq_outbox(post: str):
+    """Approved items for a post (G8 delivery path; the command-centre poller is NOT built: it needs a COMMAND change)."""
+    items = []
+    for p in db.rows("SELECT * FROM proposal WHERE status='approved' ORDER BY decided_ts"):
+        a = json.loads(p["args"])
+        if post in (a.get("post"), a.get("to_post"), a.get("from_post")) or p["type"] == "risk_zone":
+            items.append({"id": p["id"], "type": p["type"], "args": a, "rationale": p["rationale"], "approved_ts": p["decided_ts"]})
+    return {"post": post, "items": items}
+
+
+# ------------------------------------------------------------------ background loop: fusion on sync bursts / every 10 min, audits
+async def loop():
+    await asyncio.sleep(3)
+    while True:
+        try:
+            if STATE["uplink"] and STATE["auto"]:
+                v = await asyncio.to_thread(tools_ch.valley, "events", True)
+                rows = sum(p["rows"] for p in v["posts"].values())
+                last = db.kv_get("last_fusion") or {}
+                burst = STATE["last_rows"] is not None and rows - STATE["last_rows"] >= 200
+                due = time.time() - last.get("ts", 0) > config.FUSION_EVERY_S
+                if (burst or due) and time.time() - last.get("ts", 0) > config.FUSION_MIN_GAP_S and not neon.STATUS["running"]:
+                    _bg(neon.run_fusion, "sync_burst" if burst else "timer")
+                STATE["last_rows"] = rows
+                if burst or due:
+                    _bg(audit.run_audit, None, None)
+        except Exception as e:
+            STATE["valley_error"] = f"{type(e).__name__}"
+        await asyncio.sleep(30)
+
+
+@app.on_event("startup")
+async def _start():
+    db.conn()
+    asyncio.create_task(loop())

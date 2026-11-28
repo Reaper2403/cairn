@@ -25,6 +25,13 @@ def reset() -> None:
     ch.client().command("DELETE FROM events WHERE source = 'sim'")
     STATE.unlink(missing_ok=True)
     print("deleted all source='sim' rows")
+    if config.DB_PATH.exists():   # HQ outputs refer to the old incident: clear them (fetched sources are kept)
+        from .. import db
+        for t in ("proposal", "risk_zone", "audit_item"):
+            db.ex(f"DELETE FROM {t}")
+        db.ex("DELETE FROM kv WHERE k IN ('summary', 'last_fusion') OR k LIKE 'audit_%'")
+        ch.client().command(f"DELETE FROM events WHERE site = '{config.HQ_SITE}'")
+        print("cleared HQ proposals, zones, audit items and hq_decision rows")
 
 
 def main(argv=None):
