@@ -1,0 +1,79 @@
+{
+ "all": {
+  "n": 177,
+  "score": 0.9353,
+  "exact_row": 0.5367,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 0.9322,
+  "needs_human_false_alarm": 0.0169,
+  "rows_with_invention": 0.0904,
+  "per_field": {
+   "answer": 0.9658,
+   "trapped": 0.9231,
+   "injury": 0.9454,
+   "others_present": 0.9829,
+   "conscious": 0.9266,
+   "distress": 0.8376,
+   "lang": 0.9573,
+   "needs_human": 0.9661,
+   "people": 0.95,
+   "location_text": 0.8833,
+   "hazards": 0.9583,
+   "needs": 0.9611,
+   "urgency": 0.7833,
+   "mentions_watch": 0.9833
+  }
+ },
+ "victim": {
+  "n": 117,
+  "score": 0.9439,
+  "exact_row": 0.6154,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 0.9,
+  "needs_human_false_alarm": 0.013,
+  "rows_with_invention": 0.0855,
+  "per_field": {
+   "answer": 0.9658,
+   "trapped": 0.9231,
+   "injury": 0.9444,
+   "others_present": 0.9829,
+   "conscious": 0.9829,
+   "distress": 0.8376,
+   "lang": 0.9573,
+   "needs_human": 0.9573
+  }
+ },
+ "rescuer": {
+  "n": 60,
+  "score": 0.9185,
+  "exact_row": 0.3833,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 1.0,
+  "needs_human_false_alarm": 0.0244,
+  "rows_with_invention": 0.1,
+  "per_field": {
+   "people": 0.95,
+   "location_text": 0.8833,
+   "conscious": 0.8167,
+   "injury": 0.9472,
+   "hazards": 0.9583,
+   "needs": 0.9611,
+   "urgency": 0.7833,
+   "mentions_watch": 0.9833,
+   "needs_human": 0.9833
+  }
+ },
+ "meta": {
+  "name": "frozen-dev-student-1.7b",
+  "model": null,
+  "median_latency_ms": null,
+  "test_rows": 177,
+  "date": "2026-11-28 17:21"
+ }
+}

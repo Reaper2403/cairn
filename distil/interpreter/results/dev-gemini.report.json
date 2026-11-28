@@ -1,0 +1,79 @@
+{
+ "all": {
+  "n": 177,
+  "score": 0.9413,
+  "exact_row": 0.6667,
+  "valid_json": 0.9887,
+  "keys_ok": 0.9887,
+  "fenced": 0,
+  "needs_human_recall": 0.918,
+  "needs_human_false_alarm": 0.0172,
+  "rows_with_invention": 0.1073,
+  "per_field": {
+   "answer": 0.9652,
+   "trapped": 0.9304,
+   "injury": 0.9381,
+   "others_present": 0.9565,
+   "conscious": 0.9714,
+   "distress": 0.887,
+   "lang": 0.9478,
+   "needs_human": 0.9657,
+   "people": 1.0,
+   "location_text": 0.9667,
+   "hazards": 0.9833,
+   "needs": 0.975,
+   "urgency": 0.8833,
+   "mentions_watch": 1.0
+  }
+ },
+ "victim": {
+  "n": 117,
+  "score": 0.9295,
+  "exact_row": 0.6325,
+  "valid_json": 0.9829,
+  "keys_ok": 0.9829,
+  "fenced": 0,
+  "needs_human_recall": 0.9048,
+  "needs_human_false_alarm": 0.0267,
+  "rows_with_invention": 0.1282,
+  "per_field": {
+   "answer": 0.9652,
+   "trapped": 0.9304,
+   "injury": 0.9217,
+   "others_present": 0.9565,
+   "conscious": 1.0,
+   "distress": 0.887,
+   "lang": 0.9478,
+   "needs_human": 0.9565
+  }
+ },
+ "rescuer": {
+  "n": 60,
+  "score": 0.9642,
+  "exact_row": 0.7333,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 0.9474,
+  "needs_human_false_alarm": 0.0,
+  "rows_with_invention": 0.0667,
+  "per_field": {
+   "people": 1.0,
+   "location_text": 0.9667,
+   "conscious": 0.9167,
+   "injury": 0.9694,
+   "hazards": 0.9833,
+   "needs": 0.975,
+   "urgency": 0.8833,
+   "mentions_watch": 1.0,
+   "needs_human": 0.9833
+  }
+ },
+ "meta": {
+  "name": "dev-gemini",
+  "model": "gemini-4-neon",
+  "median_latency_ms": 9043,
+  "test_rows": 177,
+  "date": "2026-11-28 17:07"
+ }
+}

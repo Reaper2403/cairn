@@ -71,3 +71,55 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - **Kept round 2. Prompt, judge and dev test set frozen** (`FROZEN.sha256`). Root frozen `91458b50-72e3-440a-bcd6-8881649f2ef9`.
 - Iteration that worked (slide): stating 4 conventions (smoke ≠ breathing, distress anchors, rescuer urgency floor, not-breathing → human) raised the teacher 0.949 → 0.965 and needs_human recall 0.91 → 0.97.
 - Full generation 1500 rows priced **$3.10**.
+
+## 2026-11-28: full generation 1 (root frozen, $3.10)
+- `baef6ca9`: 1526 rows, filter kept ~66%. Mix victim 778 / rescuer 747 (adaptive worked at this size), de 397 / en 313 / ar 66, 3 near-duplicates.
+- QC 9% flagged; read samples: most are checker false positives (no Arabic lexicon, "cut"/"blutet", "no, but my daughter is bleeding" to ARE_YOU_HURT is correctly "no"). Real: 51 victim inputs without lang_hint (repaired with `"lang_hint": null`, a value the phone sends), 12 reordered location_text + 3 bad watch/JSON rows (dropped).
+- Clean train set: **1511 rows** → dataset `5f9ce10c-7abe-4c07-b316-73d432c1b7f0` (+ frozen dev test).
+- Note: one hash check of test.jsonl read an empty file (transient); re-check matched the frozen hash and the commit. No change.
+- Training priced: Qwen3.5-0.8B **$0.04**, Qwen3-1.7B **$0.09** (dry run; platform balance still shows $200.00, so my running "spent" total is my own sum of dry-run prices).
+- Gemini dev baseline: first run died on a network timeout; restarted.
+- **Data correction after freeze (reviewer audit):** 1 dev victim row (`ARE_YOU_TRAPPED`, "ich äh [inaudible] nein... irgendwas kracht") had no `lang_hint` key → added `"lang_hint": null` (spec: key always present). Labels unchanged. Re-hashed `FROZEN.sha256`; train dataset re-uploaded as `f09e549c-0f0a-4eae-bae6-124485b4c568` with the corrected test split. Generation prompt + validator already require the key; clean train set has 0 victim rows without it; sealed draft 0.
+- **Gemini baseline on frozen dev:** gemini-4-neon (default thinking, 8192 tokens) **0.942**, exact 0.667, NH recall 0.95, invent 0.10, victim 0.928 / rescuer 0.968. 2/177 rows did not finish cleanly (scored as failures). Run started before the lang_hint fix (that one row had no lang_hint in its input).
+- Trainings started on `f09e549c`: Qwen3.5-0.8B `3b2fad72-0206-4035-8ad9-eecff1b471f8`, Qwen3-1.7B `c8ed43b5-c260-49a6-951e-87156133baf5`.
+
+## 2026-11-28: training 1 (1511 rows, 2 epochs, batch 4x4, lr 2e-4)
+| model on frozen dev (177) | bench | exact | NH recall | invent | platform judge |
+|---|---|---|---|---|---|
+| Qwen3.5-0.8B untuned | 0.565 | 0.00 | 0.56 | 0.80 | 0.150 |
+| Qwen3-1.7B untuned | – | – | – | – | 0.396 |
+| **student Qwen3.5-0.8B** `3b2fad72` | **0.936** | 0.61 | 0.92 | 0.08 | 0.908 |
+| student Qwen3-1.7B `c8ed43b5` | 0.935 | 0.54 | 0.93 | 0.09 | 0.904 |
+| gemini-4-neon | 0.942 | 0.67 | 0.95 | 0.10 | – |
+| teacher round 2 (mean) | 0.965 | 0.75 | 0.97 | 0.07 | 0.937 |
+- 1.7B gives nothing over 0.8B → keep 0.8B (phone target).
+- Error analysis (0.8B wrong where the teacher is right in both runs): distress 12, needs_human 10, answer 9, injury 6 (invented: leg for "water to the hip", bleeding for "smoke scratches my throat"), trapped 5. Concentrated in Arabic replies (only 66 Arabic train rows), hedged replies, calm child mentions.
+- Planned top-up 1 (one change): +500 rows from a `hard_case` mutator (Arabic yes/no replies, hedged/contradicting, no-injury danger talk, calm child mention, pinned/bleeding distress, partial rescuer conditions).
+- **Storage warning:** the repo is in iCloud-synced ~/Documents with 11 GB free; macOS evicts files ("dataless"), and reads can come back empty (seen twice: test.jsonl, a preds file). Scripts now assert files are non-empty where it matters.
+
+## 2026-11-28: top-up 1 ($1.14) → training 2
+- `5ae753ba`: +567 rows (2078 total). Arabic victim rows 66 → 155; ~300 more hard victim replies. QC 5% flagged (same kinds as before). Clean: 8 lang_hint repaired, 2 dropped → **2076 rows**, dataset `ff79e7cd-21da-4bd8-afa5-aa11d5d26025`.
+- Training 2 (Qwen3.5-0.8B, same settings, $0.05): `4e2e38b3-2eb4-4364-b851-46f3391176e8`, running.
+
+## Where the data lives (canonical, committed)
+- `train.jsonl` = the **6 seed rows** only (root input; by design, not the training set).
+- `test.jsonl` = frozen dev test set (177), hash in `FROZEN.sha256`.
+- `data/train-v1-1511.jsonl` = cleaned full generation 1 → platform dataset `f09e549c-0f0a-4eae-bae6-124485b4c568` → students `3b2fad72` (0.8B), `c8ed43b5` (1.7B).
+- `data/train-v2-2076.jsonl` = v1 + top-up 1, cleaned → dataset `ff79e7cd-21da-4bd8-afa5-aa11d5d26025` → student `4e2e38b3` (0.8B).
+- `data/SHA256` hashes both. Raw platform downloads stay in `runs/` (git-ignored).
+- `sealed/sealed_draft.jsonl` = sealed set draft (60), not yet labelled by the user.
+
+## 2026-11-28: training 2 result (top-up 1, 2076 rows)
+| model on frozen dev (177) | bench | exact | NH recall | invent | platform judge |
+|---|---|---|---|---|---|
+| student 1 Qwen3.5-0.8B (1511 rows) | 0.936 | 0.61 | 0.92 | 0.08 | 0.908 |
+| **student 2 Qwen3.5-0.8B (2076 rows)** `4e2e38b3` | **0.942** | 0.63 | 0.93 | **0.06** | 0.918 |
+| gemini-4-neon | 0.942 | 0.67 | 0.95 | 0.10 | – |
+| teacher round 2 | 0.965 | 0.75 | 0.97 | 0.07 | 0.937 |
+- Top-up helped modestly (+0.006 bench, +0.010 judge); victim 0.937 → 0.945. Student 2 now matches Gemini and invents values less often than Gemini.
+- Infra: at 18:48 iCloud moved the project into iCloud Drive and broke all worktrees; the project now lives at ~/Developer/BBH 2026 (~/Documents/BBH 2026 is a link). No commits lost; git-ignored runs/ and .venv were rebuilt.
+
+## 2026-11-28: local run (student 2 → Q8_0 on the laptop)
+- `distil slm download` → merge.py → convert_hf_to_gguf (llama.cpp v1.1.0 / build 12774) → `llama-quantize Q8_0`, intermediates on the SD card (`interp-s2/`). Final file `models/cairn-interpreter-0.8b-s2-q8_0.gguf`, **812 MB** (git-ignored).
+- llama-server (`--jinja`, thinking off), bench.py, temperature 0, frozen dev (177): **0.957**, exact 0.72, valid JSON 1.00, NH recall 0.97, rows with an invented value 0.05; victim 0.961 / rescuer 0.948. Median latency 1.1 s per utterance on the Mac (M-series, CPU/Metal default).
+- Higher than bench on the platform's predictions (0.942). Not explained yet: same weights family, but the platform's decoding settings for its eval are unknown to us (we decode greedily at temperature 0, quantised Q8_0). Report both; the laptop number is what the phone/demo will see.
