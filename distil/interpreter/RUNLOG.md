@@ -15,3 +15,8 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 | gemini-4-neon | 0.942 | 0.50 | 1.00 | 1.0 | 0.00 |
 
 - Base 0.8B: 2/6 answers ran past 400 tokens (rambling, no JSON).
+
+## 2026-11-28: root dataset + data QC
+- Root dataset `eca0746d-568b-42f3-b09b-fb40cb1e4f62` (6 seeds, config.yaml, job_description.json). Free.
+- `qc.py`: checks generated rows for structure, ungrounded labels (keyword lexicon), missed needs_human (child/garbled), rescuer list/location/watch-id consistency, mix vs mutators, duplicates, clean-looking text; `--gemini` relabels each input with Gemini and reports agreement + disagreement file.
+- 128-row smoke priced: **$0.27** (dry run). Not started yet.
