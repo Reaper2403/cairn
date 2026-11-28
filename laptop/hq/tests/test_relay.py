@@ -67,3 +67,11 @@ def test_sources_filter_off_topic_and_old():
     assert not sources.relevant("Aktualisierung: Hochwasserwarnung (Stand: 09.01.2025)", "", "https://kreis-ahrweiler.de/2025")
     assert sources.relevant("Lagebericht: Starkregen und Hochwasser an der Ahr", "", "https://kreis-ahrweiler.de/lagebericht")
     assert sources.relevant("BERICHT Hochwasser Juli 2021", "Ahr", "https://hochwasser.rlp.de/Hochwasser_im_Juli2021.pdf")
+
+
+def test_answer_not_downgraded_after_post_restart(tmpdb, monkeypatch):
+    p = add("p-9", "risk_zone", {"hazard": "water", "level": "high", "outlook": "now", "rationale": "x"})
+    db.kv_set("relay:p-9", {"hq_id": "p-9", "status": "accepted", "ts": time.time()})
+    monkeypatch.setattr(tools_ch, "_live_feed", lambda: {"uplink": True, "hq_requests": [{"hq_id": "p-9", "status": "received", "ts": time.time()}]})
+    relay._feed_cache.update(t=0, reqs={})
+    assert relay.status(p, "cc-5")["text"].startswith("Zone acknowledged by Sinzig")

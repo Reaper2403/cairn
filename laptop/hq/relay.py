@@ -55,8 +55,8 @@ def outbox(post: str) -> list[dict]:
         if post not in targets(p["type"], a):
             continue
         st = status(p, post)
-        if st["status"] in FINAL:
-            continue
+        if st["status"] in FINAL or (p["type"] in ("risk_zone", "blind_spot") and st["status"] == "accepted" and not st.get("simulated")):
+            continue   # done/declined requests and acknowledged warnings leave the outbox
         a = dict(a, **{k + "_name": place(a[k]) for k in ("post", "from_post", "to_post") if a.get(k)})   # CC shows these names
         out.append({"request_id": p["id"], "id": p["id"], "type": p["type"], "args": a, "rationale": plain(p["rationale"] or "")[:300],
                     "kind": p["type"], "title": title(p["type"], a),
@@ -79,7 +79,11 @@ def _live_requests() -> dict:
                 rid = r.get("request_id") or r.get("hq_id")
                 if rid:
                     reqs[rid] = dict(r, request_id=rid, note=r.get("note") or r.get("reason"))
-            for rid, r in reqs.items():   # remember answers even if the link drops later
+            for rid, r in list(reqs.items()):   # remember answers even if the link drops later; never downgrade an answer
+                old = db.kv_get(f"relay:{rid}")
+                if old and old.get("status") in ("accepted", "declined", "done") and r.get("status") == "received":
+                    reqs[rid] = old
+                    continue
                 db.kv_set(f"relay:{rid}", r)
             _feed_cache["reqs"] = reqs
         _feed_cache["t"] = time.time()

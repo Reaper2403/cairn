@@ -476,7 +476,9 @@
     const link = SIM.LIVE.link === 'on' ? 'Sinzig link on' : 'Sinzig link off · HQ shows the last data it received';
     setH(el, '<b>LIVE ' + esc((c.label || ('Case ' + c.id + ' · Sinzig')).toUpperCase()) + '</b> · ' + prTag(c.priority) + ' ' + esc(PRL[c.priority]) + ' · ' + esc(STATE[c.state] || c.state) +
       (c.needs_human ? ' · awaiting a decision at Sinzig' : '') + ' · last signal ' + (c.last_seen_s != null ? c.last_seen_s + ' s ago' : '–') + ' · <span class="muted">' + esc(link) + '</span>' +
-      ' <button class="btn pri" type="button" data-journey="' + esc(c.id) + '">Case journey ▸</button>');
+      ' <button class="btn pri" type="button" data-journey="' + esc(c.id) + '">Case journey ▸</button>' +
+      ((SIM.LIVE.raw.cases || []).filter((x) => x.channel !== 'sim' && !x.simulated && x.id !== c.id && x.state !== 'closed')
+        .map((x) => ' <button class="btn" type="button" data-journey="' + esc(x.id) + '">' + esc(x.id) + (x.channel === 'virtual' ? ' (judge device)' : '') + ' ▸</button>').join('')));
   }
   setInterval(liveBar, 2000);
   const LANE = (by) => /watch/i.test(by || '') ? 'Watch' : /phone|street|rescuer|team/i.test(by || '') ? 'Rescuer phone / team' : /HQ/.test(by || '') ? 'HQ' : 'Sinzig command post';
