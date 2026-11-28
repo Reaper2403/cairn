@@ -92,7 +92,8 @@ class Node(private val ctx: Context) {
         scanner.start(true)
         hotspot.start()
         udp.start()
-        runCatching { http.start(5000, false) }.onFailure { L.w("http start", it) }
+        // 60 s read timeout: the watch uploads ~256 KB slowly over power-save Wi-Fi
+        runCatching { http.start(60_000, false) }.onFailure { L.w("http start", it) }
         cmd.start(status.value.ccHost)
         status.update { it.copy(httpOn = http.isAlive, phraseLangs = http.phraseLangs(), scannerReady = scanner.ready) }
         main.post { status.update { it.copy(sttOnDevice = speech.onDeviceAvailable) } }
