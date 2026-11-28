@@ -261,7 +261,7 @@ Each call gets a verdict `ok` | `rejected:<reason>`. Rejected calls are logged a
    - `id` equals the current case's id (optional for `brief_team`).
    - `merge_reports`: `a` = the current case, `b` = an existing case id.
    - `team` exists.
-   - `lang` is the case's `watch.lang`, or `en` when that is null.
+   - `lang` is the case's `watch.lang`, else `facts.lang`, else `en` (clarified 2026-11-28 after the integration check).
    - **Victim-directed tools** (`play_phrase`, `ask_victim`, `set_checkin`) are rejected on `channel:report` cases.
 3. **Rate limits:**
    - ≤ 1 `play_phrase` per case per 60 s.
@@ -457,6 +457,7 @@ Test sets are owned by the distillation work (`distil/coordinator/`, `distil/int
 - **Decisions:** C-D1…C-D6 approved (§2).
 
 ## 20. Change log
+- 2026-11-28: clarification (no interface change): `lang` grounding falls back to `facts.lang` before `en`, matching the Coordinator dataset.
 - 2026-11-28: added §14.6 `GET /api/hq_feed` (user-requested addition, read-only, no change to existing interfaces) for the HQ global view's live post.
 - 2026-11-28: **FROZEN.** C-D1…C-D6 approved by the user.
 - 2026-11-28: `update_case.reason` optional (compatible with PHONE §7.3 rule-v1 without a frozen-spec change). Judges' page confirmed as base scope. Both mocks kept: `mock_cc.py` (fake command centre for phone tests) and `mock_street.py` (fake phone for command-centre tests).
