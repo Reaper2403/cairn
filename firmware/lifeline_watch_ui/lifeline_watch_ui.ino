@@ -30,7 +30,7 @@ void setup() {
   if (!gfx->begin()) Serial.println("EVT,error,display");
   gfx->fillScreen(BLACK); gfx->flush(); panel->setBrightness(0); wakeAt = millis();
   imuOk = imuInit(); micOk = codecInit(); battInit(); battRead();
-  storeInit(); histInit(); talkInit();
+  storeInit(); histInit(); talkInit(); micTaskStart();
   Serial.printf("EVT,sensors,imu=%d,mic=%d,pmu=%d,ffat=%d,psram=%d\n", imuOk, micOk, pmuOk, ffatOk, hist != nullptr);
   char name[16]; snprintf(name, sizeof name, "CAIRN-%s", id4);
   NimBLEDevice::init(name);
@@ -46,7 +46,7 @@ void loop() {
   if (imuOk && now - lastImu >= (mode == M_DORMANT ? IMU_PERIOD_DORMANT_MS : IMU_PERIOD_ACTIVE_MS)) {
     lastImu = now; if (imuRead()) { motionUpdate(); gestureUpdate(); }
   }
-  if (micOk && mode != M_DORMANT && !playing && pqCount == 0) micRead();   // VAD pauses during playback (half duplex)
+  micPaused = mode == M_DORMANT || playing || pqCount > 0;   // mic task (core 0); VAD pauses during playback (half duplex)
   if (mode != M_DORMANT) touchRead();
   serialService();
   gattService();

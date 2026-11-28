@@ -45,19 +45,25 @@ static bool codecInit() {
   return true;
 }
 static float vadFloor = 200; static uint32_t vadAboveSince = 0;
-static int16_t *recBuf = nullptr; static size_t recLen = 0, recCap = 0; static bool recording = false;  // TALK (W9)
+static int16_t *recBuf = nullptr; static volatile size_t recLen = 0; static size_t recCap = 0; static volatile bool recording = false;  // TALK (W9)
+static volatile bool micPaused = true;
 static void micRead() {
   static int16_t buf[256];   // 16 ms at 16 kHz
   size_t n = i2s.readBytes((char *)buf, sizeof(buf)) / 2; if (!n) return;
   double s = 0; for (size_t i = 0; i < n; i++) s += (double)buf[i] * buf[i];
   micRms = sqrt(s / n);
-  if (recording && recBuf) { size_t c = min(n, recCap - recLen); memcpy(recBuf + recLen, buf, c * 2); recLen += c; }
+  if (recording && recBuf) { size_t l = recLen, c = min(n, recCap - l); memcpy(recBuf + l, buf, c * 2); recLen = l + c; }
   bool above = micRms > vadFloor * VAD_RATIO;
   if (above) { if (!vadAboveSince) vadAboveSince = millis(); } else vadAboveSince = 0;
   vad = above && millis() - vadAboveSince >= VAD_MIN_MS;
   if (!vad) vadFloor += VAD_FLOOR_ALPHA * (micRms - vadFloor);
   if (vadFloor < 20) vadFloor = 20;
 }
+
+// Mic reader on core 0, like Amber's tight read loop: reading once per UI loop dropped audio whenever a frame took
+// longer than the I2S DMA buffer (~90 ms), which turned recorded speech into static.
+static void micTask(void *) { for (;;) { if (micOk && !micPaused) micRead(); else vTaskDelay(pdMS_TO_TICKS(5)); } }
+static void micTaskStart() { xTaskCreatePinnedToCore(micTask, "mic", 4096, nullptr, 5, nullptr, 0); }
 
 // ---------- touch (FT3168) ----------
 static bool tDown = false, tWasDown = false; static int tX = 0, tY = 0, tDownX = 0, tDownY = 0; static uint32_t tDownAt = 0;

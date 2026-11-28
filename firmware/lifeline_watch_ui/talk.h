@@ -20,6 +20,7 @@ static void wavHeader(uint8_t *h, uint32_t dataBytes) {
   memcpy(h + 36, "data", 4); w32(40, dataBytes);
 }
 static void talkUpload() {
+  delay(25);   // let the mic task finish its last block
   uint32_t ms = recLen / 16;
   if (ms < TALK_MIN_MS) { talkSt = TK_IDLE; return; }   // accidental tap
   if (!rescuerKnown || WiFi.status() != WL_CONNECTED) { evt("error,no_wifi"); talkSt = TK_IDLE; return; }
