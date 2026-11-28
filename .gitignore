@@ -21,3 +21,4 @@ models/
 
 # local scratch / logs
 *.log
+distil/.venv/
