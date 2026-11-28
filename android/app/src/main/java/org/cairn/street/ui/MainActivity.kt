@@ -14,6 +14,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import org.cairn.street.CairnApp
 import org.cairn.street.StreetService
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val node get() = (application as CairnApp).node
@@ -34,12 +35,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         refresh()
+        // adb shell am start -n org.cairn.street/.ui.MainActivity --ez selftest true  → runs the S9 cases through the loaded Interpreter
+        if (intent?.getBooleanExtra("selftest", false) == true) node.scope.launch { kotlinx.coroutines.delay(1000); while (node.status.value.modelState.startsWith("loading")) kotlinx.coroutines.delay(500); node.modelSelfTest() }
         setContent {
             CairnTheme {
                 if (!granted.value) PermissionScreen { ask.launch(perms) }
                 else App()
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("selftest", false)) node.modelSelfTest()
     }
 
     override fun onResume() { super.onResume(); if (granted.value) node.setForeground(true) }

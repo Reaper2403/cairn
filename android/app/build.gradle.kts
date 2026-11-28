@@ -23,9 +23,14 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         // Empty key => activation disabled at runtime (UI says so). Never commit a real key.
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
         buildConfigField("String", "CAIRN_ACT_KEY", "\"${secrets.getProperty("CAIRN_ACT_KEY", "")}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
+    // S12: llama.cpp (submodule android/llama) for the on-device Interpreter. arm64 only, always optimised.
+    ndkVersion = "27.3.13750724"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.30.5" } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

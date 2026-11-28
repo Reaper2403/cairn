@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.cairn.street.Node
 import org.cairn.street.audio.Player
 import org.cairn.street.audio.Recorder
@@ -222,7 +223,11 @@ fun ReportScreen(node: Node, nav: NavController) {
     var report by remember { mutableStateOf<RescuerReport?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { node.speech.stop(); node.setMic(false) } }
-    fun finish(t: String) { text = t; report = node.interpreter.rescuer(t); phase = "confirm" }
+    val scope = rememberCoroutineScope()
+    fun finish(t: String) {
+        text = t; phase = "thinking"
+        scope.launch { report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { node.interpreter.rescuer(t) }; phase = "confirm" }
+    }
     Screen(if (phase == "confirm") "Confirm report" else "Report", if (phase == "confirm") "Tap a fact to fix it" else "Say what you see", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
         if (phase == "confirm") {
             SecondaryButton("Record again") { phase = "idle"; partial = "" }
@@ -240,7 +245,7 @@ fun ReportScreen(node: Node, nav: NavController) {
                     node.speech.listen(null, { partial = it }, { t, e -> node.setMic(false); if (t != null) finish(t) else { err = e; phase = "idle" } })
                 }, onRelease = { node.speech.finish() }) {
                     Canvas(Modifier.fillMaxSize()) { drawCircle(C.reportBg); drawCircle(C.reportLine, style = Stroke(3.dp.toPx())) }
-                    Text(if (phase == "listening") "LISTENING" else "HOLD\nTO REPORT", color = C.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                    Text(when (phase) { "listening" -> "LISTENING"; "thinking" -> "UNDERSTANDING…"; else -> "HOLD\nTO REPORT" }, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                 }
             }
             if (partial.isNotEmpty()) CardBox { Text("“$partial”", color = C.text, fontSize = 15.sp) }

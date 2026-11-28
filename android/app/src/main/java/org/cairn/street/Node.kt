@@ -46,6 +46,7 @@ data class AppStatus(
     val showSourceDots: Boolean = true,
     val activationMsg: String? = null,
     val recording: Boolean = false,
+    val modelState: String = "rule-v1 (no model file)",
 )
 
 /** The street node. One instance per process (CairnApp). Radio callbacks only post into here. */
@@ -98,6 +99,7 @@ class Node(private val ctx: Context) {
         status.update { it.copy(httpOn = http.isAlive, phraseLangs = http.phraseLangs(), scannerReady = scanner.ready) }
         main.post { status.update { it.copy(sttOnDevice = speech.onDeviceAvailable) } }
         scope.launch { tickLoop() }
+        loadModel()
         scope.launch { hotspot.state.collect { h -> if (h.on) gatt.values.filter { it.state == "linked" }.forEach { sendJoin(it.id4) } } }
     }
 
@@ -137,6 +139,52 @@ class Node(private val ctx: Context) {
             }
             status.update { it.copy(heard = store.cases.value.values.count { c -> !c.lost && c.kind != WatchKind.REPORT }, lastScanMs = scanner.lastResultMs, scannerReady = scanner.ready) }
         }
+    }
+
+    // ---------------------------------------------------------------- on-device Interpreter (S12)
+    val modelFile: File get() = File(ctx.getExternalFilesDir("models"), "interp.gguf")
+    private var modelHandle = 0L
+
+    /** Loads models/interp.gguf (pushed with adb) into llama.cpp; keeps rule-v1 if absent or failing. */
+    fun loadModel() = scope.launch(Dispatchers.IO) {
+        val f = modelFile
+        if (!LlamaBridge.available) { status.update { it.copy(modelState = "rule-v1 (native lib missing)") }; return@launch }
+        if (!f.exists()) { status.update { it.copy(modelState = "rule-v1 (push models/interp.gguf)") }; return@launch }
+        status.update { it.copy(modelState = "loading ${f.length() / 1_000_000} MB…") }
+        val sys = ctx.assets.open("interp_system_prompt.txt").bufferedReader().readText()
+        val t0 = System.currentTimeMillis()
+        val h = runCatching { LlamaBridge.nativeLoad(f.absolutePath, QwenChat.prefix(sys), 4096, 4) }.getOrElse { L.w("model load", it); 0L }
+        if (h == 0L) { status.update { it.copy(modelState = "rule-v1 (model load failed)") }; return@launch }
+        modelHandle = h
+        interpreter = ModelInterpreter(h, "interp-s2-q8_0")
+        val ms = System.currentTimeMillis() - t0
+        L.i("model loaded in $ms ms")
+        status.update { it.copy(modelState = "interp-s2 loaded (${ms / 1000} s)") }
+    }
+
+    /** Runs the S9 cases (assets/interpreter_cases.json) through the current interpreter; logs pass/fail + latency. */
+    fun modelSelfTest() = scope.launch(Dispatchers.Default) {
+        val cases = Json.parseToJsonElement(ctx.assets.open("interpreter_cases.json").bufferedReader().readText()).jsonObject
+        var pass = 0; var total = 0; val lat = mutableListOf<Long>()
+        fun check(label: String, out: JsonObject, expect: JsonObject) {
+            total++
+            val bad = expect.filter { (k, v) -> out[k] != v }
+            if (bad.isEmpty()) pass++ else L.i("selftest FAIL $label: ${bad.keys.joinToString { "$it=${out[it]} want ${expect[it]}" }}")
+        }
+        for (c in cases["victim"]!!.jsonArray) {
+            val o = c.jsonObject; val t0 = System.currentTimeMillis()
+            val out = interpreter.victim(o["asked"]?.jsonPrimitive?.contentOrNull, o["transcript"]!!.jsonPrimitive.content, o["lang_hint"]?.jsonPrimitive?.contentOrNull).toJson()
+            lat += System.currentTimeMillis() - t0
+            check("victim '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o["expect"]!!.jsonObject)
+        }
+        for (c in cases["rescuer"]!!.jsonArray) {
+            val o = c.jsonObject; val t0 = System.currentTimeMillis()
+            val out = interpreter.rescuer(o["transcript"]!!.jsonPrimitive.content).toJson()
+            lat += System.currentTimeMillis() - t0
+            check("rescuer '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o["expect"]!!.jsonObject)
+        }
+        lat.sort()
+        L.i("selftest DONE ${interpreter.javaClass.simpleName}: $pass/$total cases pass, latency median ${lat[lat.size / 2]} ms, max ${lat.last()} ms")
     }
 
     // ---------------------------------------------------------------- discovery (S2/S3)
@@ -597,7 +645,7 @@ class Node(private val ctx: Context) {
         }, wav = f)
     }
 
-    private fun onVictimTranscript(id4: String, clipId: String, f: File, text: String) {
+    private fun onVictimTranscript(id4: String, clipId: String, f: File, text: String) = scope.launch {
         val c = store.get(id4)
         val facts = interpreter.victim(c?.lastAskQid, text, c?.lang)
         lastVictimClip.value = VictimClip(id4, clipId, f, text, facts)

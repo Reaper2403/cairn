@@ -68,7 +68,7 @@ fun StartScreen(node: Node, onStart: () -> Unit) {
             CheckRow("Command centre", if (cmd.connected) "linked · ${cmd.peer}" else if (st.ccHost.isBlank()) "not set" else "unreachable", cmd.connected)
             CheckRow("Hotspot", when { hs.on -> "${hs.ssid} · ${hs.band}"; hs.error != null -> hs.error!!; else -> "starting…" }, hs.on)
             CheckRow("Bluetooth scan", if (st.scannerReady) "ready" else "Bluetooth off", st.scannerReady)
-            CheckRow("Interpreter", "rule-v1 (model later)", true)
+            CheckRow("Interpreter", st.modelState, st.modelState.startsWith("interp"))
             CheckRow("Speech on device", if (st.sttOnDevice) "available" else "not available", st.sttOnDevice)
             CheckRow("Phrase pack", st.phraseLangs.joinToString(" · ").uppercase().ifEmpty { "none" }, st.phraseLangs.isNotEmpty())
             CheckRow("HTTP :8000", if (st.httpOn) "serving" else "off", st.httpOn)
