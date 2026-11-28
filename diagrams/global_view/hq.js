@@ -277,6 +277,33 @@
     if (p && p.dataset.f) { p.classList.add('lnk'); p.dataset.f.split(' ').forEach((id) => { const el = document.querySelector('#findings li[data-fid="' + id + '"]'); if (el) el.classList.add('lnk'); }); }
   });
 
+  // ---------- map focus: what a proposal / finding concerns (pan + zoom, highlight, route) ----------
+  const postLL = (id) => { const p = SIM.POSTS.find((x) => x.id === id); return p ? [p.lat, p.lng] : null; };
+  function markFocused(sel) { document.querySelectorAll('.focused').forEach((x) => x.classList.remove('focused')); if (sel) document.querySelectorAll(sel).forEach((x) => x.classList.add('focused')); }
+  function showMap() { const m = document.querySelector('.mapwrap'), r = m.getBoundingClientRect(); if (r.top > innerHeight - 200 || r.bottom < 120) m.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  function resetFocus() { if (window.CAIRN_RESETVIEW) CAIRN_RESETVIEW(); markFocused(null); }
+  function focusProposal(pid) {
+    const p = ((HQ.data || {}).proposals || []).find((x) => x.id === pid); if (!p || !window.CAIRN_FOCUS) return;
+    const a = p.args || {}, key = 'p:' + pid;
+    if (p.type === 'risk_zone') { const z = (HQ.data.risk_zones || []).find((x) => x.proposal_id === pid || x.id === a.zone_id); const poly = z ? z.polygon : a.polygon;
+      if (z) HQ.hl = { id: z.id, t: performance.now() }; CAIRN_FOCUS(poly, { key }); }
+    else if (p.type === 'reprioritise') { const cs = cloudCases().filter((c) => c.post === a.post && (a.case_ids || []).includes(c.id));
+      CAIRN_FOCUS(cs.length ? cs.map((c) => [c.lat, c.lng]) : [postLL(a.post)], { key, ids: cs.map((c) => c.post + '/' + c.id), maxZoom: 15 }); }
+    else if (p.type === 'preposition') { const A = postLL(a.from_post), B = postLL(a.to_post); if (A && B) CAIRN_FOCUS([A, B], { key, route: [A, B] }); }
+    else if (p.type === 'blind_spot') { CAIRN_FOCUS(a.area || [postLL(a.post)], { key, maxZoom: 14 }); }
+    markFocused('#plan li[data-pid="' + pid + '"]'); showMap();
+  }
+  function focusFinding(fid) {
+    const f = (((HQ.data || {}).assessment || {}).findings || {})[fid]; if (!f || !window.CAIRN_FOCUS) return;
+    // a finding names posts in its text: fit to those posts and their open cases (what it is based on), else the whole valley
+    const posts = SIM.POSTS.filter((p) => f.text.includes(p.name) || f.text.includes(p.name.split('-')[0]));
+    const cs = cloudCases().filter((c) => c.open && posts.some((p) => p.id === c.post) && (/life-threatening|P1/.test(f.text) ? c.priority === 1 : true));
+    const pts = posts.map((p) => [p.lat, p.lng]).concat(cs.map((c) => [c.lat, c.lng]));
+    if (pts.length) CAIRN_FOCUS(pts, { key: 'f:' + fid, ids: cs.map((c) => c.post + '/' + c.id), maxZoom: 15 }); else resetFocus();
+    markFocused('#findings li[data-fid="' + fid + '"]'); showMap();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SIM.FOCUS.on) resetFocus(); });
+
   // ---------- proposal detail drawer ----------
   const drawerEl = () => document.getElementById('drawer');
   function valleyPost(id) { return ((SIM.VAL.data || {}).posts || []).find((p) => p.post === id) || {}; }
@@ -312,10 +339,11 @@
     const cw = confWord(p.confidence) || 'Confidence: not given';
     const chips = p.type === 'reprioritise' ? (a.case_ids || []).map((id) => caseChip(a.post, id)).join(' ') : '';
     const zone = p.type === 'risk_zone' ? ((HQ.data.risk_zones || []).find((z) => z.proposal_id === pid || z.id === a.zone_id)) : null;
-    const srcs = fnIds.map((id) => src.find((x) => x.id === id)).map((x, i) => x ? '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + '</li>' : '<li class="muted">source no longer listed</li>').join('');
+    const srcs = fnIds.map((id) => src.find((x) => x.id === id)).map((x, i) => x ? '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(srcTitle(x)) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated && !/simulated/i.test(srcTitle(x)) ? ' · simulated' : '') + '</li>' : '<li class="muted">source no longer listed</li>').join('');
     const drawer = drawerEl();
-    drawer.innerHTML = '<h3>' + esc(TYPE[p.type] || p.type) + (p.status === 'approved' ? ' <span class="simtag">approved</span>' : '') + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
-      '<p class="pd-act">' + esc(plain(actText(p))) + '</p>' +
+    drawer.innerHTML = '<div class="pd-head"><span class="pd-kind t-' + esc(p.type) + '">' + (ICON[p.type] || '') + ' ' + esc(TYPE[p.type] || p.type) + ' · AI proposal' + (p.status === 'approved' ? ' · approved' : '') + '</span>' +
+      '<button class="btn" data-hq="closedrawer" type="button">Close</button></div>' +
+      '<h2 class="pd-title">' + esc(plain(actText(p))) + '</h2>' +
       (p.type === 'preposition' && costLine(p) ? '<p class="pd-cost">' + esc(costLine(p)) + '</p>' : '') +
       '<h4>Why</h4><p class="pd-txt">' + full + '</p>' +
       (a.expected_effect ? '<h4>Expected effect</h4><p class="pd-txt">' + esc(plain(a.expected_effect)) + '</p>' : '') +
@@ -330,7 +358,14 @@
     drawer.classList.add('on'); drawer.dataset.pid = pid;
   }
   document.addEventListener('click', (e) => {
-    const card = e.target.closest('#plan li.pcard, #handled li.pcard'); if (card && !e.target.closest('button') && !e.target.closest('.clink')) { openProposal(card.dataset.pid); return; }
+    const card = e.target.closest('#plan li.pcard, #handled li.pcard');
+    if (card && !e.target.closest('button') && !e.target.closest('.clink')) {
+      if (SIM.FOCUS.on && SIM.FOCUS.key === 'p:' + card.dataset.pid) { resetFocus(); drawerEl().classList.remove('on'); return; }   // same row again → overview
+      focusProposal(card.dataset.pid); openProposal(card.dataset.pid); return;
+    }
+    const fr = e.target.closest('#findings li[data-fid]');
+    if (fr) { if (SIM.FOCUS.on && SIM.FOCUS.key === 'f:' + fr.dataset.fid) resetFocus(); else focusFinding(fr.dataset.fid); return; }
+    if (e.target.closest('#resetview')) { resetFocus(); return; }
     const z = e.target.closest('[data-zone]'); if (z) { const zz = (HQ.data.risk_zones || []).find((x) => x.id === z.dataset.zone); if (zz) { HQ.hl = { id: zz.id, t: performance.now() }; if (window.CAIRN_FIT) CAIRN_FIT(zz.polygon); } }
     const chip = e.target.closest('.chip[data-case]'); if (chip) openCase(chip.dataset.post, chip.dataset.case);
   });

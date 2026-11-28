@@ -237,3 +237,11 @@ main{height:520px !important}
 .prov details[open]{grid-column:1/-1}
 #plan li.prow{height:42px}.findings li{height:32px}.hero{gap:6px;padding:8px 16px 6px}.metarow{padding-bottom:6px}
 .h1row h2{font-size:18px}
+.resetview{position:absolute;top:12px;right:60px;z-index:5;background:var(--s1)}
+#plan li.prow.focused,.findings li.focused{background:#2e3a52;box-shadow:inset 3px 0 0 #78a9ff}
+
+.pd-head{display:flex;align-items:center;gap:8px;margin:0 0 8px}.pd-head .btn{margin-left:auto}
+.pd-kind{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.pd-kind.t-reprioritise{color:var(--p1)}.pd-kind.t-risk_zone{color:#78a9ff}.pd-kind.t-preposition{color:#be95ff}.pd-kind.t-blind_spot{color:#f1a01b}
+.pd-title{margin:0 0 12px;font-size:20px;line-height:1.3;font-weight:700;color:var(--fg)}
+.drawer h4{font-size:11px;letter-spacing:.08em;margin:16px 0 4px}.drawer .pd-txt{font-size:14px;line-height:1.5}
