@@ -124,7 +124,7 @@ static void impactSecondTick() {
 // ---------- wrist gestures (§6.4 rule-v1) ----------
 static bool gwOpen = false; static uint32_t gwStart = 0, gwLastPeak = 0;
 static float gwE[3]; static int gwSign[3]; static int gwRev[3];
-static uint32_t shakeStart = 0, shakeLastHard = 0; static int shakeRevA[3] = {0, 0, 0}, shakeSign[3] = {0, 0, 0};
+static uint32_t shakeStart = 0, shakeLastHard = 0; static int shakeRev = 0, shakeSign[3] = {0, 0, 0};
 static uint32_t gestRefractoryUntil = 0;
 bool gestWindowOpen() { return gwOpen || (shakeStart && millis() - shakeLastHard < 300); }
 static void gestureUpdate() {
@@ -133,14 +133,13 @@ static void gestureUpdate() {
   bool hard = false;
   for (int i = 0; i < 3; i++) if (fabsf(g[i]) > 2 * WRIST_PEAK_DPS) {
     hard = true; int s = g[i] > 0 ? 1 : -1;
-    if (shakeSign[i] && s != shakeSign[i]) shakeRevA[i]++;
+    if (shakeSign[i] && s != shakeSign[i]) shakeRev++;
     shakeSign[i] = s;
   }
-  if (hard) { if (!shakeStart) { shakeStart = now; memset(shakeRevA, 0, sizeof shakeRevA); } shakeLastHard = now; }
-  if (shakeStart && now - shakeLastHard > 400) { shakeStart = 0; memset(shakeRevA, 0, sizeof shakeRevA); memset(shakeSign, 0, sizeof shakeSign); }
-  int shakeMax = max(shakeRevA[0], max(shakeRevA[1], shakeRevA[2]));
-  if (shakeStart && now - shakeStart >= SHAKE_SOS_S * 1000UL && shakeMax >= SHAKE_MIN_REVERSALS) {
-    shakeStart = 0; memset(shakeRevA, 0, sizeof shakeRevA); memset(shakeSign, 0, sizeof shakeSign); gwOpen = false;
+  if (hard) { if (!shakeStart) { shakeStart = now; shakeRev = 0; } shakeLastHard = now; }
+  if (shakeStart && now - shakeLastHard > 400) { shakeStart = 0; shakeRev = 0; memset(shakeSign, 0, sizeof shakeSign); }
+  if (shakeStart && now - shakeStart >= SHAKE_SOS_S * 1000UL && shakeRev >= 6) {
+    shakeStart = 0; shakeRev = 0; memset(shakeSign, 0, sizeof shakeSign); gwOpen = false;
     gestureAt = now; gestRefractoryUntil = now + WRIST_REFRACTORY_MS;
     gestureCls = {G_SHAKE, 0.6f}; onGesture(G_SHAKE, 0.6f); return;
   }
@@ -161,8 +160,7 @@ static void gestureUpdate() {
   if (max(gwRev[R], gwRev[P]) < WRIST_MIN_REVERSALS) return;   // not a deliberate back-and-forth
   if (!answerGesturesActive()) return;                          // answers only on ASK / CHECK / MOVE_IF_HEAR
   float eR = gwE[R], eP = gwE[P], eO = gwE[O];
-  float rRoll = eR / max(1.f, eP), rPitch = eP / max(1.f, eR);   // third axis (y) ignored: it carries both gestures on this mount
-  (void)eO;
+  float rRoll = eR / max(1.f, max(eP, eO)), rPitch = eP / max(1.f, max(eR, eO));
   int lbl; float conf;
   if (rRoll >= WRIST_AXIS_RATIO) { lbl = G_YES; conf = constrain(0.5f + 0.15f * (rRoll - WRIST_AXIS_RATIO), 0.5f, 0.95f); }
   else if (rPitch >= WRIST_AXIS_RATIO) { lbl = G_NO; conf = constrain(0.5f + 0.15f * (rPitch - WRIST_AXIS_RATIO), 0.5f, 0.95f); }

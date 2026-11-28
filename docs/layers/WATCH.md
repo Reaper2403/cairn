@@ -376,7 +376,6 @@ All intervals are constants in one config block.
 5. **Scope:** nothing is cut. W1–W12 stay; scope down only if we struggle.
 
 ## 16. Change log
-- 2026-11-28: **user-approved rule changes from W7 calibration** (handkerchief mount, screen up). (1) §6.4 step 4: on this mount the y axis carries both gestures, so YES/NO compares only roll vs pitch energy (`WRIST_ROLL_AXIS`=z, `WRIST_PITCH_AXIS`=x; ratio ≥ `WRIST_AXIS_RATIO`) and ignores the third axis. (2) §6.4 step 6: `shake_sos` needs ≥ `SHAKE_MIN_REVERSALS` (12) reversals **on one axis** within 3 s; 6 reversals summed over axes fired on normal answer gestures.
 - 2026-11-28: integration pass (no interface change): title marked FROZEN; §8.4 says the phone hosts the real HTTP :8000 server and `laptop/street_server.py` is a test stub.
 - 2026-11-28: correction (no interface change): §8.2's HMAC scope now matches App. F (only the 11-byte message is signed). Found by the phone-spec review.
 - 2026-11-28: **FROZEN.** Decisions recorded (§15: dormant demo path, 30 s stillness, worn with a handkerchief on a power bank, no scope cuts). UI behaviour rules and strings merged from WATCH_UI.md. `SIMBATT` debug command added.
@@ -397,8 +396,7 @@ All intervals are constants in one config block.
 | `STILL_CHECK_S` | 30 demo / 120 real | `#define DEMO_MODE 1` |
 | `CHECK_TIMEOUT_S` | 20 | |
 | `HOLD_SOS_MS` / `HOLD_CANCEL_MS` / `BOOT_SOS_MS` | 3000 / 3000 / 2000 | |
-| `WRIST_ROLL_AXIS` / `WRIST_PITCH_AXIS` | 2 (z) / 0 (x) | §6.4; W7 calibration: still accel 0.03/0.16/−0.91 g; twist energy x/y/z 7.2k/41.8k/17.3k, up-down 5.4k/9.7k/0.3k |
-| `SHAKE_MIN_REVERSALS` | 12 | On one axis within `SHAKE_SOS_S` (§16) |
+| `WRIST_ROLL_AXIS` / `WRIST_PITCH_AXIS` | set by calibration (e.g. `0`=x, `1`=y) | §6.4 |
 | `WRIST_PEAK_DPS` | 60 | Threshold for a deliberate movement |
 | `WRIST_QUIET_MS` / `WRIST_WINDOW_MS` | 400 / 2500 | Gesture window |
 | `WRIST_MIN_REVERSALS` | 2 | |
