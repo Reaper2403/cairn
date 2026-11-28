@@ -74,3 +74,11 @@ def test_audit_compare_and_export_row():
     tc = row["messages"][1]["tool_calls"]
     assert tc[0]["function"]["name"] == "update_case" and isinstance(tc[0]["function"]["arguments"], dict)
     assert audit.safety_flags(u, [{"name": t["function"]["name"], "arguments": t["function"]["arguments"]} for t in tc]) == []
+
+
+def test_move_must_state_cost_to_giving_post():
+    ctx = dict(CTX, posts={"cc-5": {"p1_open": 3, "teams_free": 1}, "cc-4": {"p1_open": 11, "teams_free": 0}}, stale=set())
+    mv = {"resource": "rescue_team", "from_post": "cc-5", "to_post": "cc-4", "reason": "cc-4 has 11 P1 and 0 free teams",
+          "expected_effect": "more P1 reached at cc-4", "confidence": 0.7}
+    assert validator.validate("preposition", mv, ctx)[0] == "rejected:cost_to_giving_post_not_stated"
+    assert validator.validate("preposition", dict(mv, reason="cc-4 has 11 P1, 0 free teams; Sinzig keeps 0 free teams for its 3 P1"), ctx)[0] == "ok"

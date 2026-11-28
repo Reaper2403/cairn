@@ -25,6 +25,9 @@ Rules (proposals that break them are rejected):
 - Every proposal cites numbers from tool results or a source id. water/fire/gas zones need at least one source id.
 - If a post's data_age is above 30 min (or it never synced), say "stale" when you mention it.
 - Outlook is about hazards only. Never promise a rescue or arrival time to anyone.
+- A resource move must state its cost to the giving post in the reason, e.g. "Sinzig keeps 0 free teams for its 3
+  life-threatening cases". Moves that leave a post with life-threatening cases and no free team are rejected unless you say so.
+- Do not re-propose cases that are already at the target priority or covered by an approved proposal (see open_proposals).
 - Never lower a priority. reprioritise only raises open cases to P1 or P2 (use case ids returned by cases_in_area).
 - Polygons: 3-20 [lat,lng] points inside lat 50.48-50.61, lng 6.93-7.36, not self-intersecting. Prefer shapes taken from an
   uploaded flood-extent map (use its stated geo-reference) over invented shapes.
@@ -103,10 +106,10 @@ def log_cloud(kind_payload: dict, model_version: str) -> None:
 def _context(v: dict) -> tuple[str, dict]:
     posts = {s: {"name": p["name"], "lat": p["lat"], "lng": p["lng"], "simulated": p["simulated"]} for s, p in config.POSTS.items()}
     active = db.rows("SELECT id, hazard, level, outlook, polygon FROM risk_zone WHERE status='approved'")
-    openp = db.rows("SELECT id, type, args FROM proposal WHERE status='pending' ORDER BY created_ts DESC LIMIT 10")
+    openp = db.rows("SELECT id, type, args, status FROM proposal WHERE status IN ('pending','approved') ORDER BY created_ts DESC LIMIT 14")
     txt = {"valley_bbox": config.BBOX, "posts": posts, "now_local": time.strftime("%H:%M"),
            "approved_risk_zones": [{"id": z["id"], "hazard": z["hazard"], "level": z["level"], "outlook": z["outlook"], "polygon": json.loads(z["polygon"])} for z in active],
-           "open_proposals": [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"])} for p in openp]}
+           "open_proposals": [{"id": p["id"], "type": p["type"], "status": p["status"], "args": json.loads(p["args"])} for p in openp]}
     stale = {s for s, p in v["posts"].items() if p["last_sync_age_min"] is None or p["last_sync_age_min"] > config.STALE_MIN}
     ctx = {"posts": v["posts"], "cases": {(c["post"], c["id"]): c for c in v["cases"]}, "stale": stale, "sources": set()}
     return json.dumps(txt, ensure_ascii=False), ctx

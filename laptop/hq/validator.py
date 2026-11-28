@@ -112,6 +112,13 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
         text = a["reason"] + " " + a["expected_effect"]
         if not CITES.search(a["reason"]):
             return "rejected:no_citation", a
+        give = posts.get(a["from_post"]) or {}
+        if a["resource"] == "rescue_team" and (give.get("p1_open") or 0) > 0 and (give.get("teams_free") or 0) <= 1:
+            # the giving post is left with no free team for its own life-threatening cases: the cost must be stated
+            name = config.POSTS.get(a["from_post"], {}).get("name", a["from_post"]).split("-")[0].split()[-1]
+            names_giver = re.search(re.escape(a["from_post"]) + "|" + re.escape(name), text, re.I)
+            if not (names_giver and re.search(r"\b(leav\w*|keep\w*|cost|without|left with|trade-?off|at the expense)\b", text, re.I)):
+                return "rejected:cost_to_giving_post_not_stated", a
     elif name == "blind_spot":
         if a.get("post") is None and a.get("area") is None:
             return "rejected:post_or_area_required", a

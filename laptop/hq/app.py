@@ -41,6 +41,21 @@ def retire_contradicted() -> None:
         v = tools_ch.valley()
     except Exception:
         return
+    # reprioritise: drop cases already at the target priority, closed, or covered by an approved proposal; drop the proposal if none are left
+    cases = {(c["post"], c["id"]): c for c in v["cases"]}
+    covered = set()
+    for p in db.rows("SELECT args FROM proposal WHERE status='approved' AND type='reprioritise'"):
+        a = json.loads(p["args"])
+        covered |= {(a.get("post"), i) for i in a.get("case_ids") or []}
+    for p in db.rows("SELECT id, args FROM proposal WHERE status='pending' AND type='reprioritise'"):
+        a = json.loads(p["args"])
+        keep = [i for i in a.get("case_ids") or [] if (a.get("post"), i) not in covered and (c := cases.get((a.get("post"), i))) and c["open"] and c["priority"] > a.get("to_priority", 1)]
+        if not keep:
+            db.ex("UPDATE proposal SET status='superseded', decided_ts=? WHERE id=?", (time.time(), p["id"]))
+        elif keep != a.get("case_ids"):
+            a["dropped_case_ids"] = [i for i in a["case_ids"] if i not in keep]
+            a["case_ids"] = keep
+            db.ex("UPDATE proposal SET args=? WHERE id=?", (json.dumps(a), p["id"]))
     for p in db.rows("SELECT id, type, args, status FROM proposal WHERE status IN ('pending','approved') AND type='blind_spot'"):
         post = json.loads(p["args"]).get("post")
         vp = v["posts"].get(post) if post else None
@@ -112,7 +127,7 @@ def get_valley():
     except Exception as e:
         STATE["valley_error"] = f"{type(e).__name__}"
         return JSONResponse({"schema": "cairn.hqvalley.v1", "uplink": True, "error": STATE["valley_error"], "posts": [], "cases": []}, status_code=503)
-    keys = ("id", "post", "channel", "priority", "open", "needs_human", "body_state", "still_min", "first_ts", "last_ts", "contact_min", "lat", "lng", "simulated")
+    keys = ("id", "post", "channel", "priority", "open", "needs_human", "body_state", "still_min", "trapped", "injury", "hazards", "first_ts", "last_ts", "contact_min", "lat", "lng", "simulated")
     tot = sum(p["rows"] for p in v["posts"].values())
     return {"schema": "cairn.hqvalley.v1", "ts": int(v["ts"]), "uplink": True, "query_ms": v["query_ms"], "rows_total": tot,
             "posts": list(v["posts"].values()), "cases": [{k: c[k] for k in keys} for c in v["cases"]],

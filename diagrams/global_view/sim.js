@@ -523,6 +523,7 @@
     const gmap = new google.maps.Map(el, { center: { lat: 50.540, lng: 7.115 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, mapTypeControl: true,
       mapTypeControlOptions: { mapTypeIds: ['roadmap', 'terrain', 'hybrid'], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT }, backgroundColor: C.land, gestureHandling: 'greedy' });
     gmapRef = gmap;
+    window.CAIRN_FIT = (poly) => { const b = new google.maps.LatLngBounds(); poly.forEach(([la, ln]) => b.extend({ lat: la, lng: ln })); gmap.fitBounds(b, 60); };
     const fit = () => { gmap.fitBounds({ south: 50.508, west: 6.975, north: 50.562, east: 7.262 }, 12);
       google.maps.event.addListenerOnce(gmap, 'idle', () => { if (gmap.getZoom() < 11) { gmap.setZoom(11); gmap.setCenter({ lat: 50.535, lng: 7.09 }); } }); };
     fit(); let userMoved = false; gmap.addListener('dragstart', () => { userMoved = true; });
