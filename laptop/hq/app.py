@@ -39,12 +39,13 @@ def hq_state() -> dict:
               "proposal_id": z["proposal_id"]}
              for z in db.rows("SELECT * FROM risk_zone WHERE status IN ('proposed','approved') ORDER BY created_ts DESC LIMIT 12")]
     props = [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"]), "rationale": p["rationale"], "confidence": p["confidence"],
-              "status": p["status"], "created_ts": p["created_ts"], "sources": json.loads(p["sources"] or "[]")}
+              "status": p["status"], "created_ts": p["created_ts"], "decided_ts": p["decided_ts"], "sources": json.loads(p["sources"] or "[]")}
              for p in db.rows("SELECT * FROM proposal WHERE status IN ('pending','approved') ORDER BY status='approved', rank, created_ts DESC LIMIT 12")]
     summ = db.kv_get("summary") or {}
     last = db.kv_get("last_fusion") or {}
     return {"schema": "cairn.hqstate.v1", "ts": int(time.time()), "uplink": STATE["uplink"], "summary": summ.get("text", ""),
             "risk_zones": zones, "proposals": props, "audit": audit.health(), "sources": sources.listing(),
+            "assessment": {k: summ.get(k) for k in ("data_ts", "post_p1", "post_age", "ts")},
             # additive, read-only extras for the dashboard (not part of the frozen core keys)
             "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"] if neon.STATUS["available"] is not None else (last.get("ok") if last else None), "running": neon.STATUS["running"],
                       "last_error": neon.STATUS["last_error"], "last_assessed_ts": summ.get("ts") or last.get("ts"), "last_run": last}}
@@ -72,6 +73,16 @@ def maps_config():
     k = os.environ.get("GOOGLE_MAPS_KEY", "")
     js = f"if (!window.CAIRN_MAPS_KEY) window.CAIRN_MAPS_KEY = {json.dumps(k)};" if k else "/* no GOOGLE_MAPS_KEY in .env */"
     return Response(js, media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/case")
+def get_case(post: str, id: str):
+    """Plain-language timeline for one case (structured facts only, no transcripts)."""
+    if not STATE["uplink"]:
+        raise HTTPException(409, "uplink is off")
+    if post not in config.POSTS:
+        raise HTTPException(404, "unknown post")
+    return tools_ch.case_timeline(post, id)
 
 
 @app.get("/api/valley")

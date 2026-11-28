@@ -79,8 +79,29 @@
         if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) ins = !ins; }
       return ins; });
   }
+  const PRW = { 1: 'Life-threatening', 2: 'Urgent', 3: 'Stable' };
+  function nearest(x, y) {
+    const S = SIM.last && SIM.last(); if (!S) return null;
+    for (const p of SIM.POSTS) if (p.screen && Math.hypot(p.screen[0] - x, p.screen[1] - y) < 14) return { post: p, st: S.per[SIM.POSTS.indexOf(p)] };
+    let best = null, bd = 8;
+    S.open.forEach((v) => { if (!v.cloud) return; const [cx, cy] = SIM.project(v.lat, v.lng), d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; best = v; } });
+    return best ? { kase: best } : null;
+  }
   function showTip(e) {
-    const r = wrap.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, h = hit(x, y);
+    const r = wrap.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, nb = nearest(x, y);
+    if (nb) {
+      wrap.style.cursor = 'pointer';
+      if (nb.post) { const st = nb.st, ps = SIM.postState(st);
+        tip.innerHTML = '<b>Post ' + esc(nb.post.name) + (st.sim ? ' · simulated' : st.live ? ' · live' : '') + '</b><br>' + esc(ps.text) + '<br>Life-threatening open: ' + st.p1 + ' · open cases: ' + st.open +
+          '<br>Free teams: ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + ' · awaiting a decision: ' + (st.needs || 0) + '<br><span style="color:#8d8d8d">Click for the case list</span>'; }
+      else { const v = nb.kase; tip.innerHTML = '<b>Case ' + esc(v.id) + ' · ' + PRW[v.pr] + (v.sim ? ' · simulated' : '') + '</b><br>Post ' + esc(SIM.placeOf(SIM.POSTS[v.post].id)) +
+        (v.needs ? ' · awaiting a decision' : '') + '<br><span style="color:#8d8d8d">Click for the timeline</span>'; }
+      tip.style.display = 'block'; tip.style.left = Math.min(x + 14, r.width - 320) + 'px'; tip.style.top = (y + 14) + 'px';
+      if (e.type === 'click') { if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
+      return;
+    }
+    wrap.style.cursor = '';
+    const h = hit(x, y);
     if (!h) { tip.style.display = 'none'; return; }
     const z = h.z;
     tip.innerHTML = '<b>' + cap(z.hazard) + ' · ' + OUTLOOK[z.outlook] + ' · ' + z.level + (z.status === 'proposed' ? ' · proposed, not approved' : '') + '</b><br>' + esc(z.rationale) +
@@ -115,43 +136,68 @@
     return { summary, items: out };
   }
   const RES = (r) => String(r || '').replace(/_/g, ' ');
-  function actText(p) {
-    const a = p.args || {};
-    if (p.type === 'reprioritise') return 'Raise ' + (a.case_ids || []).length + ' case' + ((a.case_ids || []).length === 1 ? '' : 's') + ' at ' + a.post + ' to P' + a.to_priority;
-    if (p.type === 'preposition') return 'Move ' + RES(a.resource) + ' ' + a.from_post + ' → ' + a.to_post;
-    if (p.type === 'blind_spot') return 'Blind spot: ' + (a.post || 'area') + ' · ' + (a.suggestion || '');
-    if (p.type === 'risk_zone') return cap(a.hazard || '') + ' zone · ' + (OUTLOOK[a.outlook] || a.outlook) + ' · ' + a.level;
-    return p.type;
+  const PLACE = (id) => SIM.placeOf ? SIM.placeOf(id) : id;
+  const TYPE = { reprioritise: 'Raise priority', preposition: 'Move resources', blind_spot: 'No contact', risk_zone: 'Danger zone', situation_summary: 'Summary' };
+  const RESN = { rescue_team: 'a rescue team', boat: 'a boat', medic: 'a medic', satellite_terminal: 'a satellite terminal', generator: 'a generator', other: 'resources' };
+  // plain language for AI text: place names, footnotes instead of source ids, no internal field names
+  function plain(t, fn) {
+    return String(t || '').replace(/cc-(\d)/g, (m) => PLACE(m))
+      .replace(/\b(?:still_long)\b/g, 'no movement').replace(/needs_human/g, 'awaiting a decision').replace(/\buplink\b/gi, 'connection to HQ')
+      .replace(/(\d+(?:\.\d+)?)\s*ev(?:ents)?\/min/gi, '$1 updates/min').replace(/\bblind[ _]spot\b/gi, 'no contact')
+      .replace(/[\[(]\s*(s\d+(?:\s*,\s*s\d+)*)\s*[\])]/g, (m, ids) => ids.split(/\s*,\s*/).map((i) => fn ? fn(i) : '').join(''));
   }
-  function liveProposals() {
+  function confWord(c) { if (c == null || !(c > 0)) return ''; return c >= 0.75 ? 'High confidence' : c >= 0.5 ? 'Medium confidence' : 'Low confidence'; }
+  function actText(p) {
+    const a = p.args || {}, n = (a.case_ids || []).length;
+    if (p.type === 'reprioritise') return 'Raise ' + n + ' case' + (n === 1 ? '' : 's') + ' at ' + PLACE(a.post) + ' to ' + (a.to_priority === 1 ? 'life-threatening' : 'urgent');
+    if (p.type === 'preposition') return 'Move ' + (RESN[a.resource] || 'resources') + ' from ' + PLACE(a.from_post) + ' to ' + PLACE(a.to_post);
+    if (p.type === 'blind_spot') return 'No contact with ' + (a.post ? PLACE(a.post) : 'an area') + (a.suggestion ? ': ' + a.suggestion : '');
+    if (p.type === 'risk_zone') return cap(a.hazard || '') + ' danger zone · ' + (OUTLOOK[a.outlook] || a.outlook) + ' · ' + a.level + ' risk';
+    return TYPE[p.type] || p.type;
+  }
+  function targetPost(p) { const a = p.args || {}; return a.to_post || a.post || null; }
+  function liveProposals(fn) {
     const d = HQ.data, items = (d.proposals || []).slice(0, 5).map((p) => {
       const a = p.args || {};
-      const why = (p.type === 'preposition' ? a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' [' + (a.sources || []).join(', ') + ']' : (a.reason || p.rationale || ''));
-      return { id: p.id, status: p.status, type: p.type, act: actText(p), why, conf: p.confidence };
+      const why = p.type === 'preposition' ? a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
+      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p) };
     });
-    return { summary: d.summary || '', items };
+    return { summary: plain(d.summary || '', fn), items };
   }
   function hqBar() {
     const d = HQ.data, m = d.model || {};
-    const st = m.running ? 'assessing…' : m.available === false ? 'HQ model unavailable' : m.last_assessed_ts ? 'last assessed ' + hm(m.last_assessed_ts) : 'not assessed yet';
-    return '<div class="hqbar"><button class="btn pri" data-hq="reassess" type="button"' + (d.uplink ? '' : ' disabled') + '>Re-assess</button>' +
-      '<button class="btn" data-hq="upload" type="button">Add source…</button><button class="btn" data-hq="demomap" type="button">Add exercise flood map</button>' +
-      '<button class="btn" data-hq="tavily" type="button">Pull official updates</button></div>' +
-      '<p class="hqmeta">' + esc(m.name || 'gemini') + ' · ' + esc(st) + (HQ.busy ? ' · ' + esc(HQ.busy) : '') + (d.uplink ? '' : ' · uplink off') + '</p>';
+    const st = m.running ? 'assessing…' : m.available === false ? 'AI assessment unavailable' : '';
+    return '<div class="hqbar"><button class="btn pri" data-hq="reassess" type="button"' + (d.uplink ? '' : ' disabled') + '>Refresh assessment</button>' +
+      '<details class="hqmenu"><summary aria-label="More actions">⋯</summary><div class="mi"><button class="btn" data-hq="upload" type="button">Add a source (map, PDF)…</button>' +
+      '<button class="btn" data-hq="demomap" type="button">Add simulated satellite flood map</button><button class="btn" data-hq="tavily" type="button">Pull official updates</button></div></details>' +
+      (st || HQ.busy ? '<span class="hqmeta">' + esc([st, HQ.busy].filter(Boolean).join(' · ')) + '</span>' : '') + (d.uplink ? '' : '<span class="hqmeta">no connection to the cloud</span>') + '</div>';
   }
   function panel(S) {
-    const lv = live(), r = lv ? liveProposals() : simProposals(S);
-    setH($('hqmode'), lv ? '<span class="ltag">live HQ</span>' : 'simulated');
+    const lv = live(), src = sources();
+    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return '<sup class="fn">' + (k + 1) + '</sup>'; };
+    const r = lv ? liveProposals(fn) : simProposals(S);
+    setH($('hqmode'), lv ? '' : 'simulated');
     let bar = $('hqbarwrap'); if (!bar) { bar = document.createElement('div'); bar.id = 'hqbarwrap'; $('situation').before(bar); }
     setH(bar, lv ? hqBar() : '');
-    $('situation').textContent = r.summary || (lv ? 'No assessment yet. Press Re-assess (needs the uplink).' : '');
-    const src = sources();
-    setH($('sources'), 'Sources: ' + (src.length ? src.slice(0, 6).map((s) => (s.url ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' : '') + esc(s.id + ' ' + s.publisher) + (s.url ? '</a>' : '') +
-      ' ' + esc(s.time) + ' (' + esc((s.kind || '').toUpperCase()) + (s.simulated ? ', simulated' : '') + ')').join(' · ') : 'none yet'));
-    setH($('plan'), r.items.length ? r.items.map((it) => '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + esc(it.act) + '</span><span class="btns">' +
-      (it.status === 'approved' ? '<span class="conf">approved · relay to post</span>' :
+    let stamp = $('stamp'); if (!stamp) { stamp = document.createElement('p'); stamp.id = 'stamp'; stamp.className = 'stamp'; $('situation').before(stamp); }
+    const as = lv ? (HQ.data.assessment || {}) : {};
+    if (lv && as.data_ts) {
+      const age = Math.round((Date.now() / 1000 - as.data_ts) / 60), fig = as.post_p1 || {};
+      setH(stamp, 'AI assessment based on data from ' + hm(as.data_ts) + ' (' + age + ' min old) · life-threatening then: ' +
+        SIM.POSTS.filter((p) => fig[p.id] != null).map((p) => esc(p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr')) + ' ' + fig[p.id]).join(' · ') + (age > 2 ? ' · the table shows current figures' : ''));
+    } else setH(stamp, '');
+    setH($('situation'), lv ? (r.summary || 'No assessment yet. Press Refresh assessment.') : esc(r.summary));
+    // sources: collapsed, numbered like the footnotes in the text
+    const order = fnIds.concat(src.map((x) => x.id).filter((id) => !fnIds.includes(id)));
+    const srcHtml = '<details class="srcs"><summary>' + src.length + ' sources ▸</summary><ol>' + order.map((id) => src.find((x) => x.id === id)).filter(Boolean).map((x) =>
+      '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + '</li>').join('') + '</ol></details>';
+    const wasOpen = $('sources').querySelector('details') && $('sources').querySelector('details').open;
+    setH($('sources'), srcHtml); if (wasOpen) $('sources').querySelector('details').open = true;
+    setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);
+      return '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + esc(it.act) + '</span><span class="btns">' +
+      (it.status === 'approved' ? '<span class="sent">Approved ' + hm(it.decided) + ' · relay to ' + esc(it.post ? 'Post ' + PLACE(it.post) : 'the posts') + ' by radio · awaiting confirmation</span>' :
         '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
-      '</span><span class="why" title="' + esc(it.why) + '">' + esc(it.type) + ' · ' + esc(it.why) + ' · conf. ' + (it.conf || 0).toFixed(2) + '</span></li>').join('')
+      '</span><span class="why" title="' + esc(String(it.why).replace(/<[^>]+>/g, '')) + '">' + esc(it.type) + ' · ' + (lv ? it.why : esc(it.why)) + (cw ? ' · ' + cw : '') + '</span></li>'; }).join('')
       : '<li><span class="why">No open proposals.</span></li>');
     health(S);
   }
@@ -196,15 +242,15 @@
     const rows = SIM.POSTS.map((p, i) => {
       const a = lv ? (HQ.data.audit.posts || []).find((x) => x.post === p.id) : null;
       const s = SIM_AUDIT[i], t = Math.floor(S.t / 40);
-      return lv ? { id: p.id, ag: a ? a.agreement_pct : null, fl: a ? a.flagged : 0, co: a ? a.confirmed : 0, mv: a && a.model_version ? a.model_version.replace('.Q4_K_M.gguf', '').replace('cairn-coordinator-', '') : '—', live: true, n: a ? a.audited : 0 }
-        : { id: p.id, ag: s[0] - (t + i) % 3, fl: s[1] + (t % 2), co: s[2], mv: i === 3 ? 'coord-4b-v2' : 'coord-4b-v1', live: false };
+      return lv ? { id: p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr'), ag: a ? a.agreement_pct : null, fl: a ? a.flagged : 0, co: a ? a.confirmed : 0, mv: a && a.model_version ? a.model_version.replace('.Q4_K_M.gguf', '').replace('cairn-coordinator-', '') : '—', live: true, n: a ? a.audited : 0 }
+        : { id: p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr'), ag: s[0] - (t + i) % 3, fl: s[1] + (t % 2), co: s[2], mv: i === 3 ? 'coord-4b-v2' : 'coord-4b-v1', live: false };
     });
     const topup = lv ? HQ.data.audit.next_topup_rows : rows.reduce((a, r) => a + r.co, 0);
-    setH($('healthmode'), lv ? 'Gemini re-check of post decisions · last 2 h <span class="ltag">live</span>' : 'HQ review of post decisions · last 2 h · simulated');
-    setH($('health'), '<table><tr><th>Post</th><th>Agreement</th><th>Flagged</th><th>Confirmed</th><th>Model</th></tr>' +
+    setH($('healthmode'), lv ? 'AI re-checks a sample of each post\'s decisions · last 2 h' : 'HQ review of post decisions · last 2 h · simulated');
+    setH($('health'), '<table><tr><th>Post</th><th>Agreement</th><th>Disagreed</th><th>Confirmed errors</th><th>AI version</th></tr>' +
       rows.map((r) => '<tr' + (r.live ? ' class="live"' : '') + '><td>' + r.id + '</td><td>' + (r.ag == null ? '<span class="muted">no audit</span>' : '<i class="bar" style="width:' + Math.max(2, Math.round((r.ag - 50))) + 'px"></i>' + r.ag + '%') +
         '</td><td>' + r.fl + '</td><td>' + r.co + '</td><td>' + esc(r.mv) + '</td></tr>').join('') +
-      '</table><p class="topup">' + topup + ' confirmed mistake' + (topup === 1 ? '' : 's') + ' → next Distil top-up' +
+      '</table><p class="topup">' + topup + ' confirmed error' + (topup === 1 ? '' : 's') + ' → used to retrain the post AI' +
       (lv ? ' · <button class="btn" data-hq="review" type="button">Review ' + (HQ.data.audit.pending_review || 0) + '</button> <button class="btn" data-hq="auditrun" type="button">Audit now</button>' : '') + '</p>');
   }
   const rv = document.createElement('div'); rv.id = 'review'; rv.className = 'review'; document.body.appendChild(rv);
@@ -261,6 +307,59 @@
     const ts = (HQ.data.model || {}).last_assessed_ts;
     if (ts && ts !== HQ.lastTs) { if (HQ.lastTs && window.CAIRN_TICK) CAIRN_TICK('Gemini · new assessment, ' + (HQ.data.proposals || []).filter((p) => p.status === 'pending').length + ' proposals', 'ai'); HQ.lastTs = ts; }
   }
-  window.CAIRN_HQ = { drawZones, panel, drawProposals };
+  // ---------- case lookup: search + drawer (post case list, case timeline) ----------
+  const drawer = $('drawer');
+  const prTag = (p) => '<span class="prtag p' + p + '">P' + p + '</span>';
+  const PRL = { 1: 'Life-threatening', 2: 'Urgent', 3: 'Stable' };
+  function cloudCases() { return (SIM.VAL && SIM.VAL.data && SIM.VAL.data.cases) || []; }
+  function openPost(id) {
+    const p = SIM.POSTS.find((x) => x.id === id), S = SIM.last(), st = S.per[SIM.POSTS.indexOf(p)], ps = SIM.postState(st);
+    let cs = cloudCases().filter((c) => c.post === id && c.open);
+    if (st.live && st.liveOk && SIM.LIVE.data) cs = (SIM.LIVE.data.cases || []).filter((c) => c.state !== 'closed').map((c) => ({ id: c.id, post: id, priority: c.priority, needs_human: c.needs_human, still_min: 0, body_state: null, live: true }));
+    cs.sort((a, b) => a.priority - b.priority || (b.still_min || 0) - (a.still_min || 0));
+    drawer.innerHTML = '<h3>Post ' + esc(p.name) + (st.sim ? ' <span class="simtag">Simulated</span>' : st.live ? ' <span class="livetag">LIVE</span>' : '') + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
+      '<p class="facts">' + esc(ps.text) + ' · ' + st.p1 + ' life-threatening · ' + cs.length + ' open · free teams ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + '</p>' +
+      '<div class="clist">' + (cs.length ? cs.map((c) => '<div data-case="' + esc(c.id) + '" data-post="' + id + '"><span>' + prTag(c.priority) + '</span><span>' + esc(c.id) +
+        (c.needs_human ? ' · awaiting a decision' : '') + (c.body_state === 'still_long' ? ' · no movement ' + c.still_min + ' min' : '') + '</span><span class="muted">›</span></div>').join('') : '<p class="muted">No open cases.</p>') + '</div>';
+    drawer.classList.add('on');
+  }
+  async function openCase(post, id) {
+    drawer.innerHTML = '<h3>Case ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">Loading…</p>'; drawer.classList.add('on');
+    let d;
+    try { const r = await fetch(API + '/api/case?post=' + encodeURIComponent(post) + '&id=' + encodeURIComponent(id)); if (!r.ok) throw 0; d = await r.json(); }
+    catch (e) { drawer.innerHTML = '<h3>Case ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">No timeline available for this case' + (post === 'cc-5' ? ' (the live post\'s timeline appears once it syncs to HQ).' : '.') + '</p>'; return; }
+    const c = d.case || {}, f = [];
+    if (c.priority) f.push(PRL[c.priority] + ' ' + prTag(c.priority));
+    f.push(c.open ? 'open' : 'reached by a team');
+    if (c.trapped === 'yes') f.push('trapped'); if ((c.injury || []).length) f.push('injury: ' + c.injury.join(', '));
+    if (c.body_state === 'still_long') f.push('no movement for ' + c.still_min + ' min'); if (c.needs_human && c.open) f.push('awaiting a decision');
+    if ((c.hazards || []).length) f.push('hazards: ' + c.hazards.join(', '));
+    drawer.innerHTML = '<h3>Case ' + esc(id) + (c.simulated ? ' <span class="simtag">Simulated</span>' : '') + '<button class="btn" data-hq="post" data-post="' + esc(post) + '" type="button">‹ Post ' + esc(PLACE(post)) + '</button><button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
+      '<p class="facts">' + f.join(' · ') + '</p><ol>' + (d.timeline || []).map((e) => '<li class="' + esc(e.kind) + '"><b>' + hm(e.t) + '</b>' + esc(e.text) + '</li>').join('') + '</ol>' +
+      '<p class="muted" style="font-size:12px;margin-top:12px">Structured facts only: no names, voice or transcripts leave the post.</p>';
+  }
+  drawer.addEventListener('click', (e) => { const row = e.target.closest('[data-case]'); if (row) openCase(row.dataset.post, row.dataset.case); });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (b && b.dataset.hq === 'closedrawer') drawer.classList.remove('on');
+    if (b && b.dataset.hq === 'post') openPost(b.dataset.post);
+    const row = e.target.closest('#postlist .post.row'); if (row) openPost(row.dataset.post);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { drawer.classList.remove('on'); $('qres').classList.remove('on'); }
+    const row = e.target.closest && e.target.closest('#postlist .post.row'); if (row && e.key === 'Enter') openPost(row.dataset.post); });
+  // search: case id or place
+  const q = $('q'), qres = $('qres');
+  function results(t) {
+    t = t.trim().toLowerCase(); if (!t) return [];
+    const out = SIM.POSTS.filter((p) => p.name.toLowerCase().includes(t)).map((p) => ({ label: 'Post ' + p.name, go: () => openPost(p.id) }));
+    cloudCases().filter((c) => c.id.toLowerCase().startsWith(t)).slice(0, 8).forEach((c) => out.push({ label: 'Case ' + c.id + ' · ' + PRL[c.priority] + ' · ' + PLACE(c.post) + (c.open ? '' : ' · reached'), go: () => openCase(c.post, c.id) }));
+    return out.slice(0, 9);
+  }
+  let rs = [];
+  q.addEventListener('input', () => { rs = results(q.value); qres.innerHTML = rs.length ? rs.map((x, i) => '<div data-i="' + i + '"' + (i ? '' : ' class="sel"') + '>' + esc(x.label) + '</div>').join('') : (q.value ? '<div>No match</div>' : ''); qres.classList.toggle('on', !!q.value); });
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && rs[0]) { rs[0].go(); qres.classList.remove('on'); } });
+  qres.addEventListener('click', (e) => { const d = e.target.closest('[data-i]'); if (d) { rs[+d.dataset.i].go(); qres.classList.remove('on'); } });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.search')) qres.classList.remove('on'); });
+
+  window.CAIRN_HQ = { drawZones, panel, drawProposals, openPost, openCase };
   panel(SIM.getSim());
 })();

@@ -184,3 +184,60 @@ def data_age(table: str = TABLE) -> dict:
 
 
 TOOLS = {"posts_overview": posts_overview, "cases_in_area": cases_in_area, "trend": trend, "team_status": team_status, "data_age": data_age}
+
+
+def case_timeline(post: str, case_id: str, table: str = TABLE) -> dict:
+    """Plain-language timeline for one case from its synced rows (FINAL). Structured facts only: no transcripts or voice."""
+    rows = ch.query(f"""
+SELECT toUnixTimestamp64Milli(ts) / 1000 AS t, kind, node, payload FROM {table} FINAL
+WHERE site = {{post:String}} AND case_id = {{cid:String}} AND kind IN ('beacon','report','decision','approval','task','watch_event')
+ORDER BY ts, version""", {"post": post, "cid": case_id})
+    ev, pr, asked, contact, last_task = [], 3, set(), False, None
+    label = {1: "life-threatening (P1)", 2: "urgent (P2)", 3: "stable (P3)"}
+    plain = lambda x: (x or "").replace("still_long", "no movement for a long time").replace("needs human", "needs a person to decide")
+    for r in rows:
+        p = _j(r["payload"], {})
+        t, k = r["t"], r["kind"]
+        if k == "beacon" and not ev:
+            ev.append((t, "reported", "Watch signal picked up by a rescuer's phone" + (f" (street team {r['node'][1:]})" if (r["node"] or "").startswith("P") else "")))
+        elif k == "report" and not ev:
+            hz = ", ".join(p.get("hazards") or [])
+            ev.append((t, "reported", f"Rescuer report: {p.get('people', 1)} people" + (f", hazards: {hz}" if hz else "")))
+        elif k == "watch_event":
+            name, args = p.get("name") or "", p.get("args") or []
+            if name == "answer" and len(args) >= 3 and args[1] in ("yes", "no") and not contact:
+                contact = True
+                ev.append((t, "contact", f"First contact: victim answered by {args[2] if len(args) > 2 else 'watch'}"))
+            elif name == "check" and args and args[0] == "no_response":
+                ev.append((t, "warn", "No response to a check-in"))
+            elif name == "sos":
+                ev.append((t, "warn", "SOS pressed on the watch"))
+        elif k == "decision":
+            calls = p.get("calls") or []
+            ver = p.get("validator") or []
+            if not ev:
+                ev.append((t, "reported", "Case opened"))
+            for i, c in enumerate(calls):
+                if i < len(ver) and ver[i].get("verdict") != "ok":
+                    continue
+                a = c.get("arguments") or {}
+                if c.get("name") == "update_case" and isinstance(a.get("priority"), int) and a["priority"] < pr:
+                    pr = a["priority"]
+                    ev.append((t, "triage", f"Triaged {label[pr]}" + (f": {plain(a['reason'])}" if a.get("reason") else "")))
+                if c.get("name") == "request_human" and a.get("reason") not in asked:
+                    asked.add(a.get("reason"))
+                    ev.append((t, "decision", f"Awaiting a decision: {plain(a.get('reason', ''))}"))
+        elif k == "approval" and p.get("status") == "approved":
+            ev.append((t, "team", "Team brief approved by the post operator"))
+        elif k == "task":
+            st, team = p.get("status"), p.get("team_id") or ""
+            if st != last_task:
+                last_task = st
+                txt = {"sent": f"Team {team} assigned", "accepted": f"Team {team} on the way", "done": f"Reached by team {team}",
+                       "declined": f"Team {team} declined"}.get(st)
+                if txt:
+                    ev.append((t, "ok" if st == "done" else "team", txt))
+    v = valley(table)
+    c = next((x for x in v["cases"] if x["post"] == post and x["id"] == case_id), None)
+    keys = ("id", "post", "channel", "priority", "state", "open", "needs_human", "body_state", "still_min", "trapped", "injury", "hazards", "simulated")
+    return {"case": {k: c[k] for k in keys} if c else None, "timeline": [{"t": t, "kind": k, "text": x} for t, k, x in ev][-40:]}

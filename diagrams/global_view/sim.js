@@ -106,10 +106,12 @@
         else if (c.open && c.priority < p.priority) { b.up.push(c.id + '→P' + c.priority); FX.push({ k: 'up', lat: c.lat, lng: c.lng, pr: c.priority, start: now + Math.random() * 1500 }); }
       });
       Object.entries(per).forEach(([post, b]) => {
-        const sim = (j.posts.find((x) => x.post === post) || {}).simulated ? ' (sim)' : '';
-        if (b.n) tick(post + sim + ' · ' + b.n + ' new case' + (b.n > 1 ? 's' : '') + (b.p1 ? ', ' + b.p1 + ' P1' : ''), b.p1 ? 'p1' : '');
-        if (b.up.length) tick(post + sim + ' · raised ' + b.up.slice(0, 3).join(', ') + (b.up.length > 3 ? ' +' + (b.up.length - 3) : ''), 'p1');
-        if (b.done.length) tick(post + sim + ' · ' + b.done.length + ' reached by a team', 'ok');
+        const sim = (j.posts.find((x) => x.post === post) || {}).simulated ? ' (simulated)' : '';
+        const nm = placeOf(post) + sim;
+        if (b.p1) tick('+' + b.p1 + ' life-threatening at ' + nm, 'p1');
+        if (b.n - b.p1 > 0) tick('+' + (b.n - b.p1) + ' newly found at ' + nm, '');
+        if (b.up.length) tick(b.up.length + ' case' + (b.up.length > 1 ? 's' : '') + ' at ' + nm + ' now more urgent', 'p1');
+        if (b.done.length) tick(b.done.length + ' reached by a team at ' + nm, 'ok');
       });
     }
     prevCases = cur;
@@ -131,11 +133,12 @@
       if (i === LIVE_IDX && L) {
         const o = lc.filter((v) => v.open), tm = L.teams || [];
         return { live: true, liveOk: true, p1: L.kpis.p1_open != null ? L.kpis.p1_open : o.filter((v) => v.pr === 1).length, open: o.length,
-          busy: tm.filter((x) => x.status === 'busy').length, free: tm.filter((x) => x.status !== 'busy').length, nteams: tm.length, on: true, ago: 0, rows: vp.rows || 0 };
+          busy: tm.filter((x) => x.status === 'busy').length, free: tm.filter((x) => x.status !== 'busy').length, nteams: tm.length, on: true, ago: 0, rows: vp.rows || 0,
+          needs: (L.cases || []).filter((x) => x.needs_human && x.state !== 'closed').length };
       }
       const age = vp.last_sync_age_min;
       return { cloud: true, sim: !!vp.simulated, live: i === LIVE_IDX, liveOk: false, p1: vp.p1_open || 0, open: open.filter((v) => v.post === i).length,
-        busy: vp.teams_busy || 0, free: vp.teams_free || 0, nteams: (vp.teams || []).length, on: age != null && age < 1.5,
+        busy: vp.teams_busy || 0, free: vp.teams_free || 0, nteams: (vp.teams || []).length, on: age != null && age < 5, needs: vp.needs_human || 0,
         ago: age == null ? null : Math.round(age), rows: vp.rows || 0, hasData: !!vp.has_data };
     });
     const ev = (d.rows_total || 0) + (L ? (L.kpis && L.kpis.events_total) || 0 : 0);
@@ -148,6 +151,15 @@
   const evAt = (p, ls) => ls < 0 ? 0 : Math.floor(p.rate * ls + 9 * Math.sin(ls / 7) + 40);
   const fmtClock = (m) => { if (CUR_T0) { const d = new Date((CUR_T0 + m * 60) * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } const x = T0 + m; return String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(x % 60)).padStart(2, '0'); };
   const fmtN = (n) => n.toLocaleString('en-US');
+  const placeOf = (id) => { const p = POSTS.find((x) => x.id === id); return p ? p.name : id; };
+  // the ONE status used by the map, the table and the tooltips
+  function postState(st) {
+    if (st.live && st.liveOk) return { k: 'ok', text: 'Connected · live feed' };
+    if (st.ago == null) return { k: 'lost', text: 'No contact yet' };
+    if (st.ago < 5) return (st.nteams && !st.free && st.p1) ? { k: 'warn', text: 'No free teams' } : { k: 'ok', text: 'OK' };
+    if (st.ago <= 30) return { k: 'warn', text: 'Last contact ' + st.ago + ' min ago' };
+    return { k: 'lost', text: 'Out of contact ' + st.ago + ' min' };
+  }
   function snapshot(t) {
     if (liveMode()) return liveSnapshot();
     CUR_T0 = null;
@@ -294,17 +306,17 @@
     POSTS.forEach((p, i) => {
       const [x, y] = project(p.lat, p.lng), st = S.per[i];
       c.fillStyle = C.s1; c.beginPath(); c.arc(x, y, 10, 0, 6.283); c.fill();
+      const ps = postState(st); st.on = ps.k !== 'lost' && (st.ago != null && st.ago < 5 || (st.live && st.liveOk));
       c.lineWidth = 2; c.strokeStyle = st.live && st.on ? '#ffffff' : st.on ? C.fg2 : C.off; c.setLineDash(st.on ? [] : [3, 3]);
       c.beginPath(); c.arc(x, y, 10, 0, 6.283); c.stroke(); c.setLineDash([]);
       if (!st.on && st.ago != null) { const f = Math.min(1, st.ago / 30); c.strokeStyle = f >= 1 ? C.p2 : C.muted; c.lineWidth = 3;
         c.globalAlpha = f >= 1 ? 0.55 + 0.45 * Math.sin(now / 500) : 1; c.beginPath(); c.arc(x, y, 15, -Math.PI / 2, -Math.PI / 2 + f * 6.283); c.stroke(); c.globalAlpha = 1; }
       c.fillStyle = st.on ? C.fg : C.muted; c.font = '600 12px ' + FONT; c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 4); c.textAlign = 'left';
       const lx = x + p.lab[0], ly = y + p.lab[1];
-      c.font = '600 13px ' + FONT; c.fillStyle = C.fg; c.fillText(p.id + ' ' + p.name, lx, ly);
-      if (st.live && st.on) { const tw = c.measureText(p.id + ' ' + p.name).width + 8; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(lx + tw, ly - 12, 36, 16); c.font = '600 12px ' + FONT; c.fillText('LIVE', lx + tw + 5, ly + 1); }
-      c.font = '13px ' + FONT; c.fillStyle = st.on ? C.fg2 : C.muted;
-      if (st.cloud && !(st.live && st.liveOk)) { c.fillText((st.on ? 'synced · live' : st.ago === null ? 'no data yet' : 'offline · last sync ' + st.ago + ' min') + (st.sim ? ' · simulated' : st.live ? ' · via Cloud' : ''), lx, ly + 16); return; }
-      c.fillText(st.live ? (st.on ? 'real CAIRN feed' + (MOCK ? ' (mock)' : '') + ' · ' + st.open + ' open' : 'live feed offline') : st.on ? 'synced · live' : st.ago === null ? 'offline · never synced' : 'offline · last sync ' + st.ago + ' min', lx, ly + 16);
+      c.font = '600 13px ' + FONT; c.fillStyle = st.on ? C.fg : C.muted; c.fillText(p.name, lx, ly);
+      if (st.live && st.liveOk) { const tw = c.measureText(p.name).width + 8; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(lx + tw, ly - 12, 36, 16); c.font = '600 12px ' + FONT; c.fillText('LIVE', lx + tw + 5, ly + 1); }
+      else if (ps.k === 'lost') { c.font = '12px ' + FONT; c.fillStyle = C.p2; c.fillText(ps.text, lx, ly + 15); }
+      POSTS[i].screen = [x, y];
     });
     // HQ
     c.fillStyle = C.fg; c.fillRect(hx - 6, hy - 6, 12, 12); c.fillStyle = C.bg; c.fillRect(hx - 2, hy - 2, 4, 4);
@@ -324,29 +336,36 @@
     $('simclock').textContent = fmtClock(S.t);
     const withC = S.seen.filter((v) => v.contact != null);
     const c5 = withC.length ? Math.round(withC.filter((v) => v.contact < 5).length / withC.length * 100) : 0;
-    document.querySelector('.badge').textContent = S.live ? 'Live · ClickHouse Cloud' : 'Simulated data';
-    document.querySelector('.clock .muted').textContent = S.live ? 'local time · live' : 'replay · 60×';
+    const liveTxt = LIVE.status === 'ok' ? 'Sinzig is the live post' + (MOCK ? ' (mock feed)' : '') : 'Sinzig is the live post (feed offline right now)';
+    $('banner').textContent = (S.live ? 'EXERCISE · 4 of 5 posts are simulated · ' + liveTxt : 'EXERCISE REPLAY · all figures simulated · ' + liveTxt);
+    document.querySelector('.badge').textContent = S.live ? 'Updating every 10 s' : 'Replay · 60× speed';
+    document.querySelector('.clock .muted').textContent = S.live ? 'local time' : 'replay time';
     document.querySelector('.tl').style.display = S.live ? 'none' : '';
-    $('foot').textContent = S.live ? 'cc-1–cc-4 are SIMULATED posts replayed into ClickHouse Cloud like real syncs (source=sim); cc-5 Sinzig ' +
-      (LIVE.status === 'ok' ? 'is the real CAIRN feed' + (MOCK ? ' (mock file)' : '') : 'live feed offline') + '. Case positions approximate (street-node sector).' :
-      LIVE.status === 'ok' ? 'Incl. 1 live post (cc-5 Sinzig, real CAIRN feed' + (MOCK ? ', mock file' : '') + '); other posts simulated.' : 'All figures simulated · live feed for cc-5 offline.';
-    const p1 = S.per.reduce((a, x, i) => a + (i === LIVE_IDX ? x.p1 : 0), 0) + S.open.filter((v) => v.pr === 1 && !v.live).length, live = S.per.filter((x) => x.on).length;
-    const cur = { t: S.t, loc: S.seen.length, p1, c5, ev: S.ev };
+    $('foot').textContent = 'Case positions are approximate (area of the street team that found them).';
+    const p1 = S.per.reduce((a, x, i) => a + (i === LIVE_IDX ? x.p1 : 0), 0) + S.open.filter((v) => v.pr === 1 && !v.live).length, inContact = S.per.filter((x) => x.on).length;
+    const cur = { t: S.t, loc: S.seen.length, p1, c5 };
     if (hist.length && (S.t < hist[hist.length - 1].t || hist[hist.length - 1].live !== !!S.live)) hist.length = 0;  // never mix sim and live history
     cur.live = !!S.live;
     if (!hist.length || S.t - hist[hist.length - 1].t > 1) hist.push(cur);
-    $('k-loc').textContent = fmtN(cur.loc); $('d-loc').textContent = delta(cur.loc, 'loc', S.t, fmtN);
+    const oldest = Math.max(0, ...S.per.filter((x) => x.ago != null && !(x.live && x.liveOk)).map((x) => x.ago));
+    $('k-loc').textContent = fmtN(cur.loc); $('d-loc').textContent = S.live ? 'as of last sync · oldest post ' + oldest + ' min' : delta(cur.loc, 'loc', S.t, fmtN);
     $('k-p1').textContent = p1; $('d-p1').textContent = delta(p1, 'p1', S.t, String);
-    $('k-c5').textContent = c5 + '%'; $('d-c5').textContent = delta(c5, 'c5', S.t, (x) => x + ' pt');
-    $('k-ev').textContent = fmtN(S.ev); $('d-ev').textContent = delta(S.ev, 'ev', S.t, (x) => (x / 1000).toFixed(1) + 'k');
-    $('k-posts').textContent = live + '/' + POSTS.length;
+    $('k-c5').textContent = c5 + '%'; $('d-c5').textContent = withC.length + ' victims contacted so far';
+    // changes in the last 15 min: newly found + reached by a team (from the synced case times)
+    const t15 = S.t - 15, nNew = S.seen.filter((v) => v.tl >= t15).length, nDone = S.seen.filter((v) => !v.open && v.resolve >= t15 && v.resolve <= S.t).length;
+    $('k-ev').textContent = fmtN(nNew + nDone); $('d-ev').textContent = nNew + ' newly found · ' + nDone + ' reached';
+    $('k-posts').textContent = inContact + ' of ' + POSTS.length; $('d-posts').textContent = '';
     $('rows').textContent = fmtN(S.rows);
     $('qms').textContent = S.live ? S.qms + ' ms' : (38 + (S.rows % 23)) + ' ms';
-    $('postlist').innerHTML = '<div class="post hdr"><span></span><span>Post</span><span class="ls">Last sync</span><span class="p">P1 open</span></div>' + POSTS.map((p, i) => {
-      const st = S.per[i];
-      return '<div class="post' + (st.on ? '' : ' off') + (st.live ? ' live' : '') + '"><i class="s"></i><span class="nm">' + p.id + ' · ' + p.name + '</span><span class="ls">' +
-        (st.live && st.liveOk ? '<span class="livetag">LIVE</span>' : st.live && !st.cloud ? (st.on ? '<span class="livetag">LIVE</span>' : 'feed offline') : (st.on ? 'live' : st.ago === null ? 'never' : st.ago + ' min ago') + (st.sim ? ' <span class="simtag">SIM</span>' : '')) + '</span><span class="p' + (st.p1 ? ' hot' : '') + '">' + st.p1 + '</span></div>';
+    const order = POSTS.map((p, i) => i).sort((a, b) => { const A = S.per[a], B = S.per[b], ka = postState(A).k === 'lost' ? 1 : 0, kb = postState(B).k === 'lost' ? 1 : 0;
+      return (B.p1 - A.p1) || (kb - ka) || ((B.ago || 0) - (A.ago || 0)); });
+    const html = '<div class="post hdr"><span>Post</span><span>Status</span><span class="p" title="Life-threatening (P1) open">Life-thr.</span><span class="p">Free teams</span><span class="p" title="Cases waiting for a human decision">Awaiting decision</span></div>' + order.map((i) => {
+      const p = POSTS[i], st = S.per[i], ps = postState(st);
+      const tag = st.live ? (st.liveOk ? ' <span class="livetag">LIVE</span>' : ' <span class="simtag">live post</span>') : st.sim ? ' <span class="simtag">Simulated</span>' : '';
+      return '<div class="post row ' + ps.k + '" data-post="' + p.id + '" tabindex="0"><span class="nm">' + p.name + tag + '</span><span class="ls">' + ps.text + '</span><span class="p' + (st.p1 ? ' hot' : '') + '">' + st.p1 +
+        '</span><span class="p">' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + '</span><span class="p">' + (st.needs || 0) + '</span></div>';
     }).join('');
+    if ($('postlist').__h !== html) { $('postlist').innerHTML = html; $('postlist').__h = html; }
   }
 
   // ---------- HQ plan (simulated Gemini proposals from a template) ----------
@@ -436,7 +455,8 @@
   }
 
   // ---------- loop ----------
-  const prevRows = POSTS.map(() => null);
+  let lastS = null;
+  const prevRows = POSTS.map(() => null), prevState = POSTS.map(() => null);
   let lastPanelWall = 0, lastLive = '', simT = START, playing = true, last = performance.now(), prevLs = POSTS.map((p) => lastSync(p, START)), prevEv = snapshot(START).ev, lastChart = 0, lastPlan = -99, sparkAcc = 0;
   const scrub = $('scrub');
   $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '❚❚' : '▶'; };
@@ -444,9 +464,10 @@
   function frame(now) {
     const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
     if (playing) { simT += dt; if (simT >= T_END) { simT = 0; prevLs = POSTS.map(() => -1); prevEv = 0; } scrub.value = simT; }
-    const S = snapshot(simT);
+    const S = snapshot(simT); lastS = S;
     let jumped = false;
-    if (S.live) POSTS.forEach((p, i) => { const r = S.per[i].rows || 0; if (prevRows[i] != null && r > prevRows[i]) { pulses.push({ post: i, start: now, n: r - prevRows[i] }); jumped = true; if (r - prevRows[i] > 200) tick(p.id + (S.per[i].sim ? ' (sim)' : '') + ' · uplink back, synced +' + fmtN(r - prevRows[i]) + ' events', 'sync'); } prevRows[i] = r; });
+    if (S.live) POSTS.forEach((p, i) => { const r = S.per[i].rows || 0; if (prevRows[i] != null && r > prevRows[i]) { pulses.push({ post: i, start: now, n: r - prevRows[i] }); jumped = true; if (r - prevRows[i] > 200) tick(p.name + ' back in contact · ' + fmtN(r - prevRows[i]) + ' updates received', 'sync'); }
+      const k = postState(S.per[i]).k; if (prevState[i] && prevState[i] !== 'lost' && k === 'lost') tick(p.name + ' lost contact (over 30 min)', 'p1'); prevState[i] = k; prevRows[i] = r; });
     else POSTS.forEach((p, i) => {
       if (S.ls[i] - prevLs[i] > 1.5) { pulses.push({ post: i, start: now, n: evAt(p, S.ls[i]) - evAt(p, prevLs[i]) }); jumped = true; }
       prevLs[i] = S.ls[i];
@@ -480,7 +501,7 @@
     window.addEventListener('resize', () => { if (!userMoved) fit(); });
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
-  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
+  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');

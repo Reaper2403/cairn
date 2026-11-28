@@ -29,7 +29,10 @@ Rules (proposals that break them are rejected):
 - Polygons: 3-20 [lat,lng] points inside lat 50.48-50.61, lng 6.93-7.36, not self-intersecting. Prefer shapes taken from an
   uploaded flood-extent map (use its stated geo-reference) over invented shapes.
 - Posts marked simulated are part of the exercise; treat their data like any other but do not invent data for them.
-- Be concise; operators read this under stress."""
+- Be concise; operators read this under stress.
+- Write for a civil-protection duty officer, not an engineer: name posts by place ("Altenahr", "Bad Neuenahr-Ahrweiler"),
+  never "cc-1"; say "life-threatening (P1)", "urgent (P2)", "no contact for 40 min", "awaiting a decision", "no movement
+  for 30 min"; never use field names (still_long, needs_human, uplink, events/min). Cite sources as [s1]."""
 
 _lock = threading.Lock()
 STATUS = {"model": config.GEMINI_MODEL, "available": None, "last_error": None, "last_run_ts": None, "running": False}
@@ -197,8 +200,10 @@ def run_fusion(trigger: str = "manual") -> dict:
                 if getattr(c, "id", None):
                     parts[-1].function_response.id = c.id
             contents.append(types.Content(role="user", parts=parts))
-        if summary:
-            db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id})
+        if summary:   # stamp the data snapshot the AI saw, so the dashboard can show the same figures and their age
+            db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id, "data_ts": v["ts"],
+                                  "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
+                                  "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()}})
         if accepted or summary:   # the new assessment replaces older open proposals that it did not re-confirm
             db.ex("UPDATE proposal SET status='superseded', decided_ts=? WHERE status='pending' AND run_id != ?", (time.time(), run_id))
             db.ex("UPDATE risk_zone SET status='superseded', decided_ts=? WHERE status='proposed' AND proposal_id IN "

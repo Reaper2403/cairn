@@ -190,5 +190,5 @@ def add_demo_flood_map() -> dict:
               f"left edge lng {MAP_BOX['lng_min']}, right edge lng {MAP_BOX['lng_max']}. Grey dotted grid every 0.01 deg lat and 0.05 deg lng. "
               "Light blue = observed flood extent, dark blue = normal river channel. SIMULATED exercise product in the style of a Copernicus EMS "
               "delineation map; not a real observation.")
-    return add_doc("Flood extent delineation, Ahr valley (exercise)", "CAIRN exercise · Copernicus-style (simulated)", "", "image", "image/png",
+    return add_doc("Simulated satellite flood map, Ahr valley (exercise)", "Simulated satellite flood map", "", "image", "image/png",
                    flood_map_png(), georef, {"georef": georef}, simulated=True)
