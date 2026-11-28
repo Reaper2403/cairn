@@ -111,14 +111,15 @@ def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
     teams = f.get("teams") or []
     age = 0.0 if link_on else round((now - (_LAST_UP["ts"] or now)) / 60, 1)
     posts[site].update({"has_data": True, "live_feed": True, "connected": link_on, "link": "on" if link_on else "off", "last_sync_age_min": age,
-                        "p1_waiting_no_team": f.get("p1_waiting_no_team"), "located_total": len([c for c in cases if c["post"] == site]),
+                        "p1_waiting_no_team": f.get("p1_waiting_no_team", (f.get("kpis") or {}).get("p1_waiting_no_team")), "located_total": len([c for c in cases if c["post"] == site]),
                         "open_by_priority": {str(k): sum(1 for c in oc if c["priority"] == k) for k in (1, 2, 3)},
                         "p1_open": sum(1 for c in oc if c["priority"] == 1), "needs_human": sum(1 for c in oc if c["needs_human"]),
                         "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
                         "teams_free": sum(1 for t in teams if t.get("status") == "free"), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
                         "events_per_min": f.get("events_per_min", 0)})
-    if f.get("needs_human") is not None:
-        posts[site]["needs_human"] = f["needs_human"]
+    nh = f.get("needs_human", (f.get("kpis") or {}).get("needs_human"))
+    if nh is not None:
+        posts[site]["needs_human"] = nh
 
 
 def _j(s, default):

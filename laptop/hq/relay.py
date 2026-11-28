@@ -57,6 +57,7 @@ def outbox(post: str) -> list[dict]:
         st = status(p, post)
         if st["status"] in FINAL:
             continue
+        a = dict(a, **{k + "_name": place(a[k]) for k in ("post", "from_post", "to_post") if a.get(k)})   # CC shows these names
         out.append({"request_id": p["id"], "id": p["id"], "type": p["type"], "args": a, "rationale": plain(p["rationale"] or "")[:300],
                     "kind": p["type"], "title": title(p["type"], a),
                     "detail": plain(a.get("reason") or a.get("rationale") or p["rationale"] or "")[:300],

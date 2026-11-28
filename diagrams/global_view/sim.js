@@ -52,10 +52,11 @@
   const liveOpen = (c) => c.state !== 'closed' && c.state !== 'reached';
   function liveDerived(L) {
     if (!L) return null;
-    const cs = L.cases || [], o = cs.filter(liveOpen), tm = L.teams || [];
+    const cs = L.cases || [], o = cs.filter(liveOpen), tm = L.teams || [], K = L.kpis || {};
+    const pick = (k) => (L[k] != null ? L[k] : K[k] != null ? K[k] : null);   // CC puts these in kpis
     return { cases: cs, open: o, p1: o.filter((c) => c.priority === 1).length, free: tm.filter((t) => t.status === 'free').length, nteams: tm.length,
-      busy: tm.filter((t) => t.status === 'busy').length, needs: L.needs_human != null ? L.needs_human : o.filter((c) => c.needs_human).length,
-      p1wait: L.p1_waiting_no_team != null ? L.p1_waiting_no_team : null };
+      busy: tm.filter((t) => t.status === 'busy').length, needs: pick('needs_human') != null ? pick('needs_human') : o.filter((c) => c.needs_human).length,
+      p1wait: pick('p1_waiting_no_team') };
   }
   function liveCases() {
     if (LIVE.status !== 'ok') return [];

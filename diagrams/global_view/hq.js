@@ -474,7 +474,7 @@
     if (!c) { setH(el, ''); el.style.display = 'none'; return; }
     el.style.display = '';
     const link = SIM.LIVE.link === 'on' ? 'Sinzig link on' : 'Sinzig link off · HQ shows the last data it received';
-    setH(el, '<b>LIVE CASE ' + esc(c.id) + '</b> · Post Sinzig · ' + prTag(c.priority) + ' ' + esc(PRL[c.priority]) + ' · ' + esc(STATE[c.state] || c.state) +
+    setH(el, '<b>LIVE ' + esc((c.label || ('Case ' + c.id + ' · Sinzig')).toUpperCase()) + '</b> · ' + prTag(c.priority) + ' ' + esc(PRL[c.priority]) + ' · ' + esc(STATE[c.state] || c.state) +
       (c.needs_human ? ' · awaiting a decision at Sinzig' : '') + ' · last signal ' + (c.last_seen_s != null ? c.last_seen_s + ' s ago' : '–') + ' · <span class="muted">' + esc(link) + '</span>' +
       ' <button class="btn pri" type="button" data-journey="' + esc(c.id) + '">Case journey ▸</button>');
   }
@@ -489,7 +489,7 @@
     // the command centre's journey travels in its feed (journey:[{step,ts,by}]); a separate endpoint is used if present
     const fc = ((SIM.LIVE.raw || {}).cases || []).find((c) => c.id === id);
     const STEP = { found: 'Found', triaged: 'Triaged by the local AI', escalated: 'Escalated to a human', hq_request: 'HQ request received at Sinzig',
-      decision: 'Sinzig operator decided', task: 'Team assigned / en route', done: 'Reached by the team · done', sos: 'SOS pressed on the watch' };
+      decision: 'Sinzig operator decided', task: 'Team assigned', accepted: 'Team accepted · on the way', declined: 'Declined', done: 'Reached by the team · done', sos: 'SOS pressed on the watch' };
     const ccHops = cc && cc.hops ? cc.hops : (fc && fc.journey ? fc.journey.map((j) => ({ t: j.ts, hop: j.step, by: j.by || '', text: (STEP[j.step] || j.step) + (j.text ? ': ' + j.text : '') + (j.by ? ' · ' + j.by : '') })) : []);
     if (ccHops.length) cc = cc || { hops: ccHops };
     const hops = ccHops.concat(hq.hops || []).sort((a, b) => (a.t || 0) - (b.t || 0));
