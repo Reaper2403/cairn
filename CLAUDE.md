@@ -1,0 +1,38 @@
+# CAIRN — agent entry point (read this first, every session)
+
+CAIRN (Coordinating Aid In Radio-silent Networks) is an offline rescue buddy built at **Big Berlin Hack, 28–29 Nov 2026**. **Deadline: Sun 29 Nov 14:00.** Main track: **Distil Labs "Going Offline"**.
+
+## Read before working
+| File | When |
+|---|---|
+| `docs/PLAN.md` | **Always.** What's done, priorities P0–P3, submission checklist. **Update the checkboxes when you finish something.** |
+| `docs/PROJECT.md` | Pitch, real case (Ahr 2021), judging criteria, **key decisions not to re-litigate** |
+| `docs/ARCHITECTURE.md` | Tiers, data flow, the **implemented BLE/UDP/serial protocols**, planned components |
+| `docs/MODELS.md` | The two Distil models (Coordinator, Interpreter), evaluation, speech stack, local inference |
+| `docs/HARDWARE.md` | Board quirks (**CO5300 display**), pins, build/flash commands, gotchas |
+| `docs/PARTNERS.md` | Each partner tech: role, env var names, status |
+| `docs/challenge_briefs.md`, `docs/video_script_draft.md`, `docs/pitch_lines.md` | Event rules, video, pitch |
+
+## Roles
+- **Builder chats** implement work from `docs/PLAN.md`. Keep changes small and scoped to one priority item; commit with clear messages on a branch per feature (`feat/<thing>`), and say what you didn't verify.
+- **Reviewer chat** (the original planning session) reviews diffs and plans against these docs, the judging criteria and the rules below. Ask it for review before merging to `main`.
+- **The user decides scope.** Don't add new partner tech, change the name, or change the architecture decisions in `docs/PROJECT.md` without asking.
+
+## Hard rules
+1. **Secrets:** keys live only in `.env` (git-ignored). Never print, read into the conversation, commit or paste key values. To test a key, load `.env` in a subshell and print only status codes. To add a slot, append to `.env` and `.env.example`. The repo will be **public**.
+2. **Storage: large model files go on the SD card.** Work folder `/Volumes/Ashu's SD/cairn-models/`; `HF_HOME` is set to its `hf-cache` in `.claude/settings.json` (export it in manual shells too). SD card: base-model downloads, `distil slm download` output, merged models, f16 GGUF, llama.cpp source used only for conversion. Internal disk: final quantised GGUF, venvs, code. **If the card isn't mounted, stop and ask;** never fall back to the internal disk (only ~18 GB free). Don't unplug during merge/convert; delete merged and f16 files after the quantised file is verified. The card is slow (~30 MB/s); that's fine.
+3. **Distil credits** ($200): price every generation/training with `--dry-run`, say the price, check `distil billing balance`.
+4. **Hardware:** the board uses the **CO5300** display driver, not SH8601. Board on `/dev/cu.usbmodem101`. If flashing fails, ask the user to hold BOOT and replug. Don't hold the serial port while uploading.
+5. **Bluetooth on the Mac** doesn't work from the Claude app (no permission, exit 134). Bluetooth scripts run in the macOS Terminal app (the user runs them), or use the ESP32 as scanner.
+6. **Honest claims:** no invented numbers in the README, slides or video. Simulated victims are labelled as simulated. Say "matches its teacher on our task", never "beats frontier models".
+7. **No outward actions without the user:** pushing to GitHub, making the repo public, sending SMS, posting on Slack/Discord, accepting terms, creating accounts or keys.
+
+## Layout
+```
+firmware/   ESP32 sketches (lifeline_watch_ui = main; lifeline_sensor_test; display_probe)
+laptop/     rescuer.py (BLE wake + UDP); backend + web pages go here
+docs/       context docs (above)
+diagrams/   partner_map.html/.png
+.claude/    settings.json (HF_HOME), skills/distil-hackathon
+distil-hackathon/  Distil's reference repo (git-ignored; examples/tools/merge.py etc.)
+```

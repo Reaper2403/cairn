@@ -1,0 +1,23 @@
+# secrets
+.env
+*.key
+private.key
+
+# python
+.venv/
+__pycache__/
+
+# models (large files live on the SD card; never commit weights)
+*.gguf
+*.safetensors
+*.tar
+models/
+
+# macOS
+.DS_Store
+
+# third-party reference repo (clone separately, see docs/MODELS.md)
+/distil-hackathon/
+
+# local scratch / logs
+*.log

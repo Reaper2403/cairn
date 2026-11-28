@@ -1,0 +1,150 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1600px; height: 1000px; background: #ffffff; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1f2937; position: relative; overflow: hidden; }
+  .title { position: absolute; left: 48px; top: 30px; font-size: 30px; font-weight: 700; letter-spacing: .3px; }
+  .title span { color: #0f766e; }
+  .subtitle { position: absolute; left: 48px; top: 72px; font-size: 16px; color: #6b7280; }
+  .zone { position: absolute; border-radius: 18px; border: 2px dashed; padding: 14px 18px; }
+  .zone .zl { font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+  .zone .zs { font-size: 13px; color: #6b7280; margin-top: 2px; }
+  .build { left: 40px; top: 130px; width: 300px; height: 800px; border-color: #a78bfa; background: #faf8ff; }
+  .build .zl { color: #6d28d9; }
+  .field { left: 380px; top: 130px; width: 820px; height: 800px; border-color: #14b8a6; background: #f3fbf9; }
+  .field .zl { color: #0f766e; }
+  .online { left: 1240px; top: 130px; width: 320px; height: 800px; border-color: #f59e0b; background: #fffaf0; }
+  .online .zl { color: #b45309; }
+  .card { position: absolute; background: #fff; border: 1.5px solid #d1d5db; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 0 rgba(0,0,0,.04); }
+  .card h3 { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .card p { font-size: 13px; color: #4b5563; margin-top: 6px; line-height: 1.45; }
+  .badge { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; font-size: 13px; font-weight: 800; color: #fff; flex: none; }
+  .dev { border-color: #0f766e; border-width: 2px; }
+  .dev h3 { color: #0f766e; }
+  .pill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; margin: 6px 4px 0 0; }
+  .p-distil { background: #ede9fe; color: #5b21b6; }
+  .p-gradium { background: #fce7f3; color: #9d174d; }
+  .p-ch { background: #fef9c3; color: #854d0e; }
+  .p-vonage { background: #ffedd5; color: #9a3412; }
+  .p-gemini { background: #dbeafe; color: #1e40af; }
+  .p-tavily { background: #ccfbf1; color: #115e59; }
+  .p-aikido { background: #e0e7ff; color: #3730a3; }
+  .note { font-size: 12px; color: #9ca3af; font-style: italic; }
+  svg.wires { position: absolute; left: 0; top: 0; width: 1600px; height: 1000px; pointer-events: none; }
+  .wl { font-size: 12px; fill: #374151; font-weight: 600; }
+  .legend { position: absolute; right: 48px; top: 34px; display: flex; gap: 22px; font-size: 13px; color: #374151; align-items: center; }
+  .legend i { display: inline-block; width: 34px; height: 0; border-top: 3px solid #0f766e; vertical-align: middle; margin-right: 6px; }
+  .legend i.d { border-top: 3px dashed #d97706; }
+  .legend i.o { border-top: 3px dotted #7c3aed; }
+</style></head><body>
+
+<div class="title"><span>CAIRN</span> · where each partner technology sits</div>
+<div class="subtitle">Coordinating Aid In Radio-silent Networks — everything in the green zone runs with the network down</div>
+<div class="legend"><span><i></i>Runtime, offline</span><span><i class="d"></i>Only when a network exists</span><span><i class="o"></i>Build time</span></div>
+
+<!-- zones -->
+<div class="zone build"><div class="zl">Build time</div><div class="zs">Before deployment, online</div></div>
+<div class="zone field"><div class="zl">Field · offline zone</div><div class="zs">No internet, no cell towers — local radio only</div></div>
+<div class="zone online"><div class="zl">When a network exists</div><div class="zs">Shift start · uplink restored</div></div>
+
+<!-- build zone cards -->
+<div class="card" style="left:62px; top:210px; width:256px;">
+  <h3><span class="badge" style="background:#7c3aed">DL</span>Distil Labs</h3>
+  <p>Teacher generates data, fine-tunes two small students. Scored vs base model and cloud model.</p>
+  <span class="pill p-distil">Coordinator 4B + 2B</span><span class="pill p-distil">Interpreter 0.8B</span>
+</div>
+<div class="card" style="left:62px; top:470px; width:256px;">
+  <h3><span class="badge" style="background:#4f46e5">Ai</span>Aikido</h3>
+  <p>Scans the public repo: dependencies, secrets, code. Fix findings before submission.</p>
+  <span class="pill p-aikido">Most Secure Build</span>
+</div>
+<div class="card" style="left:62px; top:690px; width:256px;">
+  <h3><span class="badge" style="background:#111827">GH</span>Public GitHub repo</h3>
+  <p>Firmware, coordinator, web apps, model docs. No keys committed.</p>
+</div>
+
+<!-- field zone: devices -->
+<div class="card dev" style="left:410px; top:560px; width:230px;">
+  <h3><span class="badge" style="background:#0f766e">W</span>Victim watch</h3>
+  <p>Motion, mic, heart rate · tiny body-state model (KB) · SOS, taps, voice clips · BLE beacon · shows broadcast updates</p>
+  <p class="note">Demo: ESP32-S3 + Garmin HR as one device</p>
+</div>
+<div class="card dev" style="left:680px; top:560px; width:230px;">
+  <h3><span class="badge" style="background:#0f766e">P</span>Rescuer phone</h3>
+  <p>Wakes nearby watches · relays to hotspot · push-to-talk</p>
+  <span class="pill p-distil">Interpreter 0.8B</span><span class="pill p-distil">2B fallback</span>
+  <span class="pill p-gradium">Voice I/O</span><span class="pill p-tavily">Rebroadcasts updates</span>
+</div>
+<div class="card dev" style="left:950px; top:500px; width:230px;">
+  <h3><span class="badge" style="background:#0f766e">L</span>Command laptop</h3>
+  <p>Ranks all victims · check-ins · dashboard · buddy log · approves updates to broadcast</p>
+  <span class="pill p-distil">Coordinator 4B</span><span class="pill p-gradium">Phonon voice</span><span class="pill p-ch">Event log</span>
+</div>
+
+<!-- field zone: partner services running locally -->
+<div class="card" style="left:680px; top:230px; width:230px;">
+  <h3><span class="badge" style="background:#db2777">Gr</span>Gradium</h3>
+  <p>Open Phonon model on-device for briefings; recorded phrase clips for victims; realtime API when online.</p>
+  <span class="pill p-gradium">Best use of voice</span>
+</div>
+<div class="card" style="left:950px; top:760px; width:230px;">
+  <h3><span class="badge" style="background:#ca8a04">CH</span>ClickHouse</h3>
+  <p>Local event store: every beacon, check-in and decision → incident timeline.</p>
+  <span class="pill p-ch">Optional</span>
+</div>
+
+<!-- online zone -->
+<div class="card" style="left:1262px; top:230px; width:276px;">
+  <h3><span class="badge" style="background:#ea580c">Vo</span>Vonage</h3>
+  <p>2FA when a rescuer logs in to the console at shift start · SMS summary to command post when the uplink returns.</p>
+  <span class="pill p-vonage">Lock It Down with 2FA</span>
+</div>
+<div class="card" style="left:1262px; top:500px; width:276px;">
+  <h3><span class="badge" style="background:#2563eb">Ge</span>Gemini</h3>
+  <p>Cloud baseline in the score comparison · online mode when connected.</p>
+  <span class="pill p-gemini">Best use of Gemini</span>
+</div>
+<div class="card" style="left:1262px; top:740px; width:276px;">
+  <h3><span class="badge" style="background:#0d9488">Tv</span>Tavily</h3>
+  <p>At each sync: official flood warnings, shelters, helplines from allowlisted sources (DWD, BBK/NINA, local authority).</p>
+  <span class="pill p-tavily">Best use of Tavily</span>
+</div>
+
+<!-- wires -->
+<svg class="wires" viewBox="0 0 1600 1000">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="context-stroke" stroke-width="1.8"/></marker>
+  </defs>
+  <!-- runtime offline: watch <-> phone <-> laptop -->
+  <line x1="642" y1="625" x2="678" y2="625" stroke="#0f766e" stroke-width="3" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="wl" x="660" y="540" text-anchor="middle">BLE → Wi-Fi</text>
+  <text class="wl" x="660" y="554" text-anchor="middle">+ updates</text>
+  <path d="M912 610 L948 610" stroke="#0f766e" stroke-width="3" fill="none" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="wl" x="916" y="700">Hotspot</text>
+  
+  <!-- gradium -> phone & laptop -->
+  <line x1="795" y1="392" x2="795" y2="556" stroke="#0f766e" stroke-width="2.5" marker-end="url(#a)"/>
+  <path d="M912 320 L1065 320 L1065 496" stroke="#0f766e" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+  <text class="wl" x="928" y="310">Phonon on-device</text>
+  <!-- clickhouse <- laptop -->
+  <line x1="1065" y1="700" x2="1065" y2="756" stroke="#0f766e" stroke-width="2.5" marker-end="url(#a)"/>
+  <!-- build-time: distil -> laptop & phone -->
+  <path d="M320 260 L360 260 L360 200 L1120 200 L1120 496" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round" fill="none" marker-end="url(#a)"/>
+  <path d="M320 300 L600 300 L600 470 L760 470 L760 556" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round" fill="none" marker-end="url(#a)"/>
+  <text class="wl" x="392" y="222">Trained model files (GGUF) → laptop</text>
+  <text class="wl" x="420" y="292">→ phone</text>
+  <!-- aikido -> repo -->
+  <line x1="190" y1="628" x2="190" y2="686" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round" marker-end="url(#a)"/>
+  <text class="wl" x="200" y="664">scans</text>
+  <!-- online: vonage -> phone (2FA) and laptop -> vonage (SMS) -->
+  <path d="M1182 530 L1222 530 L1222 330 L1258 330" stroke="#d97706" stroke-width="2.5" stroke-dasharray="9 7" fill="none" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="wl" x="1252" y="470">2FA login · SMS</text>
+  <!-- tavily -> laptop -->
+  <path d="M1260 800 L1232 800 L1232 640 L1184 640" stroke="#d97706" stroke-width="2.5" stroke-dasharray="9 7" fill="none" marker-end="url(#a)"/>
+  <text class="wl" x="1224" y="722" text-anchor="end">verified</text>
+  <text class="wl" x="1224" y="737" text-anchor="end">updates</text>
+  <!-- gemini <-> laptop -->
+  <line x1="1182" y1="600" x2="1258" y2="600" stroke="#d97706" stroke-width="2.5" stroke-dasharray="9 7" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="wl" x="1190" y="625">baseline</text>
+</svg>
+</body></html>
