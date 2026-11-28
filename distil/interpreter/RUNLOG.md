@@ -31,3 +31,10 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - 178 rows, 7% flagged (from 25%). lang_hint and ARE_YOU_HURT problems gone. Still 72% victim → `method: adaptive` on the family mutator.
 - My own seed #6 broke the location rule → relabelled "Ahrweg twelve, under the stairs"; rule: street and spot said apart are joined in transcript order with ", ".
 **Smoke 3** `668feb18` ($0.27): running.
+- Smoke 3 result: 177 rows, 6% flagged, ~5 real (one 5-char watch id "4DC20"; 2 location_text reordered by my own "street, spot" example; 3 partly garbled with needs_human false, left as borderline). Mix still 72% victim with adaptive; accepted (≈420 rescuer rows at 1500; rescuer scored separately).
+- Fixes: watch id must be exactly 4 hex chars (prompt + validator); location rule reworded "in the order they are said".
+- **Data verdict: good enough for the first full generation.**
+
+## 2026-11-28: test sets
+- 6 hand-written gold test rows in `test.jsonl` (separate from the 6 train seeds): ARE_YOU_HURT with 3 injuries, hedged BREATHING_OK, grandmother not waking (needs_human), electrical+water, empty garage (people 0), garbled rescuer.
+- Root v4 `79c49bbb-172e-40f7-a38a-07a2e5eb2532`. Priced: dev test set 120 rows **$0.24**; sealed set 60 rows **$0.12**. Not started.

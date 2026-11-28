@@ -12,6 +12,7 @@ evaluation:
   llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
 synthgen:
   train_generation_target: 128
+  test_generation_target: 120
   output_is_json: true
   mutators:
   - name: family
@@ -57,4 +58,5 @@ synthgen:
     (7) the transcript reads like clean written text when the noise level asks for speech-recognition errors;
     (8) the input is not one JSON object in the shape the task description gives: a victim input must have exactly the keys asked, speaker, transcript and lang_hint (lang_hint may be null), a rescuer input exactly speaker and transcript;
     (9) location_text reorders words from the transcript, keeps fillers or [inaudible], or names a place other than where the people are;
+    (11) mentions_watch is not null and not exactly 4 characters 0-9 A-F, or names an id the transcript does not say;
     (10) a victim describes an injury in reply to ARE_YOU_HURT (or being stuck in reply to ARE_YOU_TRAPPED) and answer is not yes.
