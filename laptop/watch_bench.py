@@ -127,3 +127,18 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def gesture_trial(b, n=10, wait=12):
+    """W7: open ASK (wrist only) n times; the wearer answers each with the gesture asked for. Returns answers."""
+    got = []
+    for i in range(n):
+        b.send("CLEAR")
+        b.send(f"ASK,ARE_YOU_OK,2,Q{i + 1}")
+        try:
+            line = b.expect("EVT,answer,ARE_YOU_OK,", wait)
+            got.append(line.split(",")[3])
+        except AssertionError:
+            got.append("timeout")
+        time.sleep(1.5)
+    return got

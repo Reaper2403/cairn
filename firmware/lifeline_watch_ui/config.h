@@ -36,9 +36,12 @@
 #define HOLD_CANCEL_MS 3000
 #define BOOT_SOS_MS 2000
 
-// wrist gestures (§6.4). Axis indices 0=x 1=y 2=z. PROVISIONAL until W7 calibration.
-#define WRIST_ROLL_AXIS 0
-#define WRIST_PITCH_AXIS 1
+// wrist gestures (§6.4). Axis indices 0=x 1=y 2=z. W7 calibration 2026-11-28 (handkerchief mount, screen up,
+// still accel 0.03/0.16/-0.91 g): twist energy x7.2k y41.8k z17.3k, up-down x5.4k y9.7k z0.3k. y carries both, so
+// it is ignored; YES/NO = z vs x (user-approved rule change, WATCH.md §16).
+#define WRIST_ROLL_AXIS 2
+#define WRIST_PITCH_AXIS 0
+#define SHAKE_MIN_REVERSALS 12   // on one axis within SHAKE_SOS_S (user-approved: 6 summed over axes fired on normal gestures)
 #define WRIST_PEAK_DPS 60.0f
 #define WRIST_QUIET_MS 400
 #define WRIST_WINDOW_MS 2500
