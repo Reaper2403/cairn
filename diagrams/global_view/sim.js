@@ -337,7 +337,8 @@
     }
     // the live case(s): real watch/virtual cases at Sinzig, always visible, white ring + label (data HQ actually received)
     LIVE_MARK.length = 0;
-    if (LIVE.data) (LIVE.data.cases || []).filter((c) => c.channel !== 'sim' && c.state !== 'closed').slice(0, 2).forEach((c, k) => {
+    if (LIVE.data) (LIVE.data.cases || []).filter((c) => c.channel !== 'sim' && !c.simulated && c.state !== 'closed')
+      .sort((a, b) => (a.channel !== 'watch') - (b.channel !== 'watch')).slice(0, 1).forEach((c, k) => {   // one live case: the watch case
       const [ax, ay] = project(ANCHOR.lat, ANCHOR.lng), x = ax - 26 - k * 30, y = ay - 26, ph = (now / 1400) % 1;
       c.__xy = [x, y]; LIVE_MARK.push({ id: c.id, x, y });
       c2(x, y, ph, c);

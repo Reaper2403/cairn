@@ -464,7 +464,8 @@
   function liveCase() {
     const f = SIM.LIVE.raw; if (!f) return null;
     const cs = (f.cases || []).filter((c) => c.channel !== 'sim' && !c.simulated);
-    return cs.sort((a, b) => (a.state === 'closed') - (b.state === 'closed') || a.priority - b.priority)[0] || null;
+    // the demo case is the real watch case; judge devices (virtual) only if there is no watch case
+    return cs.sort((a, b) => (a.state === 'closed') - (b.state === 'closed') || (a.channel !== 'watch') - (b.channel !== 'watch') || a.priority - b.priority)[0] || null;
   }
   const STATE = { open: 'open', assigned: 'team assigned', reached: 'reached by a team', closed: 'closed' };
   function liveBar() {
