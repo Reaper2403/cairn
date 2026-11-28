@@ -38,3 +38,4 @@ Skipped for speed (hackathon skill): blind review of smokes (I read them myself)
 - Training iter 1 (dry-run $0.36 each): 4B 2b0b549f-239c-45ad-91ee-8edd9d433914 · 2B 0f1e3487-0b15-4de9-b8fe-e2e4c52efb91. Spent: $32.49
 - 2026-11-28 ~19:00: the iCloud Desktop & Documents move took the repo away; it's now at ~/Developer/BBH 2026. Platform jobs unaffected.
 - score_coord.py (deterministic metrics, same for every model). Teacher on the frozen test: exact 0.441/0.500, tools 0.596/0.610, priority 0.934, request_human recall 0.769/0.782, rule errors 2.2%.
+- Base Qwen3.5-2B (untrained, Q4_K_M, llama-server, thinking off) on the frozen test: exact 0.059, tools 0.096, priority 0.507, request_human recall 0.103, rule errors 10.3%.
