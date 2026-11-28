@@ -1,0 +1,64 @@
+base:
+  task: question-answering
+  student_model_name: Qwen3.5-0.8B
+  teacher_model_name: zai.glm-5.3-low-thinking
+  llm_num_parallel_requests: 32
+tuning:
+  num_train_epochs: 2
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0002
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+synthgen:
+  train_generation_target: 400
+  test_generation_target: 120
+  output_is_json: true
+  mutators:
+  - name: hard_case
+    values:
+    - a rescuer report that writes the watch id with a hash sign, e.g. "Reached #7A1C, man with head bleeding" or "#3f0b found", so mentions_watch is the 4 characters in uppercase
+    - a rescuer report that names the watch id inside a longer sentence, as "watch 9C2E", "Uhr 3F0B", "watch id b71d" or in lowercase, so mentions_watch is the 4 characters in uppercase
+    - a rescuer report with two to four people where exactly one is said to be unconscious and the others' state is not mentioned, so conscious is "no" for that person and "unknown" for the rest, in German or English
+    - a rescuer report where everyone found is fine and unhurt and there is no hazard, so urgency is low
+    - a rescuer report with a structural hazard (cracked wall, partial collapse, unstable ceiling) where everyone found is fine and unhurt, so urgency is med; if nobody was found at all urgency is low
+    target_distribution: [3, 2, 3, 1, 1.5]
+  - name: noise
+    values:
+    - a clean, correctly transcribed utterance
+    - a transcript with one or two misheard words and fillers like uh, um, äh, ähm
+    - a fragmentary, panicked transcript with cut-off words and repetitions
+    - a transcript that mixes German and English mid-sentence
+    - a nearly empty or garbled transcript (a few broken words, [inaudible], noise) that cannot be fully understood
+    target_distribution: [2, 3, 2, 1.5, 1.5]
+  - name: language
+    values:
+    - spoken mainly in German
+    - spoken mainly in English
+    - spoken in short Arabic (victim rows only; rescuers speak German)
+    target_distribution: [5, 4, 1]
+  - name: scenario
+    values:
+    - a flooded basement or ground floor with rising water at night
+    - a person on an upper floor or roof cut off by flood water
+    - a partly collapsed house with debris and cracking walls
+    - smoke, fire or a gas smell in a damaged building
+    - an elderly person living alone
+    - a family with a child or baby
+    - someone injured (bleeding, broken leg, head wound) or having trouble breathing
+    - a calm person who is unhurt and only cut off
+  validation_instructions: >-
+    Work out the correct JSON yourself from the input and the task description before reading the answer.
+    Reject the example if: (1) the answer has any key other than the exact keys for its speaker, in order;
+    (2) any value is not in its allowed set; (3) any injury, hazard, need, person count, location or watch id
+    is not stated in or directly implied by the transcript (location_text must be words from the transcript);
+    (4) answer is yes or no although the reply hedges, ignores the question or is garbled;
+    (5) needs_human is false although the transcript is garbled or near-empty, mentions a child or baby,
+    or someone unconscious, not breathing or dead; (6) the rescuer conscious list length differs from people;
+    (7) the transcript reads like clean written text when the noise level asks for speech-recognition errors;
+    (8) the input is not one JSON object in the shape the task description gives: a victim input must have exactly the keys asked, speaker, transcript and lang_hint (lang_hint may be null), a rescuer input exactly speaker and transcript;
+    (9) location_text reorders words from the transcript, keeps fillers or [inaudible], or names a place other than where the people are;
+    (11) mentions_watch is not null and not exactly 4 characters 0-9 A-F, or names an id the transcript does not say;
+    (12) urgency is not low although everyone found is fine and unhurt with no hazard, or is not med when there is only a structural hazard and everyone found is fine and unhurt;
+    (13) conscious says "no" for a person whose state the transcript does not mention;
+    (10) a victim describes an injury in reply to ARE_YOU_HURT (or being stuck in reply to ARE_YOU_TRAPPED) and answer is not yes.

@@ -123,3 +123,12 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - `distil slm download` → merge.py → convert_hf_to_gguf (llama.cpp v1.1.0 / build 12774) → `llama-quantize Q8_0`, intermediates on the SD card (`interp-s2/`). Final file `models/cairn-interpreter-0.8b-s2-q8_0.gguf`, **812 MB** (git-ignored).
 - llama-server (`--jinja`, thinking off), bench.py, temperature 0, frozen dev (177): **0.957**, exact 0.72, valid JSON 1.00, NH recall 0.97, rows with an invented value 0.05; victim 0.961 / rescuer 0.948. Median latency 1.1 s per utterance on the Mac (M-series, CPU/Metal default).
 - Higher than bench on the platform's predictions (0.942). Not explained yet: same weights family, but the platform's decoding settings for its eval are unknown to us (we decode greedily at temperature 0, quantised Q8_0). Report both; the laptop number is what the phone/demo will see.
+
+## 2026-11-28: prepared top-up 2 (NOT submitted; needs the user's OK)
+Reviewer ran the phone's 20 S9 rescuer cases against the local Q8_0 student 2 and found two misses; I checked the 757 rescuer rows in `data/train-v2-2076.jsonl`:
+- `#7A1C` watch-id form: **0 rows** (105 compact "7A1C", 129 spelled out, 11 "Uhr …"). Real coverage gap.
+- One of n people unconscious, others unmentioned: 12 rows correct (`[no, unknown…]`), 1 wrong (`[no, no]`). Too rare.
+- "Everyone fine, no hazard/injury": urgency 44 low / 8 med / 4 high → 12 rows break the low rule.
+- Structural hazard only, nobody hurt: 29 med / 14 low / 7 high → the frozen prompt has no rule. **User decision: med** (nobody found at all stays low). Enforced via generation prompt + validator, not the frozen system prompt.
+- Config `config-topup2.yaml`: `hard_case` mutator (#-id 3, id inside longer report / Uhr / lowercase 2, one-of-n unconscious 3, all fine → low 1, structural-only → med 1.5), rescuer-only, validator rules (12) urgency conventions, (13) no "no" for unmentioned people. Target 400 rows, dry run **$0.91** (balance $198.40).
+- When we next train: also drop/relabel the 12 inconsistent "all fine" rows in v2 before building v3.
