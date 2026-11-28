@@ -1,0 +1,15 @@
+{"schema":"cairn.hq.v1","site":"cc-5","ts":1795867200,"uplink":true,
+ "kpis":{"located":9,"p1_open":3,"reached_5min_pct":78,"events_total":2316},
+ "cases":[
+  {"id":"4DD0","channel":"watch","priority":1,"state":"open","needs_human":true,"autopilot":true,"band":"near","last_seen_s":4,"first_contact_s":95},
+  {"id":"4DD3","channel":"watch","priority":1,"state":"open","needs_human":false,"autopilot":true,"band":"near","last_seen_s":12,"first_contact_s":140},
+  {"id":"V-07","channel":"virtual","priority":1,"state":"open","needs_human":true,"autopilot":false,"band":"mid","last_seen_s":30,"first_contact_s":210},
+  {"id":"4DD5","channel":"watch","priority":2,"state":"open","needs_human":false,"autopilot":true,"band":"near","last_seen_s":8,"first_contact_s":60},
+  {"id":"R-112","channel":"report","priority":2,"state":"open","needs_human":false,"autopilot":true,"band":"far","last_seen_s":300,"first_contact_s":420},
+  {"id":"S-031","channel":"sim","priority":2,"state":"open","needs_human":false,"autopilot":true,"band":"mid","last_seen_s":20,"first_contact_s":180},
+  {"id":"S-044","channel":"sim","priority":3,"state":"open","needs_human":false,"autopilot":true,"band":"near","last_seen_s":15,"first_contact_s":75},
+  {"id":"4DD9","channel":"watch","priority":3,"state":"closed","needs_human":false,"autopilot":true,"band":"near","last_seen_s":40,"first_contact_s":50},
+  {"id":"V-02","channel":"virtual","priority":3,"state":"open","needs_human":false,"autopilot":true,"band":"near","last_seen_s":6,"first_contact_s":110}],
+ "teams":[{"id":"2","status":"busy","simulated":false},{"id":"1","status":"free","simulated":true}],
+ "decisions":{"A0":31,"A1":6,"A2":3},
+ "events_per_min":42}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAIRN Global View</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.example.js"></script>
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/charts/loader.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">CAIRN <span class="sub">Global view · Ahr valley · HQ</span></div>
+  <div class="badge">Simulated data</div>
+  <div class="clock"><span id="simclock">--:--</span> <span class="muted">replay · 60×</span></div>
+</header>
+
+<section class="kpis">
+  <div class="kpi"><label>People located</label><b id="k-loc">0</b><em id="d-loc"></em></div>
+  <div class="kpi alarm"><label><i class="sym tri"></i>P1 open</label><b id="k-p1">0</b><em id="d-p1"></em></div>
+  <div class="kpi"><label>Reached within 5 min</label><b id="k-c5">0%</b><em id="d-c5"></em></div>
+  <div class="kpi"><label>Events synced to HQ</label><b id="k-ev">0</b><em id="d-ev"></em></div>
+  <div class="kpi"><label>Posts with uplink</label><b id="k-posts">0/5</b><em id="d-posts"></em></div>
+</section>
+<p id="foot" class="foot"></p>
+
+<main>
+  <div class="mapwrap card">
+    <div id="map"></div>
+    <canvas id="base"></canvas>
+    <canvas id="overlay"></canvas>
+    <div class="legend">
+      <span><i class="sym tri"></i>P1</span><span><i class="sym dia"></i>P2</span><span><i class="sym cir"></i>P3</span>
+      <span><i class="ring"></i>Post, synced</span><span><i class="ring off"></i>Post, offline</span><span><i class="sym sq"></i>Rescue team</span><span>White outline = live case</span>
+    </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h3>Command posts</h3>
+      <div id="postlist"></div>
+    </div>
+    <div class="card plan">
+      <h3>HQ plan · Gemini <span class="muted">simulated proposals</span></h3>
+      <p id="situation"></p>
+      <ol id="plan"></ol>
+    </div>
+  </aside>
+</main>
+
+<section class="charts">
+  <div class="card"><h3>Is the caseload growing?</h3><div id="c-area" class="chart"></div></div>
+  <div class="card"><h3>Are we reaching people fast enough?</h3><div id="c-hist" class="chart"></div></div>
+  <div class="card"><h3>Who is deciding?</h3><div id="c-donut" class="chart"></div></div>
+</section>
+
+<section class="bottom">
+  <div class="card strip">
+    <div class="stat"><label>Data layer</label><span>ClickHouse Cloud</span></div>
+    <div class="stat"><label>Ingest</label><canvas id="spark" width="160" height="28"></canvas><b id="ingestnow">0</b></div>
+    <div class="stat"><label>Rows</label><b id="rows">0</b></div>
+    <div class="stat"><label>Query</label><b id="qms">0 ms</b></div>
+    <details><summary>SQL</summary><pre id="sql"></pre></details>
+  </div>
+  <div class="card tl">
+    <button id="play" aria-label="Play or pause">❚❚</button>
+    <div class="tlbody"><canvas id="sched"></canvas><input id="scrub" type="range" min="0" max="360" step="0.1" value="0" aria-label="Timeline"></div>
+  </div>
+</section>
+<script src="sim.js"></script>
+</body>
+</html>

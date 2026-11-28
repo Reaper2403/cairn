@@ -1,0 +1,372 @@
+/* CAIRN Global View - SIMULATED DATA. Deterministic seed, self-contained, no live services.
+   Palette A "Control Room Graphite" (ISA-101 grey-first: colour only for abnormal states). */
+(function () {
+  'use strict';
+  const C = { bg: '#161616', s1: '#1f1f1f', s2: '#2a2a2a', border: '#393939', fg: '#f4f4f4', fg2: '#c6c6c6', muted: '#8d8d8d',
+    accent: '#78a9ff', land: '#1c1c1c', water: '#2b3440', labels: '#8d8d8d', p1: '#ff5c5c', p2: '#f1c21b', p3: '#42be65', team: '#4589ff', off: '#6f6f6f',
+    series: ['#78a9ff', '#be95ff', '#3ddbd9', '#ff7eb6'] };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif';
+
+  // ---------- seeded RNG ----------
+  let seed = 20210714;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const expo = (m) => -Math.log(1 - rnd()) * m;
+
+  const T_END = 360, T0 = 6 * 60, START = 235;
+  const HQ = { name: 'Kreis Ahrweiler', lat: 50.5745, lng: 7.0950 };
+  const POSTS = [
+    { id: 'cc-1', name: 'Altenahr', lat: 50.5160, lng: 6.9880, n: 88, teams: ['A', 'B'], rate: 140, on: [[0, 22], [95, 140], [250, 360]], lab: [-10, 44] },
+    { id: 'cc-2', name: 'Mayschoß', lat: 50.5195, lng: 7.0130, n: 64, teams: ['C'], rate: 95, on: [[0, 60], [182, 360]], lab: [-70, -38] },
+    { id: 'cc-3', name: 'Dernau', lat: 50.5355, lng: 7.0450, n: 102, teams: ['D', 'E', 'F'], rate: 190, on: [[38, 120], [200, 240], [300, 360]], lab: [16, -38] },
+    { id: 'cc-4', name: 'Bad Neuenahr-Ahrweiler', lat: 50.5440, lng: 7.1130, n: 118, teams: ['G', 'H', 'J'], rate: 240, on: [[0, 150], [176, 360]], lab: [-70, -38] },
+    { id: 'cc-5', name: 'Sinzig', lat: 50.5440, lng: 7.2470, n: 46, teams: ['K', 'L'], rate: 70, on: [[0, 30], [130, 360]], lab: [-40, 36] },
+  ];
+  const RIVER = [[50.509, 6.958], [50.512, 6.975], [50.516, 6.988], [50.512, 7.000], [50.519, 7.013], [50.527, 7.024], [50.535, 7.045], [50.539, 7.068], [50.545, 7.090], [50.544, 7.113], [50.547, 7.140], [50.551, 7.170], [50.548, 7.200], [50.545, 7.225], [50.544, 7.247], [50.549, 7.266], [50.556, 7.284]];
+  // Rhine: SSE -> NNW past Sinzig / Remagen
+  const RHINE = [[50.490, 7.345], [50.512, 7.322], [50.535, 7.301], [50.556, 7.286], [50.573, 7.262], [50.586, 7.236], [50.600, 7.214]];
+  const TOWNS = [['Remagen', 50.574, 7.232], ['Grafschaft', 50.585, 7.075], ['Rech', 50.519, 7.040]];
+  const BASE_ROWS = 1184212;
+
+  // ---------- generate victims ----------
+  const victims = [];
+  POSTS.forEach((p, pi) => {
+    for (let i = 0; i < p.n; i++) {
+      const r = rnd(), pr = r < 0.2 ? 1 : r < 0.55 ? 2 : 3;
+      const tl = Math.pow(rnd(), 0.8) * 340;
+      const ang = rnd() * 6.283, d = 0.0015 + Math.pow(rnd(), 0.7) * 0.011;
+      victims.push({ post: pi, pr, tl, lat: p.lat + Math.sin(ang) * d * 0.55, lng: p.lng + Math.cos(ang) * d,
+        contact: Math.min(18, expo(pr === 1 ? 2.6 : 4.2)), resolve: tl + 25 + expo(pr === 1 ? 45 : 75),
+        dec: rnd() < 0.58 ? 'A0' : rnd() < 0.7 ? 'A1' : 'A2' });
+    }
+    p.teamPos = p.teams.map(() => ({ a: rnd() * 6.28, s: 0.3 + rnd() * 0.5 }));
+  });
+
+  // ---------- live post (cc-5 Sinzig): real feed per COMMAND §14.6, cairn.hq.v1 ----------
+  const LIVE_IDX = 4;
+  const ANCHOR = window.CAIRN_LIVE_ANCHOR || { lat: 50.5445, lng: 7.2470, label: 'Care home (scenario)' };
+  const MOCK = /[?&]mockfeed=1/.test(location.search);
+  const FEED_URL = MOCK ? 'mock_feed.json' : (window.CAIRN_LIVE_FEED_URL || 'http://localhost:8001/api/hq_feed');
+  const LIVE = { status: 'pending', data: null, err: '' };
+  function hashId(id) { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function liveCases() {
+    if (LIVE.status !== 'ok') return [];
+    const cs = (LIVE.data.cases || []).slice();
+    const rank = (c) => c.priority * 10 - (c.needs_human ? 2 : 0) - (c.channel === 'watch' ? 1 : 0);
+    const first = cs.filter((c) => c.state !== 'closed').sort((a, b) => rank(a) - rank(b))[0];
+    return cs.map((c) => {
+      let lat = ANCHOR.lat, lng = ANCHOR.lng;
+      if (c !== first) { const h = hashId(c.id), ang = (h % 360) * Math.PI / 180, d = 40 + (h >>> 9) % 110; // metres, <= 150
+        lat += Math.sin(ang) * d / 111320; lng += Math.cos(ang) * d / (111320 * Math.cos(lat * Math.PI / 180)); }
+      return { live: true, sim: c.channel === 'sim', id: c.id, post: LIVE_IDX, pr: c.priority, lat, lng, open: c.state !== 'closed',
+        contact: (c.first_contact_s || 0) / 60, needs: !!c.needs_human };
+    });
+  }
+  async function pollFeed() {
+    try {
+      const r = await fetch(FEED_URL, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.schema !== 'cairn.hq.v1') throw new Error('schema ' + j.schema);
+      LIVE.data = j; LIVE.status = 'ok'; LIVE.at = Date.now();
+    } catch (e) { LIVE.status = 'offline'; LIVE.err = String(e.message || e); LIVE.data = null; }
+  }
+  pollFeed(); setInterval(pollFeed, 5000);
+
+  // ---------- state ----------
+  const isOn = (p, t) => p === POSTS[4] ? LIVE.status === 'ok' : p.on.some(([a, b]) => t >= a && t < b);
+  function lastSync(p, t) { let ls = -1; for (const [a, b] of p.on) { if (t >= b) ls = b; else if (t >= a) ls = t; } return ls; }
+  const evAt = (p, ls) => ls < 0 ? 0 : Math.floor(p.rate * ls + 9 * Math.sin(ls / 7) + 40);
+  const fmtClock = (m) => { const x = T0 + m; return String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(Math.floor(x % 60)).padStart(2, '0'); };
+  const fmtN = (n) => n.toLocaleString('en-US');
+  function snapshot(t) {
+    const ls = POSTS.map((p) => lastSync(p, t));
+    const lc = liveCases(), L = LIVE.status === 'ok' ? LIVE.data : null;
+    const seen = victims.filter((v) => v.post !== LIVE_IDX && ls[v.post] >= v.tl).concat(lc);
+    const open = seen.filter((v) => v.live ? v.open : v.resolve > ls[v.post]);
+    const ev = POSTS.reduce((s, p, i) => s + (i === LIVE_IDX ? 0 : evAt(p, ls[i])), 0) + (L ? (L.kpis && L.kpis.events_total) || 0 : 0);
+    const per = POSTS.map((p, i) => {
+      if (i === LIVE_IDX) {
+        const o = lc.filter((v) => v.open), tm = L ? L.teams || [] : [];
+        return { live: true, liveOk: !!L, p1: L ? (L.kpis.p1_open != null ? L.kpis.p1_open : o.filter((v) => v.pr === 1).length) : 0, open: o.length,
+          busy: tm.filter((x) => x.status === 'busy').length, free: tm.filter((x) => x.status !== 'busy').length, nteams: tm.length, on: !!L, ago: L ? 0 : null };
+      }
+      const o = open.filter((v) => v.post === i), p1 = o.filter((v) => v.pr === 1).length;
+      const busy = Math.min(p.teams.length, Math.ceil((p1 + o.filter((v) => v.pr === 2).length * 0.4) / 3));
+      return { p1, open: o.length, busy, free: p.teams.length - busy, nteams: p.teams.length, on: isOn(p, t), ago: ls[i] < 0 ? null : Math.round(t - ls[i]) };
+    });
+    return { t, ls, seen, open, ev, rows: BASE_ROWS + ev, per };
+  }
+
+  // ---------- projection ----------
+  const $ = (id) => document.getElementById(id);
+  const overlay = $('overlay'), base = $('base'), octx = overlay.getContext('2d'), bctx = base.getContext('2d');
+  let W = 0, H = 0; const DPR = window.devicePixelRatio || 1;
+  const BB = { lat0: 50.497, lat1: 50.588, lng0: 6.968, lng1: 7.305 };
+  const KLNG = Math.cos(50.54 * Math.PI / 180);
+  let gproj = null, scale = 1;
+  function project(lat, lng) {
+    if (gproj) { const pt = gproj.fromLatLngToContainerPixel(new google.maps.LatLng(lat, lng)); return pt ? [pt.x, pt.y] : [-99, -99]; }
+    const s = Math.min(W / ((BB.lng1 - BB.lng0) * KLNG), H / (BB.lat1 - BB.lat0)); scale = s;
+    const ox = (W - (BB.lng1 - BB.lng0) * KLNG * s) / 2, oy = (H - (BB.lat1 - BB.lat0) * s) / 2;
+    return [ox + (lng - BB.lng0) * KLNG * s, oy + (BB.lat1 - lat) * s];
+  }
+  function resize() {
+    const r = overlay.getBoundingClientRect(); W = r.width; H = r.height;
+    [overlay, base].forEach((c) => { c.width = W * DPR; c.height = H * DPR; c.getContext('2d').setTransform(DPR, 0, 0, DPR, 0, 0); });
+    if (!gproj) drawBase();
+  }
+  function path(ctx, pts) { ctx.beginPath(); pts.forEach(([la, ln], i) => { const [x, y] = project(la, ln); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); }
+  function drawBase() {
+    const c = bctx; c.fillStyle = C.land; c.fillRect(0, 0, W, H);
+    c.lineCap = c.lineJoin = 'round';
+    // valley floor (slightly lighter land along the river)
+    path(c, RIVER); c.strokeStyle = '#212121'; c.lineWidth = 46; c.stroke();
+    // roads (B267 along the Ahr, B9 along the Rhine) as quiet grey lines
+    path(c, RIVER.map(([a, b]) => [a + 0.0025, b])); c.strokeStyle = '#2e2e2e'; c.lineWidth = 2; c.stroke();
+    path(c, RHINE.map(([a, b]) => [a, b - 0.012])); c.stroke();
+    // water
+    path(c, RHINE); c.strokeStyle = C.water; c.lineWidth = 12; c.stroke();
+    path(c, RIVER); c.lineWidth = 4; c.stroke();
+    // labels
+    c.fillStyle = C.labels; c.font = 'italic 13px ' + FONT;
+    let [x, y] = project(50.552, 7.168); c.fillText('Ahr', x, y - 10);
+    [x, y] = project(50.522, 7.312); c.fillText('Rhein', x - 70, y - 30);
+    c.font = '13px ' + FONT;
+    TOWNS.forEach(([n, la, ln]) => { const [tx, ty] = project(la, ln); c.fillStyle = '#5a5a5a'; c.fillRect(tx - 2, ty - 2, 4, 4); c.fillStyle = C.labels; c.fillText(n, tx + 6, ty + 4); });
+    // north arrow
+    const nx = W - 32, ny = 40; c.fillStyle = C.fg2; c.beginPath(); c.moveTo(nx, ny - 14); c.lineTo(nx + 7, ny + 6); c.lineTo(nx, ny + 2); c.lineTo(nx - 7, ny + 6); c.closePath(); c.fill();
+    c.font = '600 13px ' + FONT; c.textAlign = 'center'; c.fillText('N', nx, ny + 22); c.textAlign = 'left';
+    // scale bar (2 km)
+    const km = scale * (1 / 111.32), bx = W - 24 - km * 2, by = H - 34;
+    c.strokeStyle = C.fg2; c.lineWidth = 1; c.beginPath(); c.moveTo(bx, by - 5); c.lineTo(bx, by); c.lineTo(bx + km * 2, by); c.lineTo(bx + km * 2, by - 5); c.moveTo(bx + km, by); c.lineTo(bx + km, by - 3); c.stroke();
+    c.fillStyle = C.fg2; c.font = '13px ' + FONT; c.fillText('0', bx - 3, by - 8); c.fillText('2 km', bx + km * 2 - 14, by - 8);
+    c.fillStyle = '#6f6f6f'; c.fillText('Stylised basemap · positions approximate · live positions illustrative', 12, 22);
+  }
+
+  // ---------- markers ----------
+  function marker(c, pr, x, y, alpha) {
+    c.globalAlpha = alpha;
+    if (pr === 1) { c.fillStyle = C.p1; c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 5, y + 4); c.lineTo(x - 5, y + 4); c.closePath(); c.fill(); }
+    else if (pr === 2) { c.fillStyle = C.p2; c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x + 4, y); c.lineTo(x, y + 4); c.lineTo(x - 4, y); c.closePath(); c.fill(); }
+    else { c.fillStyle = C.p3; c.beginPath(); c.arc(x, y, 2.2, 0, 6.283); c.fill(); }
+    c.globalAlpha = 1;
+  }
+  function markerLive(c, pr, x, y, real) {
+    const k = 1.6; c.beginPath();
+    if (pr === 1) { c.moveTo(x, y - 5 * k); c.lineTo(x + 5 * k, y + 4 * k); c.lineTo(x - 5 * k, y + 4 * k); c.closePath(); c.fillStyle = C.p1; }
+    else if (pr === 2) { c.moveTo(x, y - 4 * k); c.lineTo(x + 4 * k, y); c.lineTo(x, y + 4 * k); c.lineTo(x - 4 * k, y); c.closePath(); c.fillStyle = C.p2; }
+    else { c.arc(x, y, 3.2, 0, 6.283); c.fillStyle = C.p3; }
+    c.fill(); if (real) { c.strokeStyle = '#ffffff'; c.lineWidth = 1.25; c.stroke(); }
+  }
+  const pulses = [];
+  function drawOverlay(S, now) {
+    const c = octx; c.clearRect(0, 0, W, H);
+    const [hx, hy] = project(HQ.lat, HQ.lng);
+    // closed cases faint, then open P3, P2, P1 on top
+    const ord = [3, 2, 1];
+    S.seen.forEach((v) => { if (!v.live && v.resolve <= S.ls[v.post]) { const [x, y] = project(v.lat, v.lng); c.fillStyle = '#3a3a3a'; c.fillRect(x - 1, y - 1, 2, 2); } });
+    ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, 1); } }));
+    // live post anchor + live cases (white outline = real; channel sim = plain)
+    if (LIVE.status === 'ok') {
+      // inset: the live cases sit within 150 m of the anchor, too small at valley scale
+      const [ax, ay] = project(ANCHOR.lat, ANCHOR.lng), bw = 230, bh = 170, bx = W - bw - 56, by = 24;
+      c.strokeStyle = C.border; c.lineWidth = 1; c.beginPath(); c.moveTo(ax, ay - 12); c.lineTo(bx + bw / 2, by + bh); c.stroke();
+      c.fillStyle = C.s1; c.fillRect(bx, by, bw, bh); c.strokeRect(bx + 0.5, by + 0.5, bw, bh);
+      const cx = bx + bw / 2, cy = by + 96, mpp = 150 / 62; // 150 m -> 62 px
+      c.strokeStyle = C.border; c.setLineDash([2, 3]); c.beginPath(); c.arc(cx, cy, 62, 0, 6.283); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#333'; c.fillRect(cx - 10, cy - 7, 20, 14);
+      c.fillStyle = C.fg; c.font = '600 13px ' + FONT; c.fillText(ANCHOR.label, bx + 10, by + 20);
+      c.fillStyle = C.muted; c.font = '13px ' + FONT; c.fillText('cc-5 · 150 m ring', bx + 10, by + 37);
+      ord.forEach((pr) => S.open.forEach((v) => { if (v.live && v.pr === pr) {
+        const dx = (v.lng - ANCHOR.lng) * 111320 * Math.cos(ANCHOR.lat * Math.PI / 180) / mpp, dy = -(v.lat - ANCHOR.lat) * 111320 / mpp;
+        markerLive(c, pr, cx + dx, cy + dy, !v.sim); } }));
+    }
+    // teams
+    POSTS.forEach((p, pi) => (pi === LIVE_IDX ? (S.per[pi].liveOk ? p.teamPos.slice(0, S.per[pi].nteams) : []) : p.teamPos).forEach((tp) => {
+      const a = tp.a + S.t * 0.02 * tp.s, d = 0.005;
+      const [x, y] = project(p.lat + Math.sin(a) * d * 0.55, p.lng + Math.cos(a) * d);
+      c.fillStyle = C.team; c.fillRect(x - 3.5, y - 3.5, 7, 7);
+    }));
+    // sync pulses: thin accent line post -> HQ, fading
+    for (let i = pulses.length - 1; i >= 0; i--) {
+      const pl = pulses[i], k = (now - pl.start) / 1600; if (k > 1.6) { pulses.splice(i, 1); continue; }
+      const p = POSTS[pl.post], [x, y] = project(p.lat, p.lng), e = Math.min(1, k), fade = k > 1 ? 1 - (k - 1) / 0.6 : 1;
+      c.globalAlpha = fade; c.strokeStyle = C.accent; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + (hx - x) * e, y + (hy - y) * e); c.stroke();
+      c.fillStyle = C.accent; c.font = '13px ' + FONT; c.fillText('+' + fmtN(pl.n) + ' events', (x + hx) / 2 + 8, (y + hy) / 2 - 4);
+      c.globalAlpha = 1;
+    }
+    // posts
+    POSTS.forEach((p, i) => {
+      const [x, y] = project(p.lat, p.lng), st = S.per[i];
+      c.fillStyle = C.s1; c.beginPath(); c.arc(x, y, 10, 0, 6.283); c.fill();
+      c.lineWidth = 2; c.strokeStyle = st.live && st.on ? '#ffffff' : st.on ? C.fg2 : C.off; c.setLineDash(st.on ? [] : [3, 3]);
+      c.beginPath(); c.arc(x, y, 10, 0, 6.283); c.stroke(); c.setLineDash([]);
+      c.fillStyle = st.on ? C.fg : C.muted; c.font = '600 12px ' + FONT; c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 4); c.textAlign = 'left';
+      const lx = x + p.lab[0], ly = y + p.lab[1];
+      c.font = '600 13px ' + FONT; c.fillStyle = C.fg; c.fillText(p.id + ' ' + p.name, lx, ly);
+      if (st.live && st.on) { const tw = c.measureText(p.id + ' ' + p.name).width + 8; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(lx + tw, ly - 12, 36, 16); c.font = '600 12px ' + FONT; c.fillText('LIVE', lx + tw + 5, ly + 1); }
+      c.font = '13px ' + FONT; c.fillStyle = st.on ? C.fg2 : C.muted;
+      c.fillText(st.live ? (st.on ? 'real CAIRN feed' + (MOCK ? ' (mock)' : '') + ' · ' + st.open + ' open' : 'live feed offline') : st.on ? 'synced · live' : st.ago === null ? 'offline · never synced' : 'offline · last sync ' + st.ago + ' min', lx, ly + 16);
+    });
+    // HQ
+    c.fillStyle = C.fg; c.fillRect(hx - 6, hy - 6, 12, 12); c.fillStyle = C.bg; c.fillRect(hx - 2, hy - 2, 4, 4);
+    c.fillStyle = C.fg; c.font = '600 13px ' + FONT; c.fillText('HQ', hx + 12, hy - 1);
+    c.fillStyle = C.labels; c.font = '13px ' + FONT; c.fillText(HQ.name, hx + 12, hy + 15);
+  }
+
+  // ---------- panels ----------
+  const hist = [];
+  $('sql').textContent = "-- ClickHouse Cloud, schema per COMMAND §13 + site\nCREATE TABLE cairn.events (\n  site String, event_id String, ts DateTime64(3),\n  node String, case_id String, kind String,\n  payload String, source String,\n  model_version String, version UInt64\n) ENGINE = SharedReplacingMergeTree(version)\nORDER BY (site, event_id);\n\n-- open P1 per post\nSELECT site, countIf(pr = 1) AS p1_open\nFROM (\n  SELECT site, case_id,\n    argMax(JSONExtractInt(payload,'priority'), version) AS pr\n  FROM cairn.events FINAL\n  WHERE kind IN ('facts','update')\n  GROUP BY site, case_id)\nGROUP BY site;\n\n-- last sync per post\nSELECT site, max(ts) FROM cairn.events FINAL\nWHERE kind = 'sync' GROUP BY site;";
+  function delta(cur, key, t, fmt) {
+    let ref = null; for (let i = hist.length - 1; i >= 0; i--) if (t - hist[i].t >= 30) { ref = hist[i][key]; break; }
+    if (ref === null) return '';
+    const d = cur - ref; return (d > 0 ? '+' : d < 0 ? '−' : '±') + fmt(Math.abs(d)) + ' in 30 min';
+  }
+  function updatePanels(S) {
+    $('simclock').textContent = fmtClock(S.t);
+    const c5 = S.seen.length ? Math.round(S.seen.filter((v) => v.contact < 5).length / S.seen.length * 100) : 0;
+    $('foot').textContent = LIVE.status === 'ok' ? 'Incl. 1 live post (cc-5 Sinzig, real CAIRN feed' + (MOCK ? ', mock file' : '') + '); other posts simulated.' : 'All figures simulated · live feed for cc-5 offline.';
+    const p1 = S.per.reduce((a, x, i) => a + (i === LIVE_IDX ? x.p1 : 0), 0) + S.open.filter((v) => v.pr === 1 && !v.live).length, live = S.per.filter((x) => x.on).length;
+    const cur = { t: S.t, loc: S.seen.length, p1, c5, ev: S.ev };
+    if (hist.length && S.t < hist[hist.length - 1].t) hist.length = 0;
+    if (!hist.length || S.t - hist[hist.length - 1].t > 1) hist.push(cur);
+    $('k-loc').textContent = fmtN(cur.loc); $('d-loc').textContent = delta(cur.loc, 'loc', S.t, fmtN);
+    $('k-p1').textContent = p1; $('d-p1').textContent = delta(p1, 'p1', S.t, String);
+    $('k-c5').textContent = c5 + '%'; $('d-c5').textContent = delta(c5, 'c5', S.t, (x) => x + ' pt');
+    $('k-ev').textContent = fmtN(S.ev); $('d-ev').textContent = delta(S.ev, 'ev', S.t, (x) => (x / 1000).toFixed(1) + 'k');
+    $('k-posts').textContent = live + '/' + POSTS.length;
+    $('rows').textContent = fmtN(S.rows);
+    $('qms').textContent = (38 + (S.rows % 23)) + ' ms';
+    $('postlist').innerHTML = '<div class="post hdr"><span></span><span>Post</span><span class="ls">Last sync</span><span class="p">P1 open</span></div>' + POSTS.map((p, i) => {
+      const st = S.per[i];
+      return '<div class="post' + (st.on ? '' : ' off') + (st.live ? ' live' : '') + '"><i class="s"></i><span class="nm">' + p.id + ' · ' + p.name + '</span><span class="ls">' +
+        (st.live ? (st.on ? '<span class="livetag">LIVE</span>' : 'feed offline') : st.on ? 'live' : st.ago === null ? 'never' : st.ago + ' min ago') + '</span><span class="p' + (st.p1 ? ' hot' : '') + '">' + st.p1 + '</span></div>';
+    }).join('');
+  }
+
+  // ---------- HQ plan (simulated Gemini proposals from a template) ----------
+  function plan(S) {
+    const per = S.per.map((x, i) => Object.assign({ i, p: POSTS[i] }, x));
+    const need = per.slice().sort((a, b) => (b.p1 - b.free * 3) - (a.p1 - a.free * 3));
+    const give = per.slice().sort((a, b) => (b.free - b.p1 * 0.3) - (a.free - a.p1 * 0.3));
+    const p1 = S.open.filter((v) => v.pr === 1).length, offl = per.filter((x) => !x.on);
+    $('situation').textContent = fmtClock(S.t) + ' — ' + fmtN(S.seen.length) + ' people located, ' + p1 + ' P1 open; ' +
+      (offl.length ? offl.length + ' post' + (offl.length > 1 ? 's' : '') + ' offline, figures there may be stale.' : 'all posts synced.');
+    const a = need[0], b = give.find((x) => x.i !== a.i && x.free > 0) || give.find((x) => x.i !== a.i);
+    const team = b.live ? (LIVE.data && (LIVE.data.teams.find((t) => t.status !== 'busy') || {}).id || '1') : b.p.teams[b.p.teams.length - 1];
+    const stale = per.filter((x) => !x.live && !x.on && x.ago !== null).sort((x, y) => y.ago - x.ago)[0];
+    const c2 = need[1];
+    const nm = (x) => (x.live ? '' : '') + x.p.id + ' ' + x.p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr');
+    const ago = (x) => x.live ? (x.on ? 'live feed' : 'live feed offline') : x.on ? 'synced live' : x.ago === null ? 'never synced' : 'last sync ' + x.ago + ' min';
+    const items = [
+      { act: 'Move team ' + team + ' from ' + nm(b) + ' to ' + nm(a),
+        why: a.p.id + ': ' + a.p1 + ' P1 open, ' + a.free + ' free team' + (a.free === 1 ? '' : 's') + ', ' + ago(a),
+        eff: 'Expected: +' + Math.max(1, Math.round(a.p1 / 3)) + ' P1 reached per hour', conf: 0.74 },
+      stale ? { act: 'Send satellite terminal to ' + nm(stale),
+        why: 'No sync for ' + stale.ago + ' min; last known ' + stale.p1 + ' P1, ' + stale.open + ' open',
+        eff: 'Expected: fresh picture in ~20 min', conf: 0.66 }
+        : { act: 'Keep the uplink schedule unchanged', why: 'All posts syncing, backlog < 1 min', eff: 'Expected: no change', conf: 0.81 },
+      { act: 'Next free team at ' + nm(c2) + ' → P1 queue',
+        why: c2.p.id + ': ' + c2.p1 + ' P1 open, ' + c2.busy + '/' + c2.p.teams.length + ' teams busy',
+        eff: 'Expected: −3 min to first P1 contact', conf: 0.58 },
+    ];
+    $('plan').innerHTML = items.map((it) => '<li><span class="act">' + it.act + '</span><span class="btns"><button class="btn pri" type="button">Approve</button><button class="btn" type="button">Dismiss</button></span>' +
+      '<span class="why">Why: ' + it.why + '</span><span class="eff">' + it.eff + '</span></li>').join('');
+  }
+
+  // ---------- Google Charts (series hues only, never alarm colours) ----------
+  let chartsReady = false; const CH = {};
+  const AX = { textStyle: { color: C.muted, fontSize: 13, fontName: FONT }, gridlines: { color: '#2a2a2a' }, baselineColor: C.border, minorGridlines: { count: 0 } };
+  const CB = { backgroundColor: 'transparent', fontName: FONT, chartArea: { left: 40, top: 8, right: 8, bottom: 26 }, legend: 'none',
+    hAxis: Object.assign({}, AX, { gridlines: { color: 'transparent' } }), vAxis: AX, tooltip: { textStyle: { fontSize: 13 } } };
+  const M = (o) => Object.assign({}, CB, o);
+  function drawCharts(S) {
+    if (!chartsReady) return;
+    const G = google.visualization, rows = [];
+    for (let b = 0; b <= Math.max(15, S.t); b += 15) {
+      const located = S.seen.filter((v) => v.tl <= b).length, open = S.seen.filter((v) => v.tl <= b && v.resolve > b).length;
+      rows.push([fmtClock(b), located, open]);
+    }
+    { const lc = S.seen.filter((v) => v.live), last = rows[rows.length - 1]; last[1] += lc.length; last[2] += lc.filter((v) => v.open).length;
+    }
+    CH.area.draw(G.arrayToDataTable([['t', 'Located (total)', 'Open now'], ...rows]), M({ colors: [C.series[0], C.series[1]], areaOpacity: 0.15, lineWidth: 1.5,
+      legend: { position: 'top', alignment: 'end', textStyle: { color: C.fg2, fontSize: 13 } }, chartArea: { left: 40, top: 22, right: 8, bottom: 26 }, hAxis: Object.assign({}, CB.hAxis, { showTextEvery: 4 }) }));
+    const bins = Array(10).fill(0); S.seen.forEach((v) => bins[Math.min(9, Math.floor(v.contact))]++);
+    CH.hist.draw(G.arrayToDataTable([['min', 'people', { role: 'style' }], ...bins.map((n, i) => [i === 9 ? '9+' : String(i), n, i < 5 ? C.series[0] : '#525252'])]),
+      M({ bar: { groupWidth: '82%' }, hAxis: Object.assign({}, CB.hAxis, { title: 'minutes to first contact (target < 5)', titleTextStyle: { color: C.muted, fontSize: 13, italic: false } }), chartArea: { left: 40, top: 8, right: 8, bottom: 40 } }));
+    const dc = { A0: 0, A1: 0, A2: 0 }; S.seen.forEach((v) => { if (v.dec) dc[v.dec]++; });
+    if (LIVE.status === 'ok' && LIVE.data.decisions) ['A0', 'A1', 'A2'].forEach((k) => dc[k] += LIVE.data.decisions[k] || 0);
+    CH.donut.draw(G.arrayToDataTable([['level', 'n'], ['A0 model alone', dc.A0], ['A1 human confirms', dc.A1], ['A2 human decides', dc.A2]]),
+      Object.assign({}, CB, { pieHole: 0.62, colors: [C.series[0], C.series[1], C.series[2]], pieSliceBorderColor: C.s1, pieSliceText: 'none',
+        chartArea: { left: 8, top: 4, right: 8, bottom: 4 }, legend: { position: 'right', alignment: 'center', textStyle: { color: C.fg2, fontSize: 13 } } }));
+  }
+  if (window.google && google.charts) {
+    google.charts.load('current', { packages: ['corechart'] });
+    google.charts.setOnLoadCallback(() => {
+      const G = google.visualization;
+      CH.area = new G.AreaChart($('c-area')); CH.hist = new G.ColumnChart($('c-hist')); CH.donut = new G.PieChart($('c-donut'));
+      chartsReady = true; drawCharts(snapshot(simT));
+    });
+  } else ['c-area', 'c-hist', 'c-donut'].forEach((id) => { $(id).innerHTML = '<div class="nochart">Google Charts unavailable (offline)</div>'; });
+
+  // ---------- sparkline + schedule ----------
+  const spark = [], sctx = $('spark').getContext('2d');
+  function drawSpark() {
+    const c = sctx, w = 160, h = 28; c.clearRect(0, 0, w, h);
+    const mx = Math.max(10, ...spark); c.beginPath();
+    spark.forEach((v, i) => { const x = i / 119 * w, y = h - 2 - v / mx * (h - 4); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+    c.strokeStyle = C.series[0]; c.lineWidth = 1.25; c.stroke();
+  }
+  const sched = $('sched'), schx = sched.getContext('2d');
+  function drawSched(t) {
+    const r = sched.getBoundingClientRect(), w = r.width, h = r.height;
+    if (sched.width !== Math.round(w * DPR)) { sched.width = w * DPR; sched.height = h * DPR; }
+    const c = schx; c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, w, h);
+    const rh = h / POSTS.length;
+    POSTS.forEach((p, i) => {
+      const y = i * rh; c.fillStyle = C.s2; c.fillRect(0, y + 1, w, rh - 2);
+      p.on.forEach(([a, b]) => { c.fillStyle = '#6f6f6f'; c.fillRect(a / T_END * w, y + 1, (b - a) / T_END * w, rh - 2); });
+    });
+    c.fillStyle = C.fg; c.fillRect(t / T_END * w - 1, 0, 2, h);
+  }
+
+  // ---------- loop ----------
+  let lastLive = '', simT = START, playing = true, last = performance.now(), prevLs = POSTS.map((p) => lastSync(p, START)), prevEv = snapshot(START).ev, lastChart = 0, lastPlan = -99, sparkAcc = 0;
+  const scrub = $('scrub');
+  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '❚❚' : '▶'; };
+  scrub.oninput = () => { simT = +scrub.value; prevLs = POSTS.map((p) => lastSync(p, simT)); prevEv = snapshot(simT).ev; lastChart = 0; lastPlan = -99; };
+  function frame(now) {
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
+    if (playing) { simT += dt; if (simT >= T_END) { simT = 0; prevLs = POSTS.map(() => -1); prevEv = 0; } scrub.value = simT; }
+    const S = snapshot(simT);
+    let jumped = false;
+    POSTS.forEach((p, i) => {
+      if (S.ls[i] - prevLs[i] > 1.5) { pulses.push({ post: i, start: now, n: evAt(p, S.ls[i]) - evAt(p, prevLs[i]) }); jumped = true; }
+      prevLs[i] = S.ls[i];
+    });
+    sparkAcc += dt;
+    if (sparkAcc > 0.25) { spark.push(Math.max(0, (S.ev - prevEv) / sparkAcc)); if (spark.length > 120) spark.shift(); prevEv = S.ev; $('ingestnow').textContent = fmtN(Math.round(spark[spark.length - 1])) + ' rows/s'; sparkAcc = 0; drawSpark(); }
+    updatePanels(S); drawOverlay(S, now); drawSched(simT);
+    if (jumped || now - lastChart > 3000) { drawCharts(S); lastChart = now; }
+    if (jumped || Math.abs(simT - lastPlan) > 5 || LIVE.status !== lastLive) { plan(S); lastPlan = simT; lastLive = LIVE.status; }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Google Maps (optional, only with a key in config.js) ----------
+  const STYLE = [{ elementType: 'geometry', stylers: [{ color: C.land }] }, { elementType: 'labels.text.fill', stylers: [{ color: C.labels }] }, { elementType: 'labels.text.stroke', stylers: [{ color: C.bg }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: C.water }] }, { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2a2a2a' }] },
+    { featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'transit', stylers: [{ visibility: 'off' }] }];
+  window.__cairnMapsReady = function () {
+    const el = $('map'); el.style.display = 'block'; base.style.display = 'none';
+    const gmap = new google.maps.Map(el, { center: { lat: 50.545, lng: 7.12 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, backgroundColor: C.land });
+    const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
+  };
+  window.addEventListener('resize', resize); resize();
+  if (window.CAIRN_MAPS_KEY) {
+    const s = document.createElement('script');
+    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(window.CAIRN_MAPS_KEY) + '&callback=__cairnMapsReady';
+    s.async = true; document.head.appendChild(s);
+  }
+  requestAnimationFrame(frame);
+})();
