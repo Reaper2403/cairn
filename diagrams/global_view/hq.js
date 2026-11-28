@@ -9,6 +9,7 @@
   const API = HQ_URL.replace(/\/api\/hq_state$/, '');
   const HQ = { status: 'pending', data: null, busy: '' };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const setH = (el, html) => { if (el && el.__h !== html) { el.innerHTML = html; el.__h = html; } };
   const hm = (ts) => ts ? new Date(ts * 1000).toTimeString().slice(0, 5) : '';
 
   // ---------- simulated sources + zones (GLOBAL §4 shapes) ----------
@@ -138,18 +139,18 @@
   }
   function panel(S) {
     const lv = live(), r = lv ? liveProposals() : simProposals(S);
-    $('hqmode').innerHTML = lv ? '<span class="ltag">live HQ</span>' : 'simulated';
+    setH($('hqmode'), lv ? '<span class="ltag">live HQ</span>' : 'simulated');
     let bar = $('hqbarwrap'); if (!bar) { bar = document.createElement('div'); bar.id = 'hqbarwrap'; $('situation').before(bar); }
-    bar.innerHTML = lv ? hqBar() : '';
+    setH(bar, lv ? hqBar() : '');
     $('situation').textContent = r.summary || (lv ? 'No assessment yet. Press Re-assess (needs the uplink).' : '');
     const src = sources();
-    $('sources').innerHTML = 'Sources: ' + (src.length ? src.slice(0, 6).map((s) => (s.url ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' : '') + esc(s.id + ' ' + s.publisher) + (s.url ? '</a>' : '') +
-      ' ' + esc(s.time) + ' (' + esc((s.kind || '').toUpperCase()) + (s.simulated ? ', simulated' : '') + ')').join(' · ') : 'none yet');
-    $('plan').innerHTML = r.items.length ? r.items.map((it) => '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + esc(it.act) + '</span><span class="btns">' +
+    setH($('sources'), 'Sources: ' + (src.length ? src.slice(0, 6).map((s) => (s.url ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' : '') + esc(s.id + ' ' + s.publisher) + (s.url ? '</a>' : '') +
+      ' ' + esc(s.time) + ' (' + esc((s.kind || '').toUpperCase()) + (s.simulated ? ', simulated' : '') + ')').join(' · ') : 'none yet'));
+    setH($('plan'), r.items.length ? r.items.map((it) => '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + esc(it.act) + '</span><span class="btns">' +
       (it.status === 'approved' ? '<span class="conf">approved · relay to post</span>' :
         '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
       '</span><span class="why" title="' + esc(it.why) + '">' + esc(it.type) + ' · ' + esc(it.why) + ' · conf. ' + (it.conf || 0).toFixed(2) + '</span></li>').join('')
-      : '<li><span class="why">No open proposals.</span></li>';
+      : '<li><span class="why">No open proposals.</span></li>');
     health(S);
   }
 
@@ -197,12 +198,12 @@
         : { id: p.id, ag: s[0] - (t + i) % 3, fl: s[1] + (t % 2), co: s[2], mv: i === 3 ? 'coord-4b-v2' : 'coord-4b-v1', live: false };
     });
     const topup = lv ? HQ.data.audit.next_topup_rows : rows.reduce((a, r) => a + r.co, 0);
-    $('healthmode').innerHTML = lv ? 'Gemini re-check of post decisions · last 2 h <span class="ltag">live</span>' : 'HQ review of post decisions · last 2 h · simulated';
-    $('health').innerHTML = '<table><tr><th>Post</th><th>Agreement</th><th>Flagged</th><th>Confirmed</th><th>Model</th></tr>' +
+    setH($('healthmode'), lv ? 'Gemini re-check of post decisions · last 2 h <span class="ltag">live</span>' : 'HQ review of post decisions · last 2 h · simulated');
+    setH($('health'), '<table><tr><th>Post</th><th>Agreement</th><th>Flagged</th><th>Confirmed</th><th>Model</th></tr>' +
       rows.map((r) => '<tr' + (r.live ? ' class="live"' : '') + '><td>' + r.id + '</td><td>' + (r.ag == null ? '<span class="muted">no audit</span>' : '<i class="bar" style="width:' + Math.max(2, Math.round((r.ag - 50))) + 'px"></i>' + r.ag + '%') +
         '</td><td>' + r.fl + '</td><td>' + r.co + '</td><td>' + esc(r.mv) + '</td></tr>').join('') +
-      '</table><p class="topup">' + topup + ' confirmed mistakes → next Distil top-up' +
-      (lv ? ' · <button class="btn" data-hq="review" type="button">Review ' + (HQ.data.audit.pending_review || 0) + '</button> <button class="btn" data-hq="auditrun" type="button">Audit now</button>' : '') + '</p>';
+      '</table><p class="topup">' + topup + ' confirmed mistake' + (topup === 1 ? '' : 's') + ' → next Distil top-up' +
+      (lv ? ' · <button class="btn" data-hq="review" type="button">Review ' + (HQ.data.audit.pending_review || 0) + '</button> <button class="btn" data-hq="auditrun" type="button">Audit now</button>' : '') + '</p>');
   }
   const rv = document.createElement('div'); rv.id = 'review'; rv.className = 'review'; document.body.appendChild(rv);
   const callsTxt = (cs) => (cs || []).map((c) => c.name + '(' + Object.entries(c.arguments || {}).map(([k, v]) => k + '=' + JSON.stringify(v)).join(', ') + ')').join('\n') || 'NO_ACTION';

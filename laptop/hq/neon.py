@@ -199,6 +199,10 @@ def run_fusion(trigger: str = "manual") -> dict:
             contents.append(types.Content(role="user", parts=parts))
         if summary:
             db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id})
+        if accepted or summary:   # the new assessment replaces older open proposals that it did not re-confirm
+            db.ex("UPDATE proposal SET status='superseded', decided_ts=? WHERE status='pending' AND run_id != ?", (time.time(), run_id))
+            db.ex("UPDATE risk_zone SET status='superseded', decided_ts=? WHERE status='proposed' AND proposal_id IN "
+                  "(SELECT id FROM proposal WHERE status='superseded')", (time.time(),))
         ok = True
     except Exception as e:
         ok = False

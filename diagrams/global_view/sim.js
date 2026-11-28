@@ -421,7 +421,10 @@
     const el = $('map'); el.style.display = 'block'; base.style.display = 'none';
     const gmap = new google.maps.Map(el, { center: { lat: 50.540, lng: 7.115 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, mapTypeControl: true,
       mapTypeControlOptions: { mapTypeIds: ['roadmap', 'terrain', 'hybrid'], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT }, backgroundColor: C.land, gestureHandling: 'greedy' });
-    gmap.fitBounds({ south: 50.500, west: 6.965, north: 50.585, east: 7.300 }, 8);
+    const fit = () => { gmap.fitBounds({ south: 50.500, west: 6.965, north: 50.585, east: 7.300 }, 8);
+      google.maps.event.addListenerOnce(gmap, 'idle', () => { if (gmap.getZoom() < 11) { gmap.setZoom(11); gmap.setCenter({ lat: 50.535, lng: 7.09 }); } }); };
+    fit(); let userMoved = false; gmap.addListener('dragstart', () => { userMoved = true; });
+    window.addEventListener('resize', () => { if (!userMoved) fit(); });
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
   window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };

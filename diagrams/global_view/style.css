@@ -43,7 +43,7 @@ aside{display:flex;flex-direction:column;gap:8px;min-height:0}
 .post .p{text-align:right;color:var(--fg)}
 .post .p.hot{color:var(--p1);font-weight:600}
 .post.hdr{color:var(--muted);font-size:13px;border:0;padding-top:0}
-.plan{flex:1;min-height:0;overflow:hidden}
+.plan{flex:1;min-height:0;overflow-y:auto}
 #situation{margin:0 0 8px;color:var(--fg2);font-size:13px}
 #plan{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 #plan li{background:var(--s2);border:1px solid var(--border);padding:6px 10px;display:grid;grid-template-columns:1fr auto;gap:2px 12px}

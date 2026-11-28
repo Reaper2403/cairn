@@ -45,7 +45,7 @@ def hq_state() -> dict:
     return {"schema": "cairn.hqstate.v1", "ts": int(time.time()), "uplink": STATE["uplink"], "summary": summ.get("text", ""),
             "risk_zones": zones, "proposals": props, "audit": audit.health(), "sources": sources.listing(),
             # additive, read-only extras for the dashboard (not part of the frozen core keys)
-            "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"], "running": neon.STATUS["running"],
+            "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"] if neon.STATUS["available"] is not None else (last.get("ok") if last else None), "running": neon.STATUS["running"],
                       "last_error": neon.STATUS["last_error"], "last_assessed_ts": summ.get("ts") or last.get("ts"), "last_run": last}}
 
 

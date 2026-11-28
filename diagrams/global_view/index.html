@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAIRN Global View</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4">
 <script src="config.example.js"></script>
 <script src="config.js"></script>
 <script src="http://localhost:8010/api/maps_config.js"></script>
@@ -78,7 +78,9 @@
     <div class="tlbody"><canvas id="sched"></canvas><input id="scrub" type="range" min="0" max="360" step="0.1" value="0" aria-label="Timeline"></div>
   </div>
 </section>
-<script src="sim.js"></script>
-<script src="hq.js"></script>
+<script>
+  // cache-busting: always load the current dashboard code (the static server sends no cache headers)
+  ['sim.js', 'hq.js'].forEach((f) => document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>'));
+</script>
 </body>
 </html>
