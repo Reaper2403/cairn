@@ -1,0 +1,73 @@
+# Interpreter run log
+
+Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
+
+## 2026-11-28: benchmark harness (no credits spent)
+- `bench.py` is the **master benchmark**: the same system prompt (`job_description.json` task_description), the same test rows, temperature 0 and the same **deterministic** field scorer for every model (base / student via llama-server, Gemini via its OpenAI-compatible endpoint, teacher via saved predictions). No LLM judge, so the numbers are comparable across models and reproducible.
+  - Metrics: mean field score, exact-row rate, valid JSON, needs_human recall (costly miss), rows with an invented value, per field, per family, latency.
+  - `bench.py selftest`: 11/11 scorer checks pass (fences, extra keys, forced yes/no, invented injury, Jaccard lists, location paraphrase, conscious order).
+- Gemini fix: `gemini-4-neon` thinks before answering; with 400 max tokens 5/6 answers were cut off. Gemini now gets 8192 tokens; every run logs `finish_reason` and warns on cut-offs.
+- Harness smoke on the **6 seed rows** (training seeds, not the test set; only proves the pipeline):
+
+| model | score | exact | valid JSON | NH recall | rows w/ invention |
+|---|---|---|---|---|---|
+| Qwen3.5-0.8B base Q8_0 (local llama-server) | 0.447 | 0.00 | 0.67 | 1.0 | 0.67 |
+| gemini-4-neon | 0.942 | 0.50 | 1.00 | 1.0 | 0.00 |
+
+- Base 0.8B: 2/6 answers ran past 400 tokens (rambling, no JSON).
+
+## 2026-11-28: root dataset + data QC
+- Root dataset `eca0746d-568b-42f3-b09b-fb40cb1e4f62` (6 seeds, config.yaml, job_description.json). Free.
+- `qc.py`: checks generated rows for structure, ungrounded labels (keyword lexicon), missed needs_human (child/garbled), rescuer list/location/watch-id consistency, mix vs mutators, duplicates, clean-looking text; `--gemini` relabels each input with Gemini and reports agreement + disagreement file.
+- 128-row smoke priced: **$0.27** (dry run). Not started yet.
+
+## 2026-11-28: data smokes (skipped: blind review of smokes, per hackathon rules; I read rows myself)
+**Smoke 1** `a385eec3` ($0.27): 164 rows, filter kept 158/219. QC: 41 flagged, of which ~20 real:
+- 15 victim inputs without `lang_hint` (wrong input shape); 1 ARE_YOU_HURT "my leg is broken" labelled `unclear` (should be yes); location_text reordered/merged (3).
+- The rest were checker false positives (`son` matched "person", `...` counted as garbled) → checker fixed.
+- Mix: victim 73% vs target 60%.
+- Gemini relabel agreement 0.949 (exact rows 0.67). Main disagreement `needs_human`: Gemini sets it for any danger. **User decision: keep needs_human narrow** (garbled/child/unconscious/contradiction/odd request); prompt now says danger alone does not set it.
+**Fixes → smoke 2** `3baf4680` ($0.27): rule "injury described to ARE_YOU_HURT = yes", location_text one span in transcript order, generation prompt + validator require exact input keys, rescuer weight up.
+- 178 rows, 7% flagged (from 25%). lang_hint and ARE_YOU_HURT problems gone. Still 72% victim → `method: adaptive` on the family mutator.
+- My own seed #6 broke the location rule → relabelled "Ahrweg twelve, under the stairs"; rule: street and spot said apart are joined in transcript order with ", ".
+**Smoke 3** `668feb18` ($0.27): running.
+- Smoke 3 result: 177 rows, 6% flagged, ~5 real (one 5-char watch id "4DC20"; 2 location_text reordered by my own "street, spot" example; 3 partly garbled with needs_human false, left as borderline). Mix still 72% victim with adaptive; accepted (≈420 rescuer rows at 1500; rescuer scored separately).
+- Fixes: watch id must be exactly 4 hex chars (prompt + validator); location rule reworded "in the order they are said".
+- **Data verdict: good enough for the first full generation.**
+
+## 2026-11-28: test sets
+- 6 hand-written gold test rows in `test.jsonl` (separate from the 6 train seeds): ARE_YOU_HURT with 3 injuries, hedged BREATHING_OK, grandmother not waking (needs_human), electrical+water, empty garage (people 0), garbled rescuer.
+- Root v4 `79c49bbb-172e-40f7-a38a-07a2e5eb2532`. Priced: dev test set 120 rows **$0.24**; sealed set 60 rows **$0.12**. Not started.
+- Dev `18b9e192` ($0.24): 177 rows (171 generated + 6 hand), QC 5% flagged, mix 66/34. Sealed `1804572d` ($0.12): 106 rows, 3% flagged.
+- **Review of 18 dev rows with the user:** 15 correct; fixed #13 (location reordered) and #7 (partly inaudible → needs_human true) by hand; #16 kept.
+- **User decision:** victim `injury` lists injuries of anyone mentioned ("my husband is bleeding" → bleeding). Added to the prompt.
+- Root v5 `390e2add-ae96-4a40-9ec2-00e3e8d9d359` = seeds + 177-row dev test + current prompt.
+- Sealed draft: 98 rows after removing any transcript also in dev (incl. the 6 hand rows) → 60 sampled (36 victim / 24 rescuer) in `sealed/sealed_draft.jsonl`. To be labelled by the user and hashed before training.
+- Teacher evaluation priced: **$1.90 per run**.
+
+## 2026-11-28: teacher round 1 (root v5, $1.90 x 2)
+| model on dev (177) | bench score | exact | NH recall | invent | platform judge |
+|---|---|---|---|---|---|
+| base Qwen3.5-0.8B (untuned, local Q8_0) | 0.561 | 0.000 | 0.56 | 0.80 | – |
+| teacher run 1 | 0.951 | 0.661 | 0.89 | 0.10 | 0.915 |
+| teacher run 2 | 0.951 | 0.661 | 0.87 | 0.11 | 0.911 |
+- Noise: judge 0.004, bench < 0.001.
+- Weakest fields: urgency 0.82, distress 0.90, location 0.90, needs 0.93, injury 0.94, needs_human 0.94.
+- Wrong in both runs, sorted: 4 **test labels wrong** under rules set earlier today (husband bleeding → injury; danger alone ≠ needs_human x2; "maybe it's hard" → breathing) → corrected in test.jsonl (round-1 files kept in runs/). Conventions never stated → **round 2 rules**: smoke/cough alone ≠ breathing; distress anchors (bleeding/pinned high, small injury med); rescuer urgency (garbled → med, injured ≥ med, live electricity high); rescuer needs_human for "not breathing". Left alone: mixed-language lang, hedged injury, conscious on partly inaudible.
+- Bug fixed in bench.py: a list where a scalar belongs crashed the scorer (base model output).
+- Root v6 `7526971d-a2d1-4621-8e6c-5a1a6daa1399` (round-2 prompt + corrected dev). Teacher eval priced $2.00/run.
+
+## 2026-11-28: teacher round 2 (root v6, $2.00 x 2) → FROZEN
+- Round 2 judge 0.933 / 0.941 (round 1: 0.915 / 0.911). Bench 0.959 / 0.961.
+- Distress dropped (0.86 vs 0.89) because 7 dev labels predated the round-2 rules → corrected (3 pinned → distress high; husband bleeding, wife+kids+head bleeding → high; 2 garbled rescuer reports urgency low → med). Ambiguous rows left (smoke/gas without injury; "water all around").
+- Final scores on the frozen dev set (all rescored against the same labels):
+
+| model | bench | exact | NH recall | invent |
+|---|---|---|---|---|
+| base Qwen3.5-0.8B | 0.565 | 0.000 | 0.56 | 0.80 |
+| teacher round 1 (mean of 2) | 0.949 | 0.64 | 0.91 | 0.09 |
+| **teacher round 2 (mean of 2)** | **0.965** | **0.75** | **0.97** | **0.07** |
+
+- **Kept round 2. Prompt, judge and dev test set frozen** (`FROZEN.sha256`). Root frozen `91458b50-72e3-440a-bcd6-8881649f2ef9`.
+- Iteration that worked (slide): stating 4 conventions (smoke ≠ breathing, distress anchors, rescuer urgency floor, not-breathing → human) raised the teacher 0.949 → 0.965 and needs_human recall 0.91 → 0.97.
+- Full generation 1500 rows priced **$3.10**.

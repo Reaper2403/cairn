@@ -27,3 +27,7 @@ firmware/lifeline_watch_ui/secrets.h
 
 # bench outputs
 laptop/out/
+
+# distillation runtime
+distil/.venv/
+distil/interpreter/runs/

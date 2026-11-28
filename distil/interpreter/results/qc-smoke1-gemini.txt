@@ -1,0 +1,21 @@
+164 rows, 41 flagged (25%) -> /Users/ashutoshchatterjee/Documents/BBH 2026/.claude/worktrees/compassionate-noether-09db3a/distil/interpreter/results/qc-train.flags.jsonl
+    15  victim input keys 
+    13  looks garbled but needs_human false
+    13  child mentioned but needs_human false
+     3  ungrounded injury
+     2  ungrounded hazards
+
+mix (164 parsed rows; near-duplicate transcripts: 0; words per transcript min 1 median 15 max 42)
+  family: victim=120, rescuer=44
+  lang (label): de=57, en=54, -=44, ar=9
+  asked: -=44, ANYONE_WITH_YOU=26, ARE_YOU_TRAPPED=21, None=21, ARE_YOU_HURT=20, BREATHING_OK=13, CAN_YOU_MOVE=9, ARE_YOU_OK=6, MOVE_IF_HEAR=4
+  needs_human: victim:False=63, victim:True=57, rescuer:False=36, rescuer:True=8
+  answer: yes=52, unclear=34, no=34
+  noise cue: fillers=82, none=63, garbled=19
+  has uppercase+period (clean-looking): False=161, True=3
+  urgency: high=25, med=10, low=9
+  mentions_watch: null=29, set=15
+
+Gemini vs generated labels (agreement, 1.0 = identical): 0.949, exact rows 0.67
+  per field: {'answer': 0.6829, 'trapped': 0.7195, 'injury': 0.9939, 'others_present': 0.689, 'conscious': 0.9695, 'distress': 0.6829, 'lang': 0.7073, 'needs_human': 0.8537, 'people': 0.2683, 'location_text': 0.25, 'hazards': 0.2591, 'needs': 0.2591, 'urgency': 0.25, 'mentions_watch': 0.2683}
+  disagreements written to /Users/ashutoshchatterjee/Documents/BBH 2026/.claude/worktrees/compassionate-noether-09db3a/distil/interpreter/results/qc-train.gemini-disagree.jsonl
