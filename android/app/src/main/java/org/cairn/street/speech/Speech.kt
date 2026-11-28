@@ -42,10 +42,10 @@ class Speech(private val ctx: Context) {
      * Live mic recognition. [onPartial] gets partial text; [onFinal] gets the final transcript or null with an error.
      * If [wav] is given, tries EXTRA_AUDIO_SOURCE (best effort, PHONE §11b); the caller falls back to speaker→mic.
      */
-    fun listen(lang: String?, onPartial: (String) -> Unit, onFinal: (String?, String?) -> Unit, wav: File? = null, onReady: () -> Unit = {}) {
-        if (!onDeviceAvailable) { onFinal(null, "voice not understood offline"); return }
+    fun listen(lang: String?, onPartial: (String) -> Unit, onFinal: (String?, String?) -> Unit, wav: File? = null, onReady: () -> Unit = {}, onDevice: Boolean = true) {
+        if (onDevice && !onDeviceAvailable) { onFinal(null, "voice not understood offline"); return }
         stop()
-        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx); rec = r
+        val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx); rec = r
         var pfd: ParcelFileDescriptor? = null
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -59,7 +59,18 @@ class Speech(private val ctx: Context) {
                 Thread {
                     runCatching {
                         ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
-                            wav.inputStream().use { it.skip(44); it.copyTo(out) }
+                            val pcm = wav.readBytes().let { it.copyOfRange(minOf(44, it.size), it.size) }
+                            // normalise: watch clips are quiet (~-30 dBFS); scale peak to ~-3 dBFS
+                            var peak = 1
+                            for (i in 0 until pcm.size / 2) peak = maxOf(peak, kotlin.math.abs(((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 0xFF)).toShort().toInt()))
+                            val g = minOf(8.0, 23000.0 / peak)
+                            for (i in 0 until pcm.size / 2) {
+                                val v = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 0xFF)).toShort() * g
+                                val c = v.toInt().coerceIn(-32768, 32767)
+                                pcm[2 * i] = c.toByte(); pcm[2 * i + 1] = (c shr 8).toByte()
+                            }
+                            out.write(pcm)
+                            out.write(ByteArray(16000 * 2 * 3 / 2))   // 1.5 s silence so the end of speech is detected
                         }
                     }
                 }.start()

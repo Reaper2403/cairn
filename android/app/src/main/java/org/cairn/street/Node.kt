@@ -166,25 +166,26 @@ class Node(private val ctx: Context) {
     fun modelSelfTest() = scope.launch(Dispatchers.Default) {
         val cases = Json.parseToJsonElement(ctx.assets.open("interpreter_cases.json").bufferedReader().readText()).jsonObject
         var pass = 0; var total = 0; val lat = mutableListOf<Long>()
-        fun check(label: String, out: JsonObject, expect: JsonObject) {
+        var vPass = 0
+        fun check(label: String, out: JsonObject, case: JsonObject) {
             total++
-            val bad = expect.filter { (k, v) -> out[k] != v }
-            if (bad.isEmpty()) pass++ else L.i("selftest FAIL $label: ${bad.keys.joinToString { "$it=${out[it]} want ${expect[it]}" }}")
+            val bad = CaseMatch.mismatches(out, case)
+            if (bad.isEmpty()) { pass++; if (label.startsWith("victim")) vPass++ } else L.i("selftest FAIL $label: ${bad.joinToString { "$it=${out[it]}" }} (case ${case["expect"]})")
         }
         for (c in cases["victim"]!!.jsonArray) {
             val o = c.jsonObject; val t0 = System.currentTimeMillis()
             val out = interpreter.victim(o["asked"]?.jsonPrimitive?.contentOrNull, o["transcript"]!!.jsonPrimitive.content, o["lang_hint"]?.jsonPrimitive?.contentOrNull).toJson()
             lat += System.currentTimeMillis() - t0
-            check("victim '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o["expect"]!!.jsonObject)
+            check("victim '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o)
         }
         for (c in cases["rescuer"]!!.jsonArray) {
             val o = c.jsonObject; val t0 = System.currentTimeMillis()
             val out = interpreter.rescuer(o["transcript"]!!.jsonPrimitive.content).toJson()
             lat += System.currentTimeMillis() - t0
-            check("rescuer '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o["expect"]!!.jsonObject)
+            check("rescuer '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o)
         }
         lat.sort()
-        L.i("selftest DONE ${interpreter.javaClass.simpleName}: $pass/$total cases pass, latency median ${lat[lat.size / 2]} ms, max ${lat.last()} ms")
+        L.i("selftest DONE ${interpreter.javaClass.simpleName}: $pass/$total cases pass (victim $vPass/20, rescuer ${pass - vPass}/20), latency median ${lat[lat.size / 2]} ms, max ${lat.last()} ms")
     }
 
     // ---------------------------------------------------------------- discovery (S2/S3)
@@ -640,8 +641,12 @@ class Node(private val ctx: Context) {
         val lang = store.get(id4)?.lang
         speech.listen(lang, {}, { text, err ->
             if (text != null) onVictimTranscript(id4, clipId, f, text)
-            else {
-                L.i("stt from wav failed ($err), speaker→mic fallback")
+            else main.postDelayed({
+              L.i("on-device stt from wav failed ($err), trying default recognizer (prefer offline)")
+              speech.listen(lang, {}, { text2, err2 ->
+               if (text2 != null) onVictimTranscript(id4, clipId, f, text2)
+               else {
+                L.i("stt from wav failed ($err2), speaker→mic fallback")
                 // let the first recognizer shut down fully, then listen and play the clip once the mic is ready
                 speech.stop()
                 main.postDelayed({
@@ -651,7 +656,9 @@ class Node(private val ctx: Context) {
                         else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e2)", "rule") }
                     }, onReady = { Player.play(f) })
                 }, 1500)
-            }
+               }
+              }, wav = f, onDevice = false)
+            }, 800)
         }, wav = f)
     }
 

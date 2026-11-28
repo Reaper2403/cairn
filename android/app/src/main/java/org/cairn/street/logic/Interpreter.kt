@@ -143,18 +143,19 @@ object RuleInterpreter : Interpreter {
         val unc = ws.indexOfFirst { it == "unconscious" || it == "bewusstlos" }
         val conscious = if (people > 0 && unc >= 0) {
             val n = (if (unc > 0) NUM[ws[unc - 1]] ?: ws[unc - 1].toIntOrNull() else null) ?: 1
-            List(minOf(n, people)) { "no" } + List(maxOf(0, people - n)) { "yes" }
+            List(minOf(n, people)) { "no" } + List(maxOf(0, people - n)) { "unknown" }   // never invent a state
         } else emptyList()
         val injury = INJURY.filter { (_, k) -> has(transcript, k) }.keys.toMutableList()
         if (injury.isEmpty() && has(transcript, HURT_OTHER)) injury += "other"
         val hazards = HAZ.filter { (_, k) -> has(transcript, k) }.keys.toList()
         val needs = mutableListOf<String>()
-        if (unc >= 0 || injury.isNotEmpty() || has(transcript, listOf("medic", "medical", "doctor", "arzt", "notarzt", "sanitäter"))) needs += "medical"
+        // medical only when someone is unconscious, bleeding, not breathing, or a medic is asked for (training policy)
+        if (unc >= 0 || "bleeding" in injury || "breathing" in injury || (injury.isNotEmpty() && has(transcript, TRAPPED)) || has(transcript, listOf("medic", "medical", "doctor", "ambulance", "stretcher", "arzt", "notarzt", "sanitäter"))) needs += "medical"
         NEEDS.forEach { (k, v) -> if (has(transcript, v)) needs += k }
         val child = has(transcript, CHILD)
         val urgency = when {
             unc >= 0 || "bleeding" in injury || "breathing" in injury || ("water" in hazards && people > 0) || "fire" in hazards || "gas" in hazards || child -> "high"
-            people > 0 || injury.isNotEmpty() || hazards.isNotEmpty() -> "med"
+            injury.isNotEmpty() || hazards.isNotEmpty() || has(transcript, TRAPPED) -> "med"
             else -> "low"
         }
         val loc = LOC.find(transcript)?.groupValues?.get(1)?.trim()?.removePrefix("the ")?.removePrefix("The ")
