@@ -22,14 +22,14 @@ button.yes{border-color:var(--p3);color:var(--p3)}button.no{color:var(--fg2)}but
 .sdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--p3);flex:none}.sdot.test,.sdot.rules{background:var(--p2)}
 .lbl{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 /* hero: local Coordinator */
-#hero{flex:1.5}#hero .hbody{padding:12px;display:flex;flex-direction:column;gap:12px;min-height:0;flex:1;overflow:auto}
+#hero{flex:1 1 0}#hero .hbody{padding:12px;display:flex;flex-direction:column;gap:12px;min-height:0;flex:1;overflow:auto}
 #hero .h1{font-size:16px;font-weight:600;line-height:1.3;display:flex;align-items:center;gap:8px}#hero .h1 .sdot{width:10px;height:10px}
 #hero .sub{color:var(--fg2);margin-top:4px}
 #hero .testnote{margin-top:8px;padding:4px 8px;font-size:12px;border-left:3px solid var(--p2);background:var(--s2);color:var(--fg2);font-size:13px}
-.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.kpi{background:var(--s2);border:1px solid var(--border);padding:8px 12px}
-.kpi .v{font-size:24px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;margin-top:4px}.kpi .v small{font-size:16px;color:var(--fg2);font-weight:400}
-.kpi .d{font-size:12px;color:var(--muted);margin-top:4px}.kpi .v.bad{color:var(--p1)}.kpi .v.wait{color:var(--p2)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.kpi{min-width:0}
+.kpi .v{font-size:20px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;margin-top:4px}.kpi .v small{font-size:13px;color:var(--fg2);font-weight:400}
+.kpi .d{font-size:11px;color:var(--muted);margin-top:2px}.kpi .v.bad{color:var(--p1)}.kpi .v.wait{color:var(--p2)}
 .rows{border-top:1px solid var(--border)}
 .row{display:grid;grid-template-columns:40px 36px 1fr auto 32px;gap:8px;align-items:baseline;padding:8px;border-bottom:1px solid var(--border);cursor:pointer}
 .row:hover{background:var(--s2)}.row.open{background:var(--s2)}
@@ -44,13 +44,21 @@ button.yes{border-color:var(--p3);color:var(--p3)}button.no{color:var(--fg2)}but
 .xp .k{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;padding-top:2px}.xp .vv{color:var(--fg2)}.xp .vv b{color:var(--fg);font-weight:600}
 .by{font-size:12px;color:var(--muted);margin:2px 0 6px}.by b{color:var(--fg2);font-weight:600}
 .ok{color:var(--p3)}
-.cfhead{padding:12px 16px;border-left:4px solid var(--off);border-bottom:1px solid var(--border)}.cfhead.p1{border-left-color:var(--p1)}.cfhead.p2{border-left-color:var(--p2)}.cfhead.p3{border-left-color:var(--p3)}
-.cfhead .id{font-size:24px;font-weight:700;margin-right:4px}.cfhead .why{font-size:16px;margin-top:4px}
-.next{margin:12px 12px 0;padding:8px 12px;background:var(--s2);border:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap}.next.act{border-left:3px solid var(--p2)}.next.alarm{border-left:3px solid var(--p1)}.next button{margin-left:auto}
-.kpis.k4{grid-template-columns:repeat(4,1fr);margin:12px 12px 0}.v2{font-size:20px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}.v2 small{font-size:13px;color:var(--fg2);font-weight:400}.v2.bad{color:var(--p1)}
-.cfg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.cf{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;background:var(--s2);font-size:13px}.cf span{color:var(--fg2)}.cf.bad b{color:var(--p1)}.cf.unk b{color:var(--muted);font-weight:400}.cf.wide{grid-column:span 3}
-.src2{font-size:12px;color:var(--muted);margin-top:4px}.src2 b{color:var(--fg2)}
-details.cs{background:none;border:0;border-top:1px solid var(--border);margin-top:12px}details.cs summary{padding:8px 12px;color:var(--fg2)}details.cs summary .cnt{color:var(--muted);font-size:12px}details.cs>*:not(summary){padding:0 12px 8px}
+/* case file: header (priority bar) → next step → condition → sections. Colour only where something needs action. */
+.cfhead{padding:12px 16px;border-left:4px solid var(--off)}.cfhead.p1{border-left-color:var(--p1)}.cfhead.p2{border-left-color:var(--p2)}.cfhead.p3{border-left-color:var(--p3)}
+.cfhead .l1{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.cfhead .id{font-size:24px;font-weight:700;line-height:1}.cfhead .pr{color:var(--fg2);font-weight:600}
+.cfhead .why{font-size:16px;margin-top:4px}
+.stats{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:8px;font-size:14px}.stats .lbl{margin-right:6px}.stats b{font-weight:600}.stats .muted{font-size:13px;margin-left:4px}
+.next{padding:8px 16px;border-left:4px solid transparent;display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--fg2)}.next b{color:var(--fg)}.next .btns{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.next.act{background:var(--s2);border-left-color:var(--p2)}.next.alarm{background:var(--s2);border-left-color:var(--p1)}
+.cond{padding:12px 16px 0}.cond .lbl{margin-bottom:6px}
+.facts2{display:flex;flex-wrap:wrap;gap:6px}.fc{padding:2px 8px;background:var(--s2);font-size:13px;color:var(--fg2);border-left:2px solid transparent}.fc.bad{color:var(--fg);font-weight:600;border-left-color:var(--p1)}
+.unk2{font-size:13px;color:var(--muted);margin-top:6px}
+.src2{font-size:11px;color:var(--muted);margin-top:6px}.src2 b{color:var(--fg2);font-weight:600}
+details.cs{background:none;border:0;border-top:1px solid var(--border)}details.cs:first-of-type{margin-top:12px}
+details.cs summary{padding:6px 16px;color:var(--fg2);list-style:none}details.cs summary::-webkit-details-marker{display:none}details.cs summary::before{content:"▸";display:inline-block;width:14px;color:var(--muted)}details.cs[open] summary::before{content:"▾"}details.cs summary .cnt{color:var(--muted);font-size:12px;margin-left:4px}details.cs>*:not(summary){padding:0 16px 8px}
+details.cs.empty summary{opacity:.5}
+details.cs .pv{margin:2px 0 0 14px;font-size:13px;color:var(--fg2)}details.cs .pv div{padding:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}details.cs .pv .t{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:8px}details.cs[open] .pv{display:none}
 /* columns */
 main{flex:1;display:grid;grid-template-columns:24% 1fr 30%;gap:8px;padding:8px;min-height:0}
 .col{display:flex;flex-direction:column;gap:8px;min-height:0}
@@ -114,7 +122,7 @@ details .scroll{max-height:240px}
   <div class="col">
     <div class="card" id="hero"><div class="hbody"><div id="h-head"></div><div class="kpis" id="h-kpis"></div>
       <div><div class="lbl" style="margin-bottom:8px">What the AI is doing now</div><div class="rows" id="h-rows"></div></div></div></div>
-    <div class="card" style="flex:1"><h2><span>Decide now</span><span id="dcount"></span></h2><div class="scroll" id="decide"></div></div>
+    <div class="card" style="flex:0 1 auto;max-height:45%"><h2><span>Decide now</span><span id="dcount"></span></h2><div class="scroll" id="decide"></div></div>
     <div class="card" style="flex:.45"><h2>Teams</h2><div class="scroll" id="teams"></div></div>
   </div>
 </main>
@@ -133,7 +141,7 @@ const P={HELP_COMING:"Help is coming",STAY_STILL:"Stay where you are",MOVE_IF_HE
 const PRIO={1:"Life-threatening (P1)",2:"Urgent (P2)",3:"Stable (P3)"};
 const REASON={"SOS, not yet contacted":"SOS – not reached yet","not responding":"Not responding","vitals":"Heart rate / fall","still / unanswered":"Not moving or not answering","urgent report":"Urgent report from a rescuer","trapped":"Trapped","SOS, answering":"SOS – answering","not breathing normally":"Not breathing normally","reached by team":"Reached by team"};
 const ANS={yes:"Yes",no:"No",unclear:"Unclear"};
-let secOpen=new Set(["rec","ai"]),openRow=null,S=null,sel=null,ws,lastHtml={},hidden=new Set(),optimisticBusy={},undoTimer=null,undoFn=null,spoken=new Set();
+let secOpen=new Set(),openRow=null,S=null,sel=null,ws,lastHtml={},hidden=new Set(),optimisticBusy={},undoTimer=null,undoFn=null,spoken=new Set();
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const hm=ts=>ts?new Date(ts*1000).toTimeString().slice(0,5):"–";
@@ -227,40 +235,49 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
   if(!c){if(S.cases.length){sel=S.cases[0].id;return renderDetail();}set('detail','<div class="scroll"><span class="muted">No victims located yet. Each victim gets a case file here.</span></div>');return;}
   const lc=lastContact(c),f=c.facts||{},A=c.answers||{},w=c.watch||{};
   const yn=(v,k)=>{const x=f[k]&&f[k]!=="unknown"?f[k]:v;return x===true?"yes":x===false?"no":x||null;};
-  const cond=[["Trapped",yn(A.ARE_YOU_TRAPPED,"trapped"),"yes"],["Hurt",(f.injury&&f.injury.length)?"yes":yn(A.ARE_YOU_HURT),"yes"],["Can move",yn(A.CAN_YOU_MOVE),"no"],
-    ["Breathing OK",yn(A.BREATHING_OK),"no"],["Conscious",f.conscious&&f.conscious!=="unknown"?f.conscious:null,"no"],["Others with them",f.others_present||yn(A.ANYONE_WITH_YOU),null]];
-  const bad=cond.filter(([k,v,b])=>v&&b&&String(v).toLowerCase()===b).length;
-  const condHtml=cond.map(([k,v,b])=>`<div class="cf ${v&&b&&String(v).toLowerCase()===b?"bad":v?"":"unk"}"><span>${k}</span><b>${esc(v||"?")}</b></div>`).join("")+
-    (f.injury&&f.injury.length?`<div class="cf bad wide"><span>Injury</span><b>${esc(f.injury.join(", "))}</b></div>`:"")+
-    (f.hazards&&f.hazards.length?`<div class="cf bad wide"><span>Hazards</span><b>${esc(f.hazards.join(", "))}</b></div>`:"")+
-    (f.needs&&f.needs.length?`<div class="cf wide"><span>Needs</span><b>${esc(f.needs.join(", "))}</b></div>`:"")+(f.people?`<div class="cf"><span>People</span><b>${esc(f.people)}</b></div>`:"");
+  // condition: known facts as short phrases (danger ones marked), unknowns folded into one muted line
+  const inj=f.injury&&f.injury.length?f.injury.join(", "):"";
+  const cond=[["trapped",yn(A.ARE_YOU_TRAPPED,"trapped"),"Trapped","Not trapped","yes"],["hurt",inj?"yes":yn(A.ARE_YOU_HURT),inj?`Hurt: ${inj}`:"Hurt","Not hurt","yes"],
+    ["can move",yn(A.CAN_YOU_MOVE),"Can move","Can't move","no"],["breathing",yn(A.BREATHING_OK),"Breathing OK","Breathing not OK","no"],
+    ["conscious",f.conscious&&f.conscious!=="unknown"?f.conscious:null,"Conscious","Not conscious","no"],["others with them",f.others_present||yn(A.ANYONE_WITH_YOU),"Others with them","Alone",null]];
+  const known=[],unknown=[];
+  for(const [k,v,ys,ns,badv] of cond){if(!v){unknown.push(k);continue;}const s=String(v).toLowerCase();
+    known.push({t:s==="yes"?ys:s==="no"?ns:`${ys.split(":")[0]}: ${v}`,bad:!!badv&&s===badv});}
+  if(f.hazards&&f.hazards.length)known.push({t:"Hazards: "+f.hazards.join(", "),bad:true});
+  if(f.needs&&f.needs.length)known.push({t:"Needs: "+f.needs.join(", ")});if(f.people)known.push({t:"People: "+f.people});
+  known.sort((a,b)=>b.bad-a.bad);
   const prioBy=(()=>{const b=S.buddy.slice().reverse().find(b=>b.case===c.id&&(b.calls||[]).some(x=>x.name==="update_case"&&okCall(x)));return b?(b.source==="model"?"local model":"safety rule"):"safety rule (default)";})();
   const tm=c.team?teamOf(c.team):null,task=tm&&tm.task;
-  // next step: one sentence, what happens now
+  // next step: one sentence, what happens now (the only coloured block, and only when it needs you)
   const ap=S.approvals.find(a=>a.case_id===c.id&&!hidden.has(a.approval_id));const rs=ruleSendFor(c.id);
-  let next,ncls="";
-  if(!c.autopilot){next="<b>You are talking to this victim.</b> The AI is paused until you give it back.";}
-  else if(ap&&ap.call.name==="brief_team"){next=`<b>Waiting for you:</b> send Team ${esc(ap.call.arguments.team)}? <span class="muted">Proposed by ${ap.source==="model"?"local model":"safety rule"}</span> <button class="yes" data-yes="${ap.approval_id}" data-team="${esc(ap.call.arguments.team)}" data-cid="${c.id}">Approve</button>`;ncls="act";}
-  else if(rs){next=`<b>Waiting for you:</b> send Team ${esc(rs)}? <span class="muted">Proposed by safety rule (P1, no team on it)</span> <button class="yes" data-send="${c.id}" data-team="${esc(rs)}">Approve – send Team ${esc(rs)}</button>`;ncls="act";}
+  const ftm=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  let next,ncls="",btns="";
+  const teamTxt=c.state==="reached"?`Team ${esc(c.team)} reached the victim.`:c.team?`Team ${esc(c.team)} on the way${task?` · sent ${mins(S.now-task.ts)} min ago`:""}.`:"";
+  if(!c.autopilot){next=`<b>You are talking to this victim.</b> The AI is paused until you give it back.${teamTxt?" "+teamTxt:""}`;}
+  else if(ap&&ap.call.name==="brief_team"){next=`<b>Send Team ${esc(ap.call.arguments.team)}?</b> <span class="muted">Proposed by ${ap.source==="model"?"local model":"safety rule"}</span>`;btns=`<button class="yes" data-yes="${ap.approval_id}" data-team="${esc(ap.call.arguments.team)}" data-cid="${c.id}">Approve</button>`;ncls="act";}
+  else if(rs){next=`<b>Send Team ${esc(rs)}?</b> <span class="muted">Proposed by safety rule (P1, no team on it)</span>`;btns=`<button class="yes" data-send="${c.id}" data-team="${esc(rs)}">Approve – send Team ${esc(rs)}</button>`;ncls="act";}
   else if(c.state==="closed")next="Case closed.";
-  else if(c.state==="reached")next=`<b>Team ${esc(c.team)} reached the victim.</b>`;
-  else if(c.team)next=`<b>Team ${esc(c.team)} on the way</b>${task?` · sent ${mins(S.now-task.ts)} min ago`:""}.`;
-  else if(c.priority===1){next=`<b class="hot">No team on it and no team free.</b> The next free team gets a proposal.`;ncls="alarm";}
-  else next="AI keeps checking in with the victim. Nothing needed from you.";
-  const tile=(l,v,d,cls="")=>`<div class="kpi"><div class="lbl">${l}</div><div class="v2 ${cls}">${v}</div><div class="d">${d}</div></div>`;
-  const help=c.team?`Team ${esc(c.team)}`:"None";
-  const head=`<div class="cfhead p${c.priority}"><div class="cft"><span class="id">${esc(c.id)}</span>${chanTag(c)}${c.needs_human?'<span class="tag need">NEEDS YOU</span>':""} <span class="prio p${c.priority}">${PRIO[c.priority]}</span></div>
-    <div class="why">${esc(plainReason(c.reason))}${c.place?` · <span class="muted">${esc(c.place)}</span>`:""}</div></div>
-    <div class="next ${ncls}">${next}</div>
-    <div class="kpis k4">${tile("Last contact",lc.txt.replace("last answer ","").replace("no answer yet · ","none · "),c.open_question?`asked “${esc(Q[c.open_question.qid]||c.open_question.qid)}”`:(c.autopilot?"AI talking":"you talking"),lc.hot?"bad":"")}
-      ${tile("Help",help,c.team?(c.state==="reached"?"reached victim":"on the way"):(c.priority===1?"no one on it":"not needed yet"),!c.team&&c.priority===1?"bad":"")}
-      ${tile("Danger signs",bad,bad?"from answers and reports":"none reported",bad?"bad":"")}
-      ${tile("Watch",w.hr_bpm?`${w.hr_bpm}<small> bpm</small>`:"–",[w.sos_active?"SOS pressed":"",c.lost?"watch lost":(c.band||"").replace(/_/g," ")].filter(Boolean).join(" · ")||"–",w.sos_active||c.lost?"bad":"")}</div>
-    <div class="sec"><div class="lbl">Condition</div><div class="cfg">${condHtml}</div>
-      <div class="src2">Condition: victim's YES/NO answers on the watch + rescuer phone reports. Priority set by: <b>${prioBy}</b>.</div></div>`;
-  const facts="";
-  const lines=(c.history||[]).map(plainHist).filter((l,i,a)=>i===0||l!==a[i-1]);
-  const tl=`<div class="tl">${lines.reverse().map(l=>`<div>${esc(l)}</div>`).join("")}</div>`;
+  else if(c.team)next=`<b>${teamTxt}</b>`;
+  else if(c.priority===1){next=`<b>No team on it, none free.</b> The next free team gets a proposal here.`;ncls="alarm";}
+  else next="No team needed yet. The AI keeps checking in.";
+  if(!btns&&!c.team&&c.state==="open"&&ftm.length)btns=ftm.map(t=>`<button data-send="${c.id}" data-team="${t.team_id}">Send Team ${esc(t.team_id)}…</button>`).join("");
+  // one stat line instead of tiles: last contact + watch (help is in the next-step line, danger signs in condition)
+  const lcv=lc.txt.replace("last answer ","").replace("no answer yet · ","none · ");
+  const lcd=c.open_question?`asked “${esc(Q[c.open_question.qid]||c.open_question.qid)}”`:(c.autopilot?"AI talking":"you talking");
+  const wd=[w.hr_trend===1?"rising":w.hr_trend===-1?"falling":"",c.lost?"":(c.band||"").replace(/_/g," ")].filter(Boolean).join(", ");
+  const stats=`<div class="stats"><span><span class="lbl">Last contact</span><b class="${lc.hot?"hot":""}">${lcv}</b><span class="muted">${lcd}</span></span>
+    ${w.hr_bpm?`<span><span class="lbl">Heart rate</span><b>${w.hr_bpm} bpm</b>${wd?`<span class="muted">${esc(wd)}</span>`:""}</span>`:""}
+    ${w.sos_active?'<span><b class="warn">SOS pressed</b></span>':""}${c.lost?'<span><b class="warn">Watch lost</b></span>':""}</div>`;
+  const tag=c.channel==="sim"?"":chanTag(c);
+  const head=`<div class="cfhead p${c.priority}"><div class="l1"><span class="id">${esc(c.id)}</span><span class="pr">${PRIO[c.priority]}</span>${tag}</div>
+    <div class="why">${esc(plainReason(c.reason))}${c.place?` <span class="muted">· ${esc(c.place)}</span>`:""}</div>${stats}</div>
+    <div class="next ${ncls}"><span>${next}</span>${btns?`<span class="btns">${btns}</span>`:""}</div>
+    <div class="cond"><div class="lbl">Condition</div>
+      ${known.length?`<div class="facts2">${known.map(k=>`<span class="fc ${k.bad?"bad":""}">${esc(k.t)}</span>`).join("")}</div>`:""}
+      ${unknown.length?`<div class="unk2">${known.length?"Not yet known":"Nothing known yet"}: ${unknown.join(", ")}</div>`:""}
+      <div class="src2">From the victim's YES/NO answers on the watch and rescuer phone reports · priority set by <b>${prioBy}</b></div></div>`;
+  const lines=(c.history||[]).map(plainHist).filter((l,i,a)=>i===0||l!==a[i-1]).reverse();
+  const tl=`<div class="tl">${lines.map(l=>`<div>${esc(l)}</div>`).join("")}</div>`;
   const victim=c.channel!=="report";
   let talk="";
   if(victim){talk=c.autopilot?`<div id="talk"><button class="pri" data-act="take_over">Talk to victim yourself</button> <span class="muted">The AI stops talking to ${esc(c.id)} until you give it back.</span></div>`
@@ -268,18 +285,27 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
       ${c.channel==="virtual"||c.channel==="sim"?`<div>Short message: <input id="msgtxt" maxlength="120"> <button data-act="msg">Send</button></div>`:`<div class="muted">Voice: the rescuer phone records and plays clips (push-to-talk on the phone).</div>`}
       <div style="margin-top:8px"><button class="yes" data-act="release">Give back to AI</button></div></div>`;}
   const STEP={found:"Found",triaged:"Triaged",escalated:"Escalated",hq_request:"HQ request",decision:"Decision",task:"Team task",accepted:"Team on the way",done:"Done",declined:"Team declined"};
-  const jr=(c.journey||[]).length?`<div class="jr">${c.journey.map(j=>`<div class="${j.step==="hq_request"||j.hq_id?"hqs":""}">${hm(j.ts)} <b>${STEP[j.step]||j.step}</b> · ${esc(j.by)}${j.text?" – "+esc(j.text):""}</div>`).join("")}</div>`:"";
-  const ftm=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
-  const send=!c.team&&c.state==="open"&&ftm.length&&!ncls?`<div style="padding:8px 12px 0"><span class="muted">Send a team yourself:</span> ${ftm.map(t=>`<button data-send="${c.id}" data-team="${t.team_id}">Send Team ${esc(t.team_id)}…</button>`).join(" ")}</div>`:"";
-  const rec=[...(c.transcripts||[]).map(t=>({ts:t.ts,h:`<div class="tr"><span class="who">${hm(t.ts)} · ${esc(t.speaker||"transcript")} · phone ${esc(t.node||"")}</span><div>“${esc(t.text)}”</div></div>`})),
-    ...(c.clips||[]).map(cl=>({ts:cl.ts,h:`<div class="tr"><span class="who">${hm(cl.ts)} · ${cl.dir==="victim"?"victim":"rescuer"} voice clip ${cl.duration_s||""} s</span> <audio controls preload="none" src="/api/clip/${encodeURIComponent(cl.clip_id)}.wav"></audio>${cl.transcript&&!(c.transcripts||[]).some(t=>t.text===cl.transcript)?`<div>“${esc(cl.transcript)}”</div>`:""}</div>`}))].sort((a,b)=>b.ts-a.ts);
-  if(!rec.length&&c.transcript)rec.push({h:`<div class="tr">“${esc(c.transcript)}”</div>`});
-  const sec=(id,t,n,body)=>`<details class="cs" data-sec="${id}" ${secOpen.has(id)?"open":""}><summary><span class="lbl">${t}</span> <span class="cnt">${n}</span></summary>${body}</details>`;
-  const recs=sec("rec","Recordings &amp; transcripts",rec.length,rec.map(r=>r.h).join("")||'<div class="muted tr">None yet. The rescuer phone sends voice clips and transcripts here.</div>');
+  const J=(c.journey||[]).slice().reverse();
+  const jr=J.length?`<div class="jr">${J.map(j=>`<div class="${j.step==="hq_request"||j.hq_id?"hqs":""}">${hm(j.ts)} <b>${STEP[j.step]||j.step}</b> · ${esc(j.by)}${j.text?" – "+esc(j.text):""}</div>`).join("")}</div>`:"";
+  const rec=[...(c.transcripts||[]).map(t=>({ts:t.ts,txt:t.text,h:`<div class="tr"><span class="who">${hm(t.ts)} · ${esc(t.speaker||"transcript")} · phone ${esc(t.node||"")}</span><div>“${esc(t.text)}”</div></div>`})),
+    ...(c.clips||[]).map(cl=>({ts:cl.ts,txt:cl.transcript||`${cl.dir==="victim"?"victim":"rescuer"} voice clip ${cl.duration_s||""} s`,h:`<div class="tr"><span class="who">${hm(cl.ts)} · ${cl.dir==="victim"?"victim":"rescuer"} voice clip ${cl.duration_s||""} s</span> <audio controls preload="none" src="/api/clip/${encodeURIComponent(cl.clip_id)}.wav"></audio>${cl.transcript&&!(c.transcripts||[]).some(t=>t.text===cl.transcript)?`<div>“${esc(cl.transcript)}”</div>`:""}</div>`}))].sort((a,b)=>b.ts-a.ts);
+  if(!rec.length&&c.transcript)rec.push({txt:c.transcript,h:`<div class="tr">“${esc(c.transcript)}”</div>`});
+  // collapsible sections: closed ones preview their newest lines; empty ones are dimmed and sink to the bottom
+  const pvl=(t,s)=>`<div>${t?`<span class="t">${t}</span>`:""}${s}</div>`;
+  const sec=(id,t,n,body,pv)=>({n,h:`<details class="cs ${n?"":"empty"}" data-sec="${id}" ${secOpen.has(id)?"open":""}><summary><span class="lbl">${t}</span><span class="cnt">${n||"none yet"}</span>${pv&&pv.length?`<div class="pv">${pv.join("")}</div>`:""}</summary>${body}</details>`});
   const myAI=heroRows().filter(r=>r.case===c.id).slice(0,8);
-  const ai=sec("ai","AI decisions",myAI.length,`<div class="rows">${myAI.map(rowHtml).join("")||'<div class="muted tr">None yet.</div>'}</div>`);
-  const html=`<h2><span>Case file · ${esc(c.label||c.id)}</span><span><button class="no" data-act="close" title="Only when the victim is safe">Close case…</button> </span></h2><div class="scroll">${head.replace('<div class="kpis k4">',send+'<div class="kpis k4">')}${recs}${ai}${sec("tl","Conversation &amp; events",lines.length,tl)}${sec("jr","Journey · phone → post → HQ",(c.journey||[]).length,jr)}</div>${talk}`;
+  const secs=[
+    sec("tl","Conversation &amp; events",lines.length,tl,lines.slice(0,3).map(l=>pvl(esc(l.slice(0,5)),esc(l.slice(6))))),
+    sec("rec","Recordings &amp; transcripts",rec.length,rec.map(r=>r.h).join("")||'<div class="muted tr">None yet. The rescuer phone sends voice clips and transcripts here.</div>',rec.slice(0,1).map(r=>pvl(r.ts?hm(r.ts):"",`“${esc(r.txt)}”`))),
+    sec("ai","AI decisions on this case",myAI.length,`<div class="rows">${myAI.map(rowHtml).join("")||'<div class="muted tr">None yet.</div>'}</div>`,myAI.slice(0,2).map(r=>pvl(hm(r.ts),esc(rowText(r))))),
+    sec("jr","Journey · phone → post → HQ",J.length,jr,J.slice(0,1).map(j=>pvl(hm(j.ts),`${esc(STEP[j.step]||j.step)} · ${esc(j.by)}`)))];
+  secs.sort((a,b)=>(!a.n)-(!b.n));
+  const html=`<h2><span>Case file</span><button class="no" data-act="close" title="Only when the victim is safe">Close case…</button></h2><div class="scroll" style="padding:0">${head}${secs.map(s=>s.h).join("")}</div>${talk}`;
   set('detail',html);}
+/* one plain line for a decision row (used in collapsed previews) */
+function rowText(r){if(r.hq)return r.hq;if(r.quiet)return r.n>1?`checked ${r.n}× · no change`:"checked · no action needed";
+  const all=[...r.blk.map(c=>`Blocked: tried to ${lc1(act(c,r.case))}`),...r.ok.map(c=>act(c,r.case)+(c.autonomy==="A2"?" (needs your OK)":""))];
+  return all.slice(0,2).join(" · ")+(all.length>2?` +${all.length-2} more`:"")+(r.b.source==="model"?" · model":" · rules");}
 function hqCards(){const reqs=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pending"&&!hidden.has(r.hq_id));
   const free=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
   return reqs.map(r=>{let btn;
@@ -373,13 +399,13 @@ function renderAIStatus(){const nm=modelName();
   $('ai').innerHTML=`<span class="sdot ${dotCls()}"></span><span>Local AI: <b>${esc(nm)}</b></span>`;}
 function renderHero(){const co=S.coord||{},nm=modelName(),on=S.model.ok;
   const lat=co.latency_ms!=null?(co.latency_ms/1000).toFixed(1):"–";const pend=S.approvals.length;
-  set('h-head',`<div class="lbl">AI snapshot · local Coordinator</div><div class="h1"><span class="sdot ${dotCls()}"></span>${esc(nm)}</div><div class="sub">${on?"Offline on this laptop":"Model not answering"} · every action checked before it runs · you approve anything risky</div>
+  set('h-head',`<div class="lbl">AI snapshot · local Coordinator</div><div class="h1"><span class="sdot ${dotCls()}"></span>${esc(nm)}</div><div class="sub">${on?"Offline on this laptop":"Model not answering"} · every action checked · you approve anything risky</div>
     ${!on?'<div class="testnote">The model is not answering, so the standard safety rules decide. Every action is still checked.</div>':isBase()?'<div class="testnote">Test model: not trained on CAIRN yet. The safety rules still check every action and add what it misses.</div>':""}`);
   const tile=(l,v,d,cls="")=>`<div class="kpi"><div class="lbl">${l}</div><div class="v ${cls}">${v}</div><div class="d">${d}</div></div>`;
-  set('h-kpis',tile("Decisions · 10 min",co.decisions_10min??0,`${co.model_10min??0} by the model · ${(co.decisions_10min??0)-(co.model_10min??0)} by rules`)+
-    tile("Median latency",co.latency_ms!=null?`${lat}<small> s</small>`:"–","model calls, last 10 min")+
-    tile("Blocked by the checker",co.rejections??0,`of ${co.decisions??0} decisions total`,co.rejections?"bad":"")+
-    tile("Approved by you",co.human_approvals??0,pend?`${pend} waiting for your OK`:"nothing waiting",pend?"wait":""));
+  set('h-kpis',tile("10 min",co.decisions_10min??0,`${co.model_10min??0} model · ${(co.decisions_10min??0)-(co.model_10min??0)} rules`)+
+    tile("Latency",co.latency_ms!=null?`${lat}<small> s</small>`:"–","median, model")+
+    tile("Blocked",co.rejections??0,`of ${co.decisions??0} by the checker`)+
+    tile("Approved",co.human_approvals??0,pend?`${pend} waiting`:"nothing waiting",pend?"wait":""));
   const rows=heroRows().slice(0,8);
   set('h-rows',rows.map(rowHtml).join("")||'<div class="muted" style="padding:8px">No decisions yet. Start the exercise in Setup or wait for a victim.</div>');}
 /* events */
