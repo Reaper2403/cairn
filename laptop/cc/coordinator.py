@@ -73,6 +73,7 @@ class Coordinator:
         self.hub = hub
         self.pending: dict[str, dict] = {}
         self.running: set[str] = set()
+        self.thinking: dict[str, float] = {}  # case_id -> model call start (dashboard: "local model thinking…")
         self.slots = asyncio.Semaphore(config.LLAMA_SLOTS)
         self.client = httpx.AsyncClient(timeout=config.MODEL_TIMEOUT_S)
         self.model_version = None
@@ -125,7 +126,12 @@ class Coordinator:
         source, raw, calls, fallback_reason = "model", None, None, None
         if self.use_model:
             try:
-                raw, calls = await self.call_model(inp)
+                self.thinking[case_id] = t0
+                hub.dash_dirty()
+                try:
+                    raw, calls = await self.call_model(inp)
+                finally:
+                    self.thinking.pop(case_id, None)
                 self.model_ok = True
             except Exception as e:
                 self.model_ok = False
@@ -165,7 +171,7 @@ class Coordinator:
     async def call_model(self, inp: dict) -> tuple[str, list[dict]]:
         body = {"model": "coordinator", "messages": [{"role": "system", "content": self.prompt},
                                                      {"role": "user", "content": json.dumps(inp, separators=(",", ":"))}],
-                "tools": TOOLS, "tool_choice": "auto", "parallel_tool_calls": True, "temperature": 0, "max_tokens": 400}
+                "tools": TOOLS, "tool_choice": "auto", "parallel_tool_calls": True, "temperature": 0, "max_tokens": 256}
         r = await asyncio.wait_for(self.client.post(f"{config.LLAMA_URL}/v1/chat/completions", json=body), config.MODEL_TIMEOUT_S)
         r.raise_for_status()
         d = r.json()
@@ -174,8 +180,21 @@ class Coordinator:
         msg = d["choices"][0]["message"]
         return json.dumps(msg), parse_model_output(msg)
 
+    async def warm(self):
+        """One dummy call at startup so the cold first call (~45 s on the 2B) never lands in a demo decision."""
+        if not self.use_model:
+            return
+        try:
+            body = {"model": "coordinator", "messages": [{"role": "system", "content": self.prompt}, {"role": "user", "content": "{}"}],
+                    "tools": TOOLS, "max_tokens": 8, "temperature": 0}
+            await self.client.post(f"{config.LLAMA_URL}/v1/chat/completions", json=body, timeout=120)
+            self.model_ok = True
+        except Exception as e:
+            self.hub.note(f"model warm-up failed: {e!r}")
+
     async def model_loop(self, every_s: float = 10):
         """Keep model_version current when llama-server is swapped to another GGUF (dashboard label follows /props)."""
+        await self.warm()
         while True:
             await asyncio.sleep(every_s)
             await self.refresh_model_version()

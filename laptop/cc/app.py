@@ -578,7 +578,7 @@ class Hub:
                 "teams": [{**t, "task": self.store.get("task", t.get("task_id")) if t.get("task_id") else None} for t in self.store.all("team")],
                 "buddy": self.buddy[-40:], "notes": self.notes[-10:],
                 "links": list(self.links), "model": {"ok": self.coordinator.model_ok, "version": self.coordinator.model_version,
-                                                     "enabled": self.coordinator.use_model,
+                                                     "enabled": self.coordinator.use_model, "thinking": {k: int(time.time() - v) for k, v in self.coordinator.thinking.items()},
                                                      "display": model_display(self.coordinator.model_version, self.coordinator.model_ok and self.coordinator.use_model), "prompt": self.coordinator.prompt_source},
                 "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
                 "judges": self.store.all("judge"),
