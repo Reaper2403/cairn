@@ -1,0 +1,322 @@
+[
+ {
+  "type": "function",
+  "function": {
+   "name": "update_case",
+   "description": "Set the case priority (and optionally merge facts). Raising or keeping priority runs at once; lowering it needs operator approval.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+     },
+     "priority": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "description": "1 = most urgent"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 90,
+      "description": "Short reason, <= 90 chars"
+     },
+     "fields": {
+      "type": "object",
+      "description": "Facts to merge, keys from the Interpreter facts schema",
+      "additionalProperties": false,
+      "properties": {
+       "trapped": {
+        "type": "string",
+        "enum": [
+         "yes",
+         "no",
+         "unknown"
+        ]
+       },
+       "injury": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "head",
+          "leg",
+          "arm",
+          "bleeding",
+          "breathing",
+          "other"
+         ]
+        }
+       },
+       "others_present": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "conscious": {
+        "type": "string",
+        "enum": [
+         "yes",
+         "no",
+         "unknown"
+        ]
+       },
+       "distress": {
+        "type": "string",
+        "enum": [
+         "low",
+         "med",
+         "high"
+        ]
+       },
+       "lang": {
+        "type": "string",
+        "enum": [
+         "de",
+         "en",
+         "ar",
+         "other"
+        ]
+       },
+       "needs_human": {
+        "type": "boolean"
+       }
+      }
+     }
+    },
+    "required": [
+     "id",
+     "priority"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "play_phrase",
+   "description": "Play a fixed pre-recorded phrase on the victim's watch.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+     },
+     "phrase_id": {
+      "type": "string",
+      "enum": [
+       "HELP_COMING",
+       "STAY_STILL",
+       "MOVE_IF_HEAR",
+       "ARE_YOU_OK",
+       "ARE_YOU_TRAPPED",
+       "ARE_YOU_HURT",
+       "CAN_YOU_MOVE",
+       "ANYONE_WITH_YOU",
+       "BREATHING_OK",
+       "RESCUERS_CLOSE",
+       "RESCUERS_MINUTES",
+       "COVER_MOUTH",
+       "GO_UP",
+       "SAVE_ENERGY",
+       "WE_HEARD_YOU",
+       "SPEAK_NOW",
+       "CHECKING_AGAIN"
+      ]
+     },
+     "lang": {
+      "type": "string",
+      "enum": [
+       "en",
+       "de",
+       "ar"
+      ],
+      "description": "case.watch.lang, or en when null"
+     }
+    },
+    "required": [
+     "id",
+     "phrase_id",
+     "lang"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "ask_victim",
+   "description": "Ask the victim one yes/no question on the watch.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+     },
+     "question_id": {
+      "type": "string",
+      "enum": [
+       "ARE_YOU_OK",
+       "ARE_YOU_TRAPPED",
+       "ARE_YOU_HURT",
+       "CAN_YOU_MOVE",
+       "ANYONE_WITH_YOU",
+       "BREATHING_OK",
+       "MOVE_IF_HEAR"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "question_id"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "set_checkin",
+   "description": "Schedule the next check-in for the case.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+     },
+     "minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+     }
+    },
+    "required": [
+     "id",
+     "minutes"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "request_human",
+   "description": "Alert a human operator to look at this case now.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 90
+     }
+    },
+    "required": [
+     "id",
+     "reason"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "brief_team",
+   "description": "Propose a task for a rescue team (needs operator approval).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "team": {
+      "type": "string",
+      "description": "Team id from teams[]"
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "Actionable brief, no arrival times"
+     },
+     "priority": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "description": "1 = most urgent"
+     },
+     "id": {
+      "type": "string",
+      "description": "Case id (optional)"
+     }
+    },
+    "required": [
+     "team",
+     "text",
+     "priority"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "resume_autopilot",
+   "description": "Resume automatic handling after an operator released the case.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+     },
+     "summary": {
+      "type": "string",
+      "maxLength": 120
+     }
+    },
+    "required": [
+     "id",
+     "summary"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "merge_reports",
+   "description": "Propose merging this case with a duplicate case (needs operator approval).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "string",
+      "description": "The current case id"
+     },
+     "b": {
+      "type": "string",
+      "description": "The other existing case id"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ],
+    "additionalProperties": false
+   }
+  }
+ }
+]
