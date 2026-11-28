@@ -96,6 +96,7 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 ## 6. HQ API (`laptop/hq/app.py`, FastAPI on `:8010`, read-mostly)
 - `GET /api/hq_state` → `{"schema":"cairn.hqstate.v1","ts":…,"uplink":true,"summary":"…","risk_zones":[{id,polygon,hazard,level,outlook,rationale,sources,confidence,status}],"proposals":[{id,type,args,rationale,confidence,status}],"audit":{"posts":[{post,agreement_pct,flagged,confirmed,model_version}],"next_topup_rows":n},"sources":[{id,title,publisher,url,fetched_ts,kind:"pdf|html|image"}]}`. Sends `Access-Control-Allow-Origin: *` for the standalone dashboard.
 - `POST /api/proposal/<id>` `{"action":"approve|dismiss"}`, `POST /api/audit/<id>` `{"verdict":"edge|neon|both","corrected_calls":[…]}`, `POST /api/source` (upload an image/PDF), `POST /api/reassess`.
+- **Accepted additions (2026-11-28, integration check):** `GET /api/valley` (map/state for the front-end), `GET /api/audit`, `POST /api/audit_run`, `POST /api/export_topups`, `POST /api/source/tavily`, `POST /api/source/demo_flood_map`, `POST /api/uplink`. These are extras on top of the §6 contract, which is unchanged.
 - `GET /api/hq_outbox?post=cc-N` → approved items for that post (used only if the COMMAND change in §4 is approved).
 
 ## 7. Dashboard additions (`diagrams/global_view/`)
@@ -138,5 +139,6 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 - **Demo connectivity:** HQ needs the uplink; rehearse with the uplink switch on.
 
 ## 12. Change log
+- 2026-11-28: accepted 7 additional HQ endpoints (§6); no change to the existing ones.
 - 2026-11-28: **FROZEN.** The user approved the scope and the dashboard design.
 - 2026-11-28: initial draft (reviewer chat). Scope: G-A hero, G-B pitch story, G-C concept only, per the user.
