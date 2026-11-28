@@ -9,6 +9,7 @@ CAIRN (Coordinating Aid In Radio-silent Networks) is an offline rescue buddy bui
 | `docs/PROJECT.md` | Pitch, real case (Ahr 2021), judging criteria, **key decisions not to re-litigate** |
 | `docs/ARCHITECTURE.md` | Tiers, data flow, the **implemented BLE/UDP/serial protocols**, planned components |
 | `docs/MODELS.md` | The two Distil models (Coordinator, Interpreter), evaluation, speech stack, local inference |
+| `docs/layers/WATCH.md` | **Watch (edge node) build spec**: modes, beacon v1, link protocol, frozen schemas/enums, phrases, tasks W1–W12, tests. Any watch work follows it. |
 | `docs/HARDWARE.md` | Board quirks (**CO5300 display**), pins, build/flash commands, gotchas |
 | `docs/PARTNERS.md` | Each partner tech: role, env var names, status |
 | `docs/challenge_briefs.md`, `docs/video_script_draft.md`, `docs/pitch_lines.md` | Event rules, video, pitch |

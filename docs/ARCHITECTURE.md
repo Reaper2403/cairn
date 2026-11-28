@@ -20,7 +20,8 @@ Coordinator → play_phrase / ask_victim → watch;  brief_team → rescuer phon
 every event → local ClickHouse → (uplink) → ClickHouse Cloud
 ```
 
-## Implemented protocols (firmware `firmware/lifeline_watch_ui/`)
+## Implemented protocols (firmware `firmware/lifeline_watch_ui/`): CURRENT CODE
+> **The target watch protocol is `docs/layers/WATCH.md` (FROZEN): beacon v1, `CAIRN-<id4>` naming, GATT `cmd/evt/info`, snapshot `cairn.watch.v1`.** This section describes what the code does *today*; the W tasks migrate it while keeping these legacy commands working.
 **BLE (NimBLE 2.5):**
 - The watch advertises as `Lifeline-17`, service `4c494645-0000-4000-8000-00000000aa00`.
 - Write characteristic `…aa01` accepts `JOIN\n<ssid>\n<password>`. Credentials are kept in RAM only.

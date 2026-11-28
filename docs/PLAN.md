@@ -10,6 +10,11 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [x] Diagram, challenge briefs, video script draft, pitch lines
 
 ## Priority order (if time runs short, cut from the bottom)
+**Watch (edge node): spec `docs/layers/WATCH.md` (FROZEN), UI `docs/layers/WATCH_UI.md` + `diagrams/watch_ui/flows.png`. Full scope, no cuts:**
+- [ ] W1 unified command parser · [ ] W2 modes + DORMANT · [ ] W3 beacon v1 + `laptop/cairn_beacon.py` · [ ] W4 classifiers + snapshot · [ ] W5 GATT evt/info + LINKED · [ ] W5b proximity bands
+- [ ] W6 speaker + phrases (needs clips: Gradium voice ID + `SYNCPHRASES` server) · [ ] W7 wrist gestures (calibrate with the user's baseline reading, handkerchief mount) · [ ] W8 scripted autonomy · [ ] W9 voice clips (TALK) · [ ] W10 signed ACTIVATE · [ ] W11 history · [ ] W12 (P3) TinyML swap-in
+- [ ] UI rebuilt to WATCH_UI.md · [ ] Test early: speaker volume, BLE + Wi-Fi + Garmin stress (App. H)
+
 **P0: the core concept works without ML**
 - [ ] `laptop/` backend: case store, event queue, check-in scheduler, **rule-based stub coordinator**, tool-call validation
 - [ ] `/dashboard` (ranked list, map sketch, **buddy log** showing event → tool call → one-line reason, victim vs. rescuer messages side by side) and `/team` rescuer page (text input first)
