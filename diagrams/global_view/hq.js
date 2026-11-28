@@ -34,7 +34,7 @@
   const live = () => HQ.status === 'ok';
   const zones = () => live() ? (HQ.data.risk_zones || []) : SIM_ZONES;
   const sources = () => live() ? (HQ.data.sources || []).map((s) => ({ id: s.id, publisher: s.publisher, title: s.title, kind: s.kind, url: s.url,
-    time: hm(s.fetched_ts), simulated: s.simulated })) : SIM_SOURCES;
+    time: s.archive ? 'archive ' + s.year : 'fetched ' + hm(s.fetched_ts), simulated: s.simulated, byAi: s.by_ai })) : SIM_SOURCES;
   const srcText = (ids) => (ids || []).map((id) => { const s = sources().find((x) => x.id === id); return s ? s.id + ' ' + s.publisher + ' · ' + s.title + ' ' + s.time + ' (' + s.kind.toUpperCase() + ')' : id; }).join('; ');
 
   function inPoly(lat, lng, poly) {
@@ -195,14 +195,15 @@
     const as = lv ? (HQ.data.assessment || {}) : {};
     if (lv && as.data_ts) {
       const age = Math.round((Date.now() / 1000 - as.data_ts) / 60), fig = as.post_p1 || {};
-      setH(stamp, 'AI assessment based on data from ' + hm(as.data_ts) + ' (' + age + ' min old) · life-threatening then: ' +
+      const sr = (as.searches || []).map((x) => '“' + esc(x.query) + '”' + (x.found && x.found.length ? '' : ' (nothing found)')).join(', ');
+      setH(stamp, (sr ? 'The AI looked up: ' + sr + ' · ' : '') + 'AI assessment based on data from ' + hm(as.data_ts) + ' (' + age + ' min old) · life-threatening then: ' +
         SIM.POSTS.filter((p) => fig[p.id] != null).map((p) => esc(p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr')) + ' ' + fig[p.id]).join(' · ') + (age > 2 ? ' · the table shows current figures' : ''));
     } else setH(stamp, '');
     setH($('situation'), lv ? (r.summary || 'No assessment yet. Press Refresh assessment.') : esc(r.summary));
     // sources: collapsed, numbered like the footnotes in the text
     const order = fnIds.concat(src.map((x) => x.id).filter((id) => !fnIds.includes(id)));
     const srcHtml = '<details class="srcs"><summary>' + src.length + ' sources ▸</summary><ol>' + order.map((id) => src.find((x) => x.id === id)).filter(Boolean).map((x) =>
-      '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + '</li>').join('') + '</ol></details>';
+      '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + (x.byAi ? ' · found by the AI' : '') + '</li>').join('') + '</ol></details>';
     const wasOpen = $('sources').querySelector('details') && $('sources').querySelector('details').open;
     setH($('sources'), srcHtml); if (wasOpen) $('sources').querySelector('details').open = true;
     setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);

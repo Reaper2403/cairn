@@ -55,6 +55,29 @@ def add_doc(title: str, publisher: str, url: str, kind: str, mime: str, data: by
     return db.one("SELECT * FROM doc WHERE id=?", (sid,))
 
 
+def search_once(query: str, max_results: int = 4) -> list[dict]:
+    """One allowlisted Tavily search on the AI's request. Results become sources (deduplicated by URL) it can cite."""
+    from tavily import TavilyClient
+    key = os.environ.get("TAVILY_API_KEY")
+    if not key:
+        raise RuntimeError("TAVILY_API_KEY not set")
+    res = TavilyClient(api_key=key).search(query[:120], include_domains=ALLOWED, max_results=max_results, search_depth="advanced")
+    out = []
+    for r in res.get("results", []):
+        url = r.get("url") or ""
+        dom = _domain_ok(url)
+        if not dom:
+            continue
+        content = (r.get("content") or "")[:4000]
+        kind = "pdf" if url.lower().endswith(".pdf") else "html"
+        d = add_doc(r.get("title") or url, PUBLISHER[dom], url, "html", "text/html", None, content,
+                    {"query": query, "by": "ai", "published": r.get("published_date")})
+        out.append({"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": url, "published": r.get("published_date"),
+                    "excerpt": content[:1200]})
+    db.kv_set("last_ai_search", {"ts": time.time(), "query": query, "n": len(out)})
+    return out
+
+
 def tavily_pull(max_results: int = 4) -> dict:
     """Search allowlisted official domains; keep HTML excerpts, download PDFs (from allowlisted hosts only)."""
     from tavily import TavilyClient
@@ -111,8 +134,17 @@ def _rank(d):
 
 def listing() -> list[dict]:
     docs = sorted(db.rows("SELECT * FROM doc WHERE active=1"), key=_rank, reverse=True)[:20]
-    return [{"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": d["url"], "fetched_ts": d["fetched_ts"], "kind": d["kind"],
-             "simulated": bool(d["simulated"])} for d in docs]
+    return [dict(_age(d), id=d["id"], title=d["title"], publisher=d["publisher"], url=d["url"], fetched_ts=d["fetched_ts"], kind=d["kind"],
+                 simulated=bool(d["simulated"]), by_ai=json.loads(d["meta"] or "{}").get("by") == "ai") for d in docs]
+
+
+def _age(d) -> dict:
+    """Publication year from the feed date or from years in the URL/title; pages from before this year are archive material."""
+    import re
+    m = json.loads(d["meta"] or "{}")
+    years = [int(y) for y in re.findall(r"(?<!\d)(20[12]\d)(?!\d)", (m.get("published") or "") + " " + (d["url"] or "") + " " + (d["title"] or ""))]
+    year = max(years) if years else None
+    return {"year": year, "archive": bool(year and year < int(time.strftime("%Y")))}
 
 
 def parts_for_neon():
@@ -123,7 +155,9 @@ def parts_for_neon():
     for d in docs:
         m = json.loads(d["meta"] or "{}")
         info = {"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": d["url"], "kind": d["kind"],
-                "fetched": time.strftime("%H:%M", time.localtime(d["fetched_ts"])), "simulated": bool(d["simulated"])}
+                "fetched": time.strftime("%H:%M", time.localtime(d["fetched_ts"])), "simulated": bool(d["simulated"]), **_age(d)}
+        if not info["year"] and not d["simulated"]:
+            info["date"] = "unknown publication date"
         if m.get("georef"):
             info["georef"] = m["georef"]
         meta.append(info)

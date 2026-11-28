@@ -18,6 +18,12 @@ Your job: reason ACROSS posts, official documents and images, and propose action
 Work like this:
 1. Call the query tools (posts_overview, data_age, team_status, cases_in_area, trend) to read the valley state. Never guess numbers.
 2. Read the attached sources (official bulletins, PDFs, flood-extent images; each has a source id like s1).
+   You decide whether that is enough. If you need fresher or more specific official information (gauge levels, warnings,
+   road closures, shelters for a named place), call search_official_sources with a focused query (max 3 per assessment).
+   Each source lists its year/archive flag. If a key fact (gauge level, warning level, road closure) comes only from an
+   archive page or one with an unknown publication date (treat "unknown" like archive), search for a current official
+   source before relying on it. If the search finds nothing current, say the figure is from an archive report.
+   Check publication dates: say "archive report" for old pages; never present an old page as a current warning.
 3. Output at most 5 proposals, most important first, with the output functions (risk_zone, reprioritise, preposition, blind_spot),
    then call situation_summary exactly once.
 
@@ -166,7 +172,7 @@ def run_fusion(trigger: str = "manual") -> dict:
         contents = [types.Content(role="user", parts=user_parts)]
         cfg = gen_config(FUNCS["query_tools"] + FUNCS["output_functions"], SYSTEM)
         cli = client()
-        n_out = 0
+        n_out, n_search, searches = 0, 0, []
         for rnd in range(config.MAX_TOOL_ROUNDS):
             r0 = time.time()
             resp = cli.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
@@ -180,7 +186,19 @@ def run_fusion(trigger: str = "manual") -> dict:
             parts = []
             for c in calls:
                 args = _ints(c.name, _plain(c.args or {}))
-                if c.name in QUERY_NAMES:
+                if c.name == "search_official_sources":
+                    if n_search >= 3:
+                        out = {"error": "search limit reached (3 per assessment); use what you have"}
+                    else:
+                        n_search += 1
+                        try:
+                            found = sources.search_once(str(args.get("query", "")))
+                            ctx["sources"] |= {f["id"] for f in found}
+                            out = {"results": found} if found else {"results": [], "note": "nothing on the allowed official domains"}
+                        except Exception as e:
+                            out = {"error": f"search failed: {type(e).__name__}"}
+                        searches.append({"query": args.get("query"), "why": args.get("why"), "found": [f["id"] for f in out.get("results", [])] if isinstance(out, dict) else []})
+                elif c.name in QUERY_NAMES:
                     try:
                         out = tools_ch.TOOLS[c.name](**args)
                     except Exception as e:
@@ -206,7 +224,7 @@ def run_fusion(trigger: str = "manual") -> dict:
                     parts[-1].function_response.id = c.id
             contents.append(types.Content(role="user", parts=parts))
         if summary:   # stamp the data snapshot the AI saw, so the dashboard can show the same figures and their age
-            db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id, "data_ts": v["ts"],
+            db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id, "data_ts": v["ts"], "searches": searches,
                                   "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
                                   "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()}})
         if accepted or summary:   # the new assessment replaces older open proposals that it did not re-confirm
@@ -225,7 +243,8 @@ def run_fusion(trigger: str = "manual") -> dict:
     lat = int((time.time() - t0) * 1000)
     STATUS["last_run_ts"] = time.time()
     db.kv_set("last_fusion", {"ts": time.time(), "run_id": run_id, "ok": ok, "accepted": len(accepted), "rejected": len(rejected), "latency_ms": lat, "trigger": trigger})
-    rec = {"run_id": run_id, "trigger": trigger, "trace": trace, "accepted": accepted, "rejected": rejected, "summary": summary}
+    rec = {"run_id": run_id, "trigger": trigger, "trace": trace, "accepted": accepted, "rejected": rejected, "summary": summary,
+           "searches": locals().get("searches", [])}
     db.log_run("fusion", lat, ok, {"trigger": trigger, "model": config.GEMINI_MODEL}, rec)
     log_cloud({"type": "fusion", **rec}, config.GEMINI_MODEL)
     return {"ok": ok, "run_id": run_id, "accepted": len(accepted), "rejected": len(rejected), "rejections": [r["verdict"] for r in rejected],

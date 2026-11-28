@@ -71,6 +71,29 @@
     "type": "object",
     "properties": {}
    }
+  },
+  {
+   "name": "search_official_sources",
+   "description": "Search official German civil-protection and weather sources (DWD, NINA/BBK, Kreis Ahrweiler, Rhineland-Palatinate flood service, Copernicus EMS) for current warnings, gauge levels, road closures or shelters. Use only when the attached sources are not enough. Returns new source ids you can cite, with title, publisher, date if known and an excerpt. Max 3 searches per assessment.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Focused search, German works best, e.g. 'Pegel Altenahr aktuell' or 'Notunterkunft Bad Neuenahr'"
+     },
+     "why": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "What you need it for (shown to the operator)"
+     }
+    },
+    "required": [
+     "query",
+     "why"
+    ]
+   }
   }
  ],
  "output_functions": [
