@@ -45,7 +45,7 @@ Rules (proposals that break them are rejected):
   old" (its HQ link is switched off: work offline-first from the last data, say so, do not call it out of contact).
   Call the simulated posts "the simulated posts", never "live posts".
 - Sinzig's resources are its listed teams (team_status, e.g. Team 1, Team 2): name them; it has no boats. Never take a
-  team from a post that has life-threatening cases waiting without a free team (p1_waiting_no_team).
+  team from a post that has life-threatening cases still waiting for a team (p1_waiting_no_team > 0).
 - Resource moves between simulated posts are exercise concepts (relayed by radio).
 - Be concise; operators read this under stress.
 - Write for a civil-protection duty officer, not an engineer: name posts by place ("Altenahr", "Bad Neuenahr-Ahrweiler"),

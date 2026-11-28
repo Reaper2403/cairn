@@ -177,7 +177,8 @@
   // the ONE status used by the map, the table and the tooltips
   const hhmmOf = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   function postState(st) {
-    if (st.p1wait) return { k: 'crit', text: 'Life-threatening waiting, no free team (' + st.p1wait + ')' };
+    // p1_waiting_no_team = life-threatening cases with no team assigned yet (whether or not a team is free)
+    if (st.p1wait) return { k: 'crit', text: st.p1wait + ' life-threatening waiting for a team' + (st.free ? ' · ' + st.free + ' free, awaiting decision' : ' · no free team') };
     if (st.live && st.liveOk) return st.linkOff ? { k: st.ago > 30 ? 'lost' : 'warn', text: 'Link off · last data ' + hhmmOf(st.upAt || Date.now()) }
       : (st.p1 && !st.free) ? { k: 'warn', text: 'Stretched · no free team for ' + st.p1 + ' P1' } : { k: 'ok', text: 'Connected' };
     if (st.live && LIVE.reach && LIVE.link === 'off') return { k: 'lost', text: 'Link off · no data yet' };
