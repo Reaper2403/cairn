@@ -265,3 +265,18 @@ def test_closed_case_reopens_on_new_sos(server):
         assert len(server.hub.store.all("decision")) > n
         await ph.close()
     asyncio.run(go())
+
+
+def test_unacked_task_resent_on_hello(server):
+    """A task the phone never acked (e.g. CC outbox lost in a restart) is sent again when the phone says hello."""
+    hub = server.hub
+    hub.store.put("task", {"task_id": "t-x1", "team_id": "2", "case_id": "4DD0", "brief": "4DD0: check victim", "priority": 1,
+                           "status": "sent", "ts": int(time.time())})
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "busy", "task_id": "t-x1", "simulated": False})
+
+    async def go():
+        ph = await connected(server)
+        t = await ph.wait_for(lambda x: x["type"] == "task")
+        assert t["payload"]["task_id"] == "t-x1" and t["payload"]["brief"] == "4DD0: check victim"
+        await ph.close()
+    asyncio.run(go())

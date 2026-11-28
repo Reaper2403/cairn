@@ -121,8 +121,12 @@ class Hub:
             ob.mark_sent(it)
             try:
                 await link.send(it["env"])
-            except Exception:
+            except Exception as e:
+                self.note(f"send {it['env']['type']} to {node} failed: {e!r}")
                 return
+            if it["env"]["type"] in ("task", "update"):  # trace the core hop
+                self.log.log("down", {"type": it["env"]["type"], "id": it["env"]["id"], "seq": link.seq_out, "tries": it["tries"],
+                                      "task_id": it["env"]["payload"].get("task_id")}, node=node, case_id=it["env"]["payload"].get("watch") or "")
 
     def send_virtual(self, id4: str, cmd: str):
         ws = self.virtual.get(id4)
@@ -185,6 +189,14 @@ class Hub:
                 self.store.put("team", team)
         ob = self.outboxes.setdefault(link.node, Outbox(config.OUTBOX_CAP))
         ob.reset_tries()
+        # a task the phone never acked (outbox lost on a CC restart, or a dropped socket) is sent again
+        queued = {it["env"]["payload"].get("task_id") for it in ob.items.values() if it["env"]["type"] == "task"}
+        for team in self.store.all("team"):
+            t = self.store.get("task", team.get("task_id")) if team.get("node") == link.node and team.get("task_id") else None
+            if t and t.get("status") == "sent" and t["task_id"] not in queued:
+                self.send_down(link.node, "task", {"task_id": t["task_id"], "team": t["team_id"], "watch": t.get("case_id") or "",
+                                                   "brief": t["brief"], "priority": t.get("priority") or 2})
+                self.note(f"task {t['task_id']} re-sent to {link.node}")
         self.push_case_view(link.node, force=True)
         await self.flush_outbox(link.node)
         for c in self.store.cases():
@@ -907,6 +919,15 @@ def create_app(data_dir=None, enable_chdb=True, use_model=True, start_bg=True) -
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_bytes(r.content)
         return FileResponse(cache, media_type="audio/wav")
+
+    @app.get("/api/outbox")
+    async def outbox():
+        """Debug: unacked down messages per node (type, id, tries, age)."""
+        now = time.time()
+        return {n: {"linked": n in hub.links, "items": [{"type": it["env"]["type"], "id": it["env"]["id"], "tries": it["tries"],
+                                                          "age_s": int(now - it["created"]), "task_id": it["env"]["payload"].get("task_id")}
+                                                         for it in ob.items.values() if it["env"]["type"] != "case_view"]}
+                for n, ob in hub.outboxes.items()}
 
     @app.get("/api/events")
     async def events(kind: str | None = None, case_id: str | None = None, limit: int = 100):
