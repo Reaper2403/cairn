@@ -50,6 +50,7 @@ data class AppStatus(
 )
 
 const val DEFAULT_CC = "127.0.0.1:8001"
+val CLOSED_STATES = setOf("closed", "resolved", "rescued", "done", "cancelled", "canceled")
 
 /** The street node. One instance per process (CairnApp). Radio callbacks only post into here. */
 class Node(private val ctx: Context) {
@@ -517,9 +518,14 @@ class Node(private val ctx: Context) {
             "case_view" -> {
                 val cases = p["cases"]?.jsonArray ?: return
                 store.caseViewMs = System.currentTimeMillis()
+                val prevOrder = store.caseViewOrder
                 store.caseViewOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
-                val closed = cases.mapNotNull { el -> el.jsonObject.takeIf { o -> (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in setOf("closed", "resolved", "rescued") }?.get("watch")?.jsonPrimitive?.contentOrNull }.toSet()
-                status.update { st -> st.copy(alerts = st.alerts.filter { a -> a.id4 !in closed }) }
+                val explicitlyClosed = cases.mapNotNull { el -> el.jsonObject.takeIf { o -> (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in CLOSED_STATES }?.get("watch")?.jsonPrimitive?.contentOrNull }.toSet()
+                val nowOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
+                // a case the CC listed before and no longer lists is closed too
+                val gone = explicitlyClosed + (prevOrder - nowOrder.toSet())
+                closedCases.removeAll(nowOrder.toSet() - explicitlyClosed); closedCases.addAll(gone)
+                gone.forEach { caseClosed(it, "case_view") }
                 cases.forEach { el ->
                     val o = el.jsonObject; val w = o["watch"]?.jsonPrimitive?.contentOrNull ?: return@forEach
                     val nh = o["needs_human"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -542,18 +548,40 @@ class Node(private val ctx: Context) {
                 calls.firstOrNull { it.name == "ask_victim" }?.let { a -> w?.let { store.mutate(it) { c -> c.copy(nextQuestion = a.str("question_id")) } } }
                 execute(w, calls, "coordinator", e.id)
             }
+            "task_cancel", "task_cancelled", "task_update" -> {
+                fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
+                val st = str("status")?.lowercase()
+                if (e.type != "task_update" || st in CLOSED_STATES) cancelTask(str("task_id"), str("watch") ?: str("case_id"))
+            }
             "task" -> {
                 fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
+                if (str("status")?.lowercase() in CLOSED_STATES) { cancelTask(str("task_id"), str("watch") ?: str("case_id")); return }
                 val w = str("watch")?.takeIf { it.isNotBlank() }   // HQ team moves have watch:"" (no victim case)
                 showTask(Task(str("task_id") ?: return, str("team") ?: "", w, str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
                     "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true)))
             }
-            "update" -> scope.launch {
+            "update" -> if ((p["kind"] as? JsonPrimitive)?.contentOrNull?.uppercase() in setOf("TASK_CANCEL", "CASE_CLOSED")) {
+                cancelTask((p["task_id"] as? JsonPrimitive)?.contentOrNull, ((p["watch"] ?: p["case_id"]) as? JsonPrimitive)?.contentOrNull)
+            } else scope.launch {
                 db.updates().put(OfficialUpdate(p["update_id"]!!.jsonPrimitive.content, p["kind"]?.jsonPrimitive?.contentOrNull ?: "OFFICIAL",
                     p["text"]?.jsonPrimitive?.contentOrNull ?: "", p["source"]?.jsonPrimitive?.contentOrNull, p["expires_ts"]?.jsonPrimitive?.longOrNull))
                 rebroadcastUpdates()
             }
         }
+    }
+
+    // ---------------------------------------------------------------- case closed / task cancelled
+    private val closedCases = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private fun caseClosed(id4: String, why: String) {
+        L.i("case closed $id4 ($why): dismiss alert + task")
+        dismissAlertsFor(id4)
+        status.update { st -> if (st.task?.watch == id4 || st.task?.caseId == id4) st.copy(task = null) else st }
+    }
+    private fun cancelTask(taskId: String?, watch: String?) {
+        L.i("task cancel $taskId watch=$watch")
+        status.update { st -> val t = st.task
+            if (t != null && ((taskId != null && t.taskId == taskId) || (watch != null && (t.watch == watch || t.caseId == watch)))) st.copy(task = null) else st }
+        watch?.let { closedCases.add(it); dismissAlertsFor(it) }
     }
 
     // ---------------------------------------------------------------- tasks (S7 screen)
@@ -614,6 +642,7 @@ class Node(private val ctx: Context) {
     }
 
     private fun raise(a: Alert) {
+        if (a.id4 in closedCases) return
         if (status.value.task?.state == "accepted" && a.kind != "stopped" && a.kind != "very_close") return
         if (status.value.alerts.any { it.kind == a.kind && it.id4 == a.id4 }) return
         status.update { it.copy(alerts = it.alerts + a) }
