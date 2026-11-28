@@ -102,8 +102,7 @@ def _current_incident(c: dict, feed_ts: float) -> dict:
     fc = c.get("first_contact_s")
     if contact_hops and start:
         fc = contact_hops[0]["ts"] - start
-    elif start and fc is not None and feed_ts - fc < start - 5 and "last_answer_s" not in c:
-        fc = None   # first_contact_s is older than this incident: stale
+    # else: first_contact_s is the post's time-to-first-contact for the current incident (it resets on reopen)
     c["contact_min"] = round(fc / 60, 1) if fc else None
     la = c.get("last_answer_s")
     c["answering"] = bool(contact_hops) or (la is not None and la < 600)

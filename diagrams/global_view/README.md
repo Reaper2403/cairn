@@ -24,6 +24,6 @@ so the simulated posts never go stale. A failed ClickHouse insert is retried. `-
 HQ (`laptop/hq/tools_ch.py` `_current_incident`) and the dashboard (`sim.js` `normFeed`) use the same rule, and
 Gemini Neon reads the HQ side. So the table, the KPIs and the summary agree:
 - Current incident = `journey` (hops before its last `found` hop are moved to `previous_journeys`).
-- Contact time comes only from the current incident. A `first_contact_s` older than the incident is dropped.
+- Contact time comes only from the current incident: `first_contact_s` is the post's time from found to first answer (it resets on reopen); `last_answer_s` < 10 min means the victim is answering.
 - A case whose team is assigned or on the way is not "awaiting a decision" and not "P1 waiting for a team".
 - A team named in such a case's task or accept hop counts as busy.

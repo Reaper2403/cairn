@@ -66,7 +66,6 @@
       c.journey = j; c.previous_journeys = prev;
       const start = j.length ? j[0].ts : null, ch = j.filter((h) => CONTACT_STEPS.includes(h.step));
       if (ch.length && start) c.first_contact_s = ch[0].ts - start;
-      else if (start && c.first_contact_s != null && now - c.first_contact_s < start - 5 && c.last_answer_s == null) c.first_contact_s = null;
       const team = TEAM_STATES.includes(c.state) || j.some((h) => TEAM_STEPS.includes(h.step));
       c.team_on_way = team; c.needs_human = !!c.needs_human && !team;
       if (team && liveOpen(c)) j.filter((h) => TEAM_STEPS.includes(h.step)).forEach((h) => ((h.text || '') + ' ' + (h.by || '')).replace(/team\s*(\w+)/gi, (m, id) => onTask.add(String(id))));
