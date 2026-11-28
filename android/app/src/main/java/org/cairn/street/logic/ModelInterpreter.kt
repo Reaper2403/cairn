@@ -26,13 +26,13 @@ class ModelInterpreter(
     private val handle: Long,
     private val version: String,
     private val fallback: Interpreter = RuleInterpreter,
-    private val temp: Float = 1.0f,   // distil sampling settings (model_client.py): temperature 1.0, top_p 1.0
+    private val temp: Float = 0f,   // greedy: matches the laptop bench that scored the model (temperature 0, max 400 tokens)
 ) : Interpreter {
     @Volatile var lastLatencyMs = 0L; private set
 
     private fun run(input: JsonObject): JsonObject? {
         val t0 = System.currentTimeMillis()
-        val raw = LlamaBridge.nativeGenerate(handle, QwenChat.suffix(input.toString()), 200, temp, 42)
+        val raw = LlamaBridge.nativeGenerate(handle, QwenChat.suffix(input.toString()), 400, temp, 42)
         lastLatencyMs = System.currentTimeMillis() - t0
         L.i("model ${lastLatencyMs} ms: ${raw.take(300)}")
         return Parse.firstJsonObject(raw)
@@ -45,7 +45,7 @@ class ModelInterpreter(
 
     override fun rescuer(transcript: String): RescuerReport {
         val o = run(buildJsonObject { put("speaker", "rescuer"); put("transcript", transcript) })
-        return o?.let { Parse.rescuer(it, version) } ?: fallback.rescuer(transcript).also { L.w("model output invalid, rule fallback") }
+        return o?.let { Parse.rescuer(it, version) }?.let { r -> if (r.mentions_watch == null) Parse.watchId(transcript)?.let { id -> L.i("watch id post-filled by regex: $id"); r.copy(mentions_watch = id) } ?: r else r } ?: fallback.rescuer(transcript).also { L.w("model output invalid, rule fallback") }
     }
 }
 
@@ -54,6 +54,9 @@ object Parse {
     private val INJ = setOf("head", "leg", "arm", "bleeding", "breathing", "other")
     private val HAZ = setOf("water", "fire", "gas", "structural", "electrical", "other")
     private val NEEDS = setOf("medical", "cutting_tools", "boat", "lifting", "more_people", "other")
+
+    /** Post-fill when the model misses an explicit id: "#7A1C", "watch 7a1c", "Uhr 4DD0". */
+    fun watchId(t: String): String? = Regex("(?i)(?:#|watch\\s+|uhr\\s+)([0-9A-F]{4})\\b").find(t)?.groupValues?.get(1)?.uppercase()
 
     fun firstJsonObject(raw: String): JsonObject? {
         val s = raw.substringAfter("</think>", raw).trim()

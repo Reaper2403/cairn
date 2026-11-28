@@ -122,6 +122,8 @@ async def stdin_loop():
         cmd, _, rest = line.partition(" ")
         if cmd == "task":
             await c.push("task", {"task_id": str(uuid.uuid4())[:8], "team": "2", "watch": None, "brief": rest or "Go to the reported address", "priority": 1})
+        elif cmd == "taskhq":
+            await c.push("task", {"task_id": str(uuid.uuid4())[:8], "team": "2", "watch": "", "origin": "hq", "brief": rest or "HQ request: go to post Sinzig-Nord", "priority": 1})
         elif cmd == "update":
             await c.push("update", {"update_id": str(uuid.uuid4())[:8], "kind": "OFFICIAL", "text": rest, "source": "mock", "approved_by": "mock", "expires_ts": int(time.time()) + 3600})
         elif cmd == "view":
@@ -131,7 +133,7 @@ async def stdin_loop():
             w, q = rest.split(" ")
             await c.push("tool_calls", {"watch": w, "calls": [{"name": "ask_victim", "arguments": {"id": w, "question_id": q}}]})
         else:
-            print("commands: task <text> | update <text> | view <id4> <prio> <reason> | ask <id4> <QID>")
+            print("commands: task <text> | taskhq <text> | update <text> | view <id4> <prio> <reason> | ask <id4> <QID>")
 
 
 async def main():

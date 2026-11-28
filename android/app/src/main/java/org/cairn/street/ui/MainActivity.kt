@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         refresh()
         // adb shell am start -n org.cairn.street/.ui.MainActivity --ez selftest true  → runs the S9 cases through the loaded Interpreter
         if (intent?.getBooleanExtra("selftest", false) == true) node.scope.launch { kotlinx.coroutines.delay(1000); while (node.status.value.modelState.startsWith("loading")) kotlinx.coroutines.delay(500); node.modelSelfTest() }
+        intent?.getStringExtra("stt_clip")?.let { c -> org.cairn.street.L.i("debug stt_clip $c"); node.scope.launch { kotlinx.coroutines.delay(3000); node.debugTranscribe(c) } }
         setContent {
             CairnTheme {
                 if (!granted.value) PermissionScreen { ask.launch(perms) }
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("selftest", false)) node.modelSelfTest()
+        intent.getStringExtra("stt_clip")?.let { org.cairn.street.L.i("debug stt_clip $it"); node.debugTranscribe(it) }
     }
 
     override fun onResume() { super.onResume(); if (granted.value) node.setForeground(true) }

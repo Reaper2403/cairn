@@ -43,7 +43,7 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
     var editKey by remember { mutableStateOf<String?>(null) }
     val dots = st.showSourceDots
     val transport = when { c.gattLinked && c.udpLinked() -> "BLE + Wi-Fi"; c.gattLinked -> "BLE"; c.udpLinked() -> "Wi-Fi"; else -> "not linked" }
-    Screen("#$id", "P${c.priority} · $transport · ${c.lang?.uppercase() ?: "–"}", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
+    Screen(caseLabel(id), "P${c.priority} · $transport · ${c.lang?.uppercase() ?: "–"}", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
         if (c.kind != WatchKind.REPORT) {
             if (!c.linked()) SecondaryButton("Link watch") { nav.navigate("link/$id") }
             PrimaryButton("Hold to talk", C.talk, enabled = c.linked()) { nav.navigate("talk/$id") }
@@ -70,10 +70,12 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
             SectionLabel("Facts")
             val f = c.facts
             if (f == null) Text("No facts yet.", color = C.dim, fontSize = 14.sp)
-            else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (f != null && f.source in setOf("model", "rule") && f.model_version != "rescuer-override") { InterpChip(f.source, c.factsLatencyMs, victimFactsLine(f)); Spacer(Modifier.height(6.dp)) }
+            if (f != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 factChips(f).forEach { (k, label) -> Chip(label, C.interpBg, C.interpText, Modifier.clickable { editKey = k }) }
                 Text("${f.source}/${f.model_version}", color = C.dim, fontSize = 11.sp)
             }
+            c.lastClip?.let { SectionLabel("Victim's voice"); ClipPlayButton(it, c.lastClipS) }
             SectionLabel("Conversation")
             val tl = c.timeline.filter { it.who != "System" || expanded }
             (if (expanded) tl else tl.takeLast(3)).forEach { t ->
@@ -181,11 +183,10 @@ fun TalkScreen(node: Node, id: String, nav: NavController) {
         PrimaryButton(if (recording) "Release to send" else "Back to victim", C.talk) { nav.popBackStack() }
     }) {
         clip?.takeIf { it.id4 == id }?.let { v ->
-            CardBox(modifier = Modifier.padding(top = 8.dp)) {
-                Text("VICTIM CLIP · ${"%.1f".format(Wav.durationS(v.file))} s", color = C.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                TextButton({ Player.play(v.file) }) { Text("▶ play", color = C.talk) }
-                Text(v.transcript?.let { "“$it”" } ?: "transcribing…", color = C.text, fontSize = 15.sp)
-                v.facts?.let { f -> Text(factChips(f).joinToString(" · ") { it.second } + " · answer ${f.answer}", color = C.interpText, fontSize = 13.sp) }
+            Column(Modifier.padding(top = 8.dp)) {
+                Text("VICTIM SPOKE", color = C.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                ClipPlayButton(v.file.absolutePath, Wav.durationS(v.file))
             }
         }
         last?.let { Text("Last sent: $it", color = C.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
@@ -222,11 +223,18 @@ fun ReportScreen(node: Node, nav: NavController) {
     var text by remember { mutableStateOf("") }
     var report by remember { mutableStateOf<RescuerReport?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+    var holding by remember { mutableStateOf(false) }
+    var reportMs by remember { mutableStateOf<Long?>(null) }
+    val pieces = remember { mutableListOf<String>() }
     DisposableEffect(Unit) { onDispose { node.speech.stop(); node.setMic(false) } }
     val scope = rememberCoroutineScope()
     fun finish(t: String) {
         text = t; phase = "thinking"
-        scope.launch { report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { node.interpreter.rescuer(t) }; phase = "confirm" }
+        scope.launch {
+            val t0 = System.currentTimeMillis()
+            report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { node.interpreter.rescuer(t) }
+            reportMs = System.currentTimeMillis() - t0; phase = "confirm"
+        }
     }
     Screen(if (phase == "confirm") "Confirm report" else "Report", if (phase == "confirm") "Tap a fact to fix it" else "Say what you see", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
         if (phase == "confirm") {
@@ -242,8 +250,21 @@ fun ReportScreen(node: Node, nav: NavController) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 HoldArea(Modifier.size(240.dp), onStart = {
                     err = null; partial = ""; phase = "listening"; node.setMic(true)
-                    node.speech.listen(null, { partial = it }, { t, e -> node.setMic(false); if (t != null) finish(t) else { err = e; phase = "idle" } })
-                }, onRelease = { node.speech.finish() }) {
+                    holding = true; pieces.clear()
+                    // keep listening while held: the recognizer ends at each pause, so restart and join the pieces
+                    fun session() {
+                        node.speech.listen(null, { p -> partial = (pieces + p).joinToString(" ") }, { t, e ->
+                            if (t != null) pieces += t
+                            if (holding) session()
+                            else {
+                                node.setMic(false)
+                                val all = pieces.joinToString(" ").trim()
+                                if (all.isNotEmpty()) finish(all) else { err = e ?: "nothing heard"; phase = "idle" }
+                            }
+                        })
+                    }
+                    session()
+                }, onRelease = { holding = false; node.speech.finish() }) {
                     Canvas(Modifier.fillMaxSize()) { drawCircle(C.reportBg); drawCircle(C.reportLine, style = Stroke(3.dp.toPx())) }
                     Text(when (phase) { "listening" -> "LISTENING"; "thinking" -> "UNDERSTANDING…"; else -> "HOLD\nTO REPORT" }, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                 }
@@ -259,6 +280,8 @@ fun ReportScreen(node: Node, nav: NavController) {
         } else report?.let { r ->
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("“$text”", color = C.dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(Modifier.height(4.dp))
+                InterpChip(r.source, reportMs, reportFactsLine(r))
                 SectionLabel("Facts found")
                 val rows = listOf("People" to "${r.people}", "Location" to (r.location_text ?: "–"), "Conscious" to r.conscious.joinToString().ifEmpty { "–" },
                     "Injury" to r.injury.joinToString().ifEmpty { "–" }, "Hazards" to r.hazards.joinToString().ifEmpty { "–" },
@@ -292,7 +315,11 @@ fun ReportScreen(node: Node, nav: NavController) {
 fun TaskOverlay(node: Node, t: Task, nav: NavController) {
     val cases by node.store.cases.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(Color(0xFF1A0F22)).systemBarsPadding().padding(16.dp)) {
-        Text("NEW TASK FROM COMMAND", color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("NEW TASK FROM COMMAND", color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            if (t.viaHq) { Spacer(Modifier.width(8.dp)); Chip("via HQ", C.coordBg, C.coordText) }
+        }
+        t.caseId?.let { Text(caseLabel(it), color = C.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Mono, modifier = Modifier.padding(top = 8.dp)) }
         Text(t.brief.lineSequence().first(), color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(vertical = 12.dp))
         CardBox(bg = C.coordBg, border = C.coord) {
             Row(verticalAlignment = Alignment.CenterVertically) { SourceDot(if (t.source == "rule") "rule" else "coordinator", true); Text(t.brief, color = C.text, fontSize = 16.sp) }

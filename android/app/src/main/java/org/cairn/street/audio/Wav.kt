@@ -69,6 +69,7 @@ object Player {
             setDataSource(f.absolutePath); setOnCompletionListener { onEnd() }; prepare(); start()
         }
     }
+    fun isPlaying() = runCatching { mp?.isPlaying == true }.getOrDefault(false)
     fun position() = mp?.let { runCatching { it.currentPosition to it.duration }.getOrNull() }
     fun stop() { runCatching { mp?.release() }; mp = null }
 }

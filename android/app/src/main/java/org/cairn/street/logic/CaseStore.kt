@@ -29,6 +29,9 @@ data class Case(
     val wifiIp: String? = null,
     val info: String? = null,
     val facts: VictimFacts? = null,
+    val factsLatencyMs: Long? = null,
+    val lastClip: String? = null,               // newest victim voice clip (file path)
+    val lastClipS: Double? = null,           // on-device Interpreter time (UI only, not sent)
     val factsOverride: Map<String, String> = emptyMap(),
     val timeline: List<TimelineItem> = emptyList(),
     val priority: Int = 3,
@@ -74,7 +77,9 @@ data class Case(
 }
 
 data class Task(val taskId: String, val team: String, val watch: String?, val brief: String, val priority: Int,
-                val source: String, val state: String = "new") // new|accepted|declined|done
+                val source: String, val state: String = "new",  // new|accepted|declined|done
+                val caseId: String? = null,                      // the id the CC/HQ dashboards show (case_id, else watch)
+                val viaHq: Boolean = false)
 
 data class Alert(val kind: String, val id4: String, val cause: String) // stopped | very_close
 

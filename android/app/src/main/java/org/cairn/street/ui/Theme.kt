@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,4 +90,52 @@ fun trendWord(t: Int) = when (t) { 1 -> "▲ warmer"; -1 -> "▼ colder"; else -
 @Composable
 fun Bars(n: Int) = Row(verticalAlignment = Alignment.Bottom) {
     for (i in 1..4) { Box(Modifier.padding(end = 2.dp).width(5.dp).height((6 + i * 4).dp).background(if (i <= n) C.radio else C.surfaceHi)); }
+}
+
+/** Same case identity as the CC dashboard and HQ: "Case 4DD0 · Sinzig" (demo area). */
+const val AREA = "Sinzig"
+fun caseLabel(id: String) = "Case $id · $AREA"
+
+/** Hero chip: where the on-device Interpreter acted. Honest about the rules fallback. */
+@Composable
+fun InterpChip(source: String, ms: Long?, facts: String) {
+    val model = source == "model"
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.interpBg.copy(alpha = if (model) 0.55f else 0.25f))
+        .border(1.dp, if (model) C.interp else C.srcRule, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(if (model) "Interpreted on this phone · offline" + (ms?.let { " · %.1f s".format(it / 1000.0) } ?: "") else "Rules fallback (no model)",
+            color = if (model) C.interpText else C.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        if (facts.isNotBlank()) Text(facts, color = C.text, fontSize = 14.sp)
+    }
+}
+
+fun victimFactsLine(f: org.cairn.street.logic.VictimFacts) = buildList {
+    add("Answer: ${f.answer}")
+    if (f.trapped != "unknown") add("Trapped: ${f.trapped}")
+    if (f.injury.isNotEmpty()) add("Hurt: ${f.injury.joinToString()}")
+    if (f.others_present > 0) add("+${f.others_present} with them")
+    add("Distress: ${f.distress}")
+    if (f.needs_human) add("needs a human")
+}.joinToString(" · ")
+
+fun reportFactsLine(r: org.cairn.street.logic.RescuerReport) = buildList {
+    add("People: ${r.people}")
+    r.location_text?.let { add(it) }
+    if (r.injury.isNotEmpty()) add("Hurt: ${r.injury.joinToString()}")
+    if (r.hazards.isNotEmpty()) add("Hazards: ${r.hazards.joinToString()}")
+    if (r.needs.isNotEmpty()) add("Needs: ${r.needs.joinToString()}")
+    add("Urgency: ${r.urgency}")
+}.joinToString(" · ")
+
+/** Large play button for a victim voice clip (no transcript: played by the rescuer). */
+@Composable
+fun ClipPlayButton(path: String, seconds: Double?) {
+    var playing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Button({
+        if (playing) { org.cairn.street.audio.Player.stop(); playing = false }
+        else { org.cairn.street.audio.Player.play(java.io.File(path)) { playing = false }; playing = true }
+    }, modifier = Modifier.fillMaxWidth().height(88.dp), shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = C.talk, contentColor = Color.Black)) {
+        Text((if (playing) "■  Stop" else "▶  Play victim's voice") + (seconds?.let { " · %.1f s".format(it) } ?: ""),
+            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+    }
 }

@@ -166,25 +166,26 @@ class Node(private val ctx: Context) {
     fun modelSelfTest() = scope.launch(Dispatchers.Default) {
         val cases = Json.parseToJsonElement(ctx.assets.open("interpreter_cases.json").bufferedReader().readText()).jsonObject
         var pass = 0; var total = 0; val lat = mutableListOf<Long>()
-        fun check(label: String, out: JsonObject, expect: JsonObject) {
+        var vPass = 0
+        fun check(label: String, out: JsonObject, case: JsonObject) {
             total++
-            val bad = expect.filter { (k, v) -> out[k] != v }
-            if (bad.isEmpty()) pass++ else L.i("selftest FAIL $label: ${bad.keys.joinToString { "$it=${out[it]} want ${expect[it]}" }}")
+            val bad = CaseMatch.mismatches(out, case)
+            if (bad.isEmpty()) { pass++; if (label.startsWith("victim")) vPass++ } else L.i("selftest FAIL $label: ${bad.joinToString { "$it=${out[it]}" }} (case ${case["expect"]})")
         }
         for (c in cases["victim"]!!.jsonArray) {
             val o = c.jsonObject; val t0 = System.currentTimeMillis()
             val out = interpreter.victim(o["asked"]?.jsonPrimitive?.contentOrNull, o["transcript"]!!.jsonPrimitive.content, o["lang_hint"]?.jsonPrimitive?.contentOrNull).toJson()
             lat += System.currentTimeMillis() - t0
-            check("victim '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o["expect"]!!.jsonObject)
+            check("victim '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o)
         }
         for (c in cases["rescuer"]!!.jsonArray) {
             val o = c.jsonObject; val t0 = System.currentTimeMillis()
             val out = interpreter.rescuer(o["transcript"]!!.jsonPrimitive.content).toJson()
             lat += System.currentTimeMillis() - t0
-            check("rescuer '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o["expect"]!!.jsonObject)
+            check("rescuer '${o["transcript"]!!.jsonPrimitive.content}' src=${out["source"]}", out, o)
         }
         lat.sort()
-        L.i("selftest DONE ${interpreter.javaClass.simpleName}: $pass/$total cases pass, latency median ${lat[lat.size / 2]} ms, max ${lat.last()} ms")
+        L.i("selftest DONE ${interpreter.javaClass.simpleName}: $pass/$total cases pass (victim $vPass/20, rescuer ${pass - vPass}/20), latency median ${lat[lat.size / 2]} ms, max ${lat.last()} ms")
     }
 
     // ---------------------------------------------------------------- discovery (S2/S3)
@@ -533,8 +534,12 @@ class Node(private val ctx: Context) {
                 calls.firstOrNull { it.name == "ask_victim" }?.let { a -> w?.let { store.mutate(it) { c -> c.copy(nextQuestion = a.str("question_id")) } } }
                 execute(w, calls, "coordinator", e.id)
             }
-            "task" -> showTask(Task(p["task_id"]!!.jsonPrimitive.content, p["team"]?.jsonPrimitive?.contentOrNull ?: "", p["watch"]?.jsonPrimitive?.contentOrNull,
-                p["brief"]?.jsonPrimitive?.contentOrNull ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2, "coordinator"))
+            "task" -> {
+                fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
+                val w = str("watch")?.takeIf { it.isNotBlank() }   // HQ team moves have watch:"" (no victim case)
+                showTask(Task(str("task_id") ?: return, str("team") ?: "", w, str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
+                    "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true)))
+            }
             "update" -> scope.launch {
                 db.updates().put(OfficialUpdate(p["update_id"]!!.jsonPrimitive.content, p["kind"]?.jsonPrimitive?.contentOrNull ?: "OFFICIAL",
                     p["text"]?.jsonPrimitive?.contentOrNull ?: "", p["source"]?.jsonPrimitive?.contentOrNull, p["expires_ts"]?.jsonPrimitive?.longOrNull))
@@ -623,33 +628,58 @@ class Node(private val ctx: Context) {
         cmd.send("clip", buildJsonObject { put("watch", id4); put("clip_id", clipId); put("dir", "victim"); put("duration_s", (dur * 10).toInt() / 10.0) })
         store.mutate(id4) { it.withEvent("Victim", "voice clip ${"%.1f".format(dur)} s", "sensor") }
         lastVictimClip.value = VictimClip(id4, clipId, f, null, null)
-        main.post { transcribeClip(id4, clipId, f) }
+        // No transcription: this phone's recognizer can't read recorded clips (tested). The rescuer plays it.
+        store.mutate(id4) { it.copy(lastClip = f.absolutePath, lastClipS = dur) }
+        alertSound()
     }
 
-    data class VictimClip(val id4: String, val clipId: String, val file: File, val transcript: String?, val facts: VictimFacts?)
+    data class VictimClip(val id4: String, val clipId: String, val file: File, val transcript: String?, val facts: VictimFacts?, val ms: Long? = null)
     val lastVictimClip = MutableStateFlow<VictimClip?>(null)
 
-    /** WAV → recognizer (EXTRA_AUDIO_SOURCE); if that fails, play on the speaker and use the mic (PHONE §6.6). */
+    /**
+     * Victim clip → text. This phone's recognizers ignore EXTRA_AUDIO_SOURCE (tested: even the phone's own recordings
+     * come back empty) and listen to the mic. So: start listening, then play the clip loudly on the speaker
+     * (media volume raised for the clip, restored after). PHONE §6.6 allows this speaker→mic fallback.
+     */
+    /** Debug (adb): re-run speech-to-text + Interpreter on a stored clip. */
+    fun debugTranscribe(clipId: String) {
+        val f = File(http.clipsDir, "$clipId.wav")
+        if (f.exists()) main.post { transcribeClip(clipId.substringBefore('-'), clipId, f) } else L.w("no clip $clipId")
+    }
+
     private fun transcribeClip(id4: String, clipId: String, f: File) {
         val lang = store.get(id4)?.lang
-        speech.listen(lang, {}, { text, err ->
-            if (text != null) onVictimTranscript(id4, clipId, f, text)
-            else {
-                L.i("stt from wav failed ($err), speaker→mic fallback")
-                speech.listen(lang, {}, { t2, e2 ->
-                    if (t2 != null) onVictimTranscript(id4, clipId, f, t2)
-                    else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e2)", "rule") }
-                })
-                Player.play(f)
-            }
-        }, wav = f)
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        val prev = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        fun restore() { runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, prev, 0) } }
+        val pieces = mutableListOf<String>()
+        var playing = true
+        fun session() {
+            speech.listen(lang, {}, { t, e ->
+                if (t != null) pieces += t
+                if (playing) { session(); return@listen }
+                Player.stop(); restore()
+                val all = pieces.joinToString(" ").trim()
+                L.i("clip stt: ${all.ifEmpty { "(nothing, $e)" }}")
+                if (all.isNotEmpty()) onVictimTranscript(id4, clipId, f, all)
+                else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e)", "rule") }
+            }, onReady = {
+                if (pieces.isEmpty() && !Player.isPlaying()) {
+                    runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC), 0) }
+                    Player.play(f) { playing = false; main.postDelayed({ speech.finish() }, 1200) }
+                }
+            })
+        }
+        session()
     }
 
     private fun onVictimTranscript(id4: String, clipId: String, f: File, text: String) = scope.launch {
         val c = store.get(id4)
+        val t0 = System.currentTimeMillis()
         val facts = interpreter.victim(c?.lastAskQid, text, c?.lang)
-        lastVictimClip.value = VictimClip(id4, clipId, f, text, facts)
-        store.mutate(id4) { it.copy(facts = facts, lastAskAnswer = if (it.lastAskAnswer == null && facts.answer != "unclear") facts.answer else it.lastAskAnswer)
+        val ms = System.currentTimeMillis() - t0
+        lastVictimClip.value = VictimClip(id4, clipId, f, text, facts, ms)
+        store.mutate(id4) { it.copy(facts = facts, factsLatencyMs = ms, lastAskAnswer = if (it.lastAskAnswer == null && facts.answer != "unclear") facts.answer else it.lastAskAnswer)
             .withEvent("Victim", "“$text”", "interpreter") }
         cmd.send("facts", facts.toJson().let { JsonObject(it + mapOf("watch" to JsonPrimitive(id4), "speaker" to JsonPrimitive("victim"), "transcript" to JsonPrimitive(text))) })
         if (!cmd.state.value.connected) runLocal(id4, CoordEvent.Facts(facts))
