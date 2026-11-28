@@ -40,6 +40,26 @@ Workflow: follow the **distil-hackathon** skill (`.claude/skills/distil-hackatho
   - Ranks a responsive victim above an unresponsive one with worse vitals.
   - Any tool argument not grounded in the input.
 
+### Results (Distil platform-trained; full log in `distil/coordinator/RUNLOG.md`)
+**The Distil platform-trained 4B matches or exceeds its teacher on every metric of our frozen 136-row task test set. We deploy the 2B on the laptop for speed.**
+- **2B speed:** measured ~6–13 s per decision on the M4 laptop (~14 s for the first live command-centre decision).
+- **4B speed:** about twice the size, so an estimated ~2× slower. Not measured locally.
+
+| Model (frozen test, n = 136) | Platform judge | Exact calls | Right tools | Priority | `request_human` recall | Hard-rule errors |
+|---|---|---|---|---|---|---|
+| Base Qwen3.5-2B (untrained) | 0.015 | 0.06 | 0.10 | 0.51 | 0.10 | 10% |
+| Base Qwen3.5-4B (untrained) | 0.074 | 0.08 | 0.08 | 0.77 | 0.09 | 16% |
+| Teacher `zai.glm-5.3-low-thinking` | 0.52 | 0.47 | 0.60 | 0.93 | 0.78 | 2.2% |
+| **Distil 2B** (`ce4003a0`, live on the laptop) | 0.69 | 0.69 | 0.73 | 0.90 | 0.91 | 0.7% |
+| **Distil 4B** (`84226151`) | 0.81 | 0.80 | 0.83 | 0.96 | 0.95 | 0.7% |
+
+Notes:
+- The 2B matches or exceeds its teacher on all metrics except priority (0.90 vs 0.93).
+- Platform judge = the Distil evaluation with the rubric in `distil/coordinator/job_description.json`. The other columns come from `distil/coordinator/score_coord.py`.
+- Teacher figures are the means of its runs.
+- The test set has no `released` events, so `resume_autopilot` is not measured.
+- Untrained bases were run locally with Q4_K_M. The students' scores come from the platform's predictions; a local Q4_K_M check of the 2B on 33 rows was in line with them.
+
 ## Model B: Interpreter (phone, ~0.8B; also try 1.7B). Priority P2 (phone task S12; rule-v1 in S9 has the same JSON)
 - **Job:** one transcribed utterance becomes a JSON object with fixed values. **Two task families** (one model, selected by `speaker`):
   1. **Victim reply** (PHONE §7.1). Input `{"asked":"<question_id>|null","speaker":"victim","transcript":"...","lang_hint":"de|en|ar|null"}`. Output `{"answer":"yes|no|unclear","trapped":"yes|no|unknown","injury":["head|leg|arm|bleeding|breathing|other"],"others_present":0,"conscious":"yes|no|unknown","distress":"low|med|high","lang":"de|en|ar|other","needs_human":false}`
