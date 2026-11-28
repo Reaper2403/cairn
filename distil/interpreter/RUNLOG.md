@@ -38,3 +38,9 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 ## 2026-11-28: test sets
 - 6 hand-written gold test rows in `test.jsonl` (separate from the 6 train seeds): ARE_YOU_HURT with 3 injuries, hedged BREATHING_OK, grandmother not waking (needs_human), electrical+water, empty garage (people 0), garbled rescuer.
 - Root v4 `79c49bbb-172e-40f7-a38a-07a2e5eb2532`. Priced: dev test set 120 rows **$0.24**; sealed set 60 rows **$0.12**. Not started.
+- Dev `18b9e192` ($0.24): 177 rows (171 generated + 6 hand), QC 5% flagged, mix 66/34. Sealed `1804572d` ($0.12): 106 rows, 3% flagged.
+- **Review of 18 dev rows with the user:** 15 correct; fixed #13 (location reordered) and #7 (partly inaudible → needs_human true) by hand; #16 kept.
+- **User decision:** victim `injury` lists injuries of anyone mentioned ("my husband is bleeding" → bleeding). Added to the prompt.
+- Root v5 `390e2add-ae96-4a40-9ec2-00e3e8d9d359` = seeds + 177-row dev test + current prompt.
+- Sealed draft: 98 rows after removing any transcript also in dev (incl. the 6 hand rows) → 60 sampled (36 victim / 24 rescuer) in `sealed/sealed_draft.jsonl`. To be labelled by the user and hashed before training.
+- Teacher evaluation priced: **$1.90 per run**.
