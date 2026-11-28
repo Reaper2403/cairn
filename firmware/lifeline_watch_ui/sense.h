@@ -160,6 +160,7 @@ static void gestureUpdate() {
   if (max(gwRev[R], gwRev[P]) < WRIST_MIN_REVERSALS) return;   // not a deliberate back-and-forth
   if (!answerGesturesActive()) return;                          // answers only on ASK / CHECK / MOVE_IF_HEAR
   float eR = gwE[R], eP = gwE[P], eO = gwE[O];
+  Serial.printf("DBG,gwin,ex=%.0f,ey=%.0f,ez=%.0f,rev=%d/%d/%d\n", gwE[0] / 1000, gwE[1] / 1000, gwE[2] / 1000, gwRev[0], gwRev[1], gwRev[2]);
   float rRoll = eR / max(1.f, max(eP, eO)), rPitch = eP / max(1.f, max(eR, eO));
   int lbl; float conf;
   if (rRoll >= WRIST_AXIS_RATIO) { lbl = G_YES; conf = constrain(0.5f + 0.15f * (rRoll - WRIST_AXIS_RATIO), 0.5f, 0.95f); }

@@ -127,3 +127,21 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def gesture_trial(b, n=10, wait=12):
+    """W7: open ASK (wrist only) n times; the wearer answers each with the gesture asked for. Prints DBG,gwin energies."""
+    got = []
+    for i in range(n):
+        b.send("CLEAR")
+        b.send(f"ASK,ARE_YOU_OK,2,Q{i + 1}")
+        ans = "timeout"
+        for line in b.lines(wait):
+            if line.startswith("DBG,gwin"):
+                print(f"  Q{i + 1} {line}")
+            if line.startswith("EVT,answer,ARE_YOU_OK,"):
+                ans = line.split(",")[3]
+                break
+        got.append(ans)
+        time.sleep(1.5)
+    return got
