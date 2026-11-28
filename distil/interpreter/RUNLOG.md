@@ -108,3 +108,13 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - `data/train-v2-2076.jsonl` = v1 + top-up 1, cleaned → dataset `ff79e7cd-21da-4bd8-afa5-aa11d5d26025` → student `4e2e38b3` (0.8B).
 - `data/SHA256` hashes both. Raw platform downloads stay in `runs/` (git-ignored).
 - `sealed/sealed_draft.jsonl` = sealed set draft (60), not yet labelled by the user.
+
+## 2026-11-28: training 2 result (top-up 1, 2076 rows)
+| model on frozen dev (177) | bench | exact | NH recall | invent | platform judge |
+|---|---|---|---|---|---|
+| student 1 Qwen3.5-0.8B (1511 rows) | 0.936 | 0.61 | 0.92 | 0.08 | 0.908 |
+| **student 2 Qwen3.5-0.8B (2076 rows)** `4e2e38b3` | **0.942** | 0.63 | 0.93 | **0.06** | 0.918 |
+| gemini-4-neon | 0.942 | 0.67 | 0.95 | 0.10 | – |
+| teacher round 2 | 0.965 | 0.75 | 0.97 | 0.07 | 0.937 |
+- Top-up helped modestly (+0.006 bench, +0.010 judge); victim 0.937 → 0.945. Student 2 now matches Gemini and invents values less often than Gemini.
+- Infra: at 18:48 iCloud moved the project into iCloud Drive and broke all worktrees; the project now lives at ~/Developer/BBH 2026 (~/Documents/BBH 2026 is a link). No commits lost; git-ignored runs/ and .venv were rebuilt.
