@@ -13,7 +13,7 @@ import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from . import audit, config, db, neon, sources, tools_ch
 
@@ -52,6 +52,15 @@ def hq_state() -> dict:
 @app.get("/api/hq_state")
 def get_state():
     return hq_state()
+
+
+@app.get("/api/maps_config.js")
+def maps_config():
+    """Browser Maps key from .env (GOOGLE_MAPS_KEY) for the local dashboard; only used when config.js left it empty."""
+    import os
+    k = os.environ.get("GOOGLE_MAPS_KEY", "")
+    js = f"if (!window.CAIRN_MAPS_KEY) window.CAIRN_MAPS_KEY = {json.dumps(k)};" if k else "/* no GOOGLE_MAPS_KEY in .env */"
+    return Response(js, media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/valley")
