@@ -82,3 +82,17 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - **Data correction after freeze (reviewer audit):** 1 dev victim row (`ARE_YOU_TRAPPED`, "ich äh [inaudible] nein... irgendwas kracht") had no `lang_hint` key → added `"lang_hint": null` (spec: key always present). Labels unchanged. Re-hashed `FROZEN.sha256`; train dataset re-uploaded as `f09e549c-0f0a-4eae-bae6-124485b4c568` with the corrected test split. Generation prompt + validator already require the key; clean train set has 0 victim rows without it; sealed draft 0.
 - **Gemini baseline on frozen dev:** gemini-4-neon (default thinking, 8192 tokens) **0.942**, exact 0.667, NH recall 0.95, invent 0.10, victim 0.928 / rescuer 0.968. 2/177 rows did not finish cleanly (scored as failures). Run started before the lang_hint fix (that one row had no lang_hint in its input).
 - Trainings started on `f09e549c`: Qwen3.5-0.8B `3b2fad72-0206-4035-8ad9-eecff1b471f8`, Qwen3-1.7B `c8ed43b5-c260-49a6-951e-87156133baf5`.
+
+## 2026-11-28: training 1 (1511 rows, 2 epochs, batch 4x4, lr 2e-4)
+| model on frozen dev (177) | bench | exact | NH recall | invent | platform judge |
+|---|---|---|---|---|---|
+| Qwen3.5-0.8B untuned | 0.565 | 0.00 | 0.56 | 0.80 | 0.150 |
+| Qwen3-1.7B untuned | – | – | – | – | 0.396 |
+| **student Qwen3.5-0.8B** `3b2fad72` | **0.936** | 0.61 | 0.92 | 0.08 | 0.908 |
+| student Qwen3-1.7B `c8ed43b5` | 0.935 | 0.54 | 0.93 | 0.09 | 0.904 |
+| gemini-4-neon | 0.942 | 0.67 | 0.95 | 0.10 | – |
+| teacher round 2 (mean) | 0.965 | 0.75 | 0.97 | 0.07 | 0.937 |
+- 1.7B gives nothing over 0.8B → keep 0.8B (phone target).
+- Error analysis (0.8B wrong where the teacher is right in both runs): distress 12, needs_human 10, answer 9, injury 6 (invented: leg for "water to the hip", bleeding for "smoke scratches my throat"), trapped 5. Concentrated in Arabic replies (only 66 Arabic train rows), hedged replies, calm child mentions.
+- Planned top-up 1 (one change): +500 rows from a `hard_case` mutator (Arabic yes/no replies, hedged/contradicting, no-injury danger talk, calm child mention, pinned/bleeding distress, partial rescuer conditions).
+- **Storage warning:** the repo is in iCloud-synced ~/Documents with 11 GB free; macOS evicts files ("dataless"), and reads can come back empty (seen twice: test.jsonl, a preds file). Scripts now assert files are non-empty where it matters.
