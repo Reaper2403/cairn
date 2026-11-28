@@ -280,7 +280,8 @@
       LIVE.status === 'ok' ? 'Incl. 1 live post (cc-5 Sinzig, real CAIRN feed' + (MOCK ? ', mock file' : '') + '); other posts simulated.' : 'All figures simulated · live feed for cc-5 offline.';
     const p1 = S.per.reduce((a, x, i) => a + (i === LIVE_IDX ? x.p1 : 0), 0) + S.open.filter((v) => v.pr === 1 && !v.live).length, live = S.per.filter((x) => x.on).length;
     const cur = { t: S.t, loc: S.seen.length, p1, c5, ev: S.ev };
-    if (hist.length && S.t < hist[hist.length - 1].t) hist.length = 0;
+    if (hist.length && (S.t < hist[hist.length - 1].t || hist[hist.length - 1].live !== !!S.live)) hist.length = 0;  // never mix sim and live history
+    cur.live = !!S.live;
     if (!hist.length || S.t - hist[hist.length - 1].t > 1) hist.push(cur);
     $('k-loc').textContent = fmtN(cur.loc); $('d-loc').textContent = delta(cur.loc, 'loc', S.t, fmtN);
     $('k-p1').textContent = p1; $('d-p1').textContent = delta(p1, 'p1', S.t, String);
