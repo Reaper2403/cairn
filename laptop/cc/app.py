@@ -515,7 +515,7 @@ class Hub:
                     dec[v["autonomy"]] += 1
         g = self.globalsvc
         return {"schema": "cairn.hq.v1", "site": config.SITE, "ts": int(now), "uplink": bool(g and g.uplink),
-                "kpis": {"located": len(cases), "p1_open": sum(1 for c in cases if c.get("priority") == 1 and c.get("state") == "open"),
+                "kpis": {"located": len(cases), "p1_open": sum(1 for c in cases if c.get("priority") == 1 and c.get("state") not in ("reached", "closed")),
                          "reached_5min_pct": round(100 * len(fast) / len(contacted)) if contacted else 0,
                          "events_total": int(self.store.kv_get("chdb_version", 0)),
                          "teams_free": sum(1 for t in self.store.all("team") if t.get("status") == "free"),
