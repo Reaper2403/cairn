@@ -31,7 +31,7 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] Watch wired in as a victim channel **via the phone** (S2, S4, S5, S7, S8; `rescuer.py` only for bench tests); flow: escalation → Link → `ASK,ARE_YOU_TRAPPED` → wrist/touch YES → `brief_team`
 
 **P1: main track**
-- [ ] Coordinator Distil task: `laptop/cc/tools.json` (C3), input/events per COMMAND §7.1/§7.1a, system prompt, 3 seed conversations, test set (~120) → teacher rounds → train 4B (laptop) + 2B (phone) (start early; train during breaks)
+- [x] Coordinator Distil task: `laptop/cc/tools.json` (C3), input/events per COMMAND §7.1/§7.1a, system prompt, 3 seed conversations, test set (~120) → teacher rounds → train 4B (laptop) + 2B (phone) (start early; train during breaks)
 - [ ] Swap the rule fallback for `llama-server` (C5); scores base vs. student vs. teacher vs. Gemini Neon (C13)
 - [ ] First model running locally Saturday evening (dry run of merge/convert)
 
