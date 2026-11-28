@@ -63,4 +63,4 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - Disk: internal ~18 GB free; big files on the SD card (`CLAUDE.md`).
 
 **Global HQ layer (`docs/layers/GLOBAL.md`, FROZEN; built last):**
-- [ ] G0 dashboard: risk zones, Situation card, Edge model health, missing-persons concept · [ ] G1 HQ API skeleton · [ ] G2 ClickHouse query tools · [ ] G3 Neon fusion loop · [ ] G4 sources (Tavily PDFs/images) · [ ] G5 approve + overlay · [ ] G6 audit sampler · [ ] G7 review + Distil top-up export · [ ] G8 (opt, needs COMMAND change) hq_outbox
+- [x] G0 dashboard: risk zones, Situation card, Edge model health, missing-persons concept · [x] G1 HQ API skeleton · [x] G2 ClickHouse query tools · [x] G3 Neon fusion loop · [x] G4 sources (Tavily PDFs/images) · [x] G5 approve + overlay · [x] G6 audit sampler · [x] G7 review + Distil top-up export · [ ] G8 (opt, needs COMMAND change) hq_outbox

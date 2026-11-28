@@ -4,24 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAIRN Global View</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=7">
 <script src="config.example.js"></script>
 <script src="config.js"></script>
+<script src="http://localhost:8010/api/maps_config.js"></script>
 <script src="https://www.gstatic.com/charts/loader.js"></script>
 </head>
 <body>
+<div id="banner" class="banner">EXERCISE</div>
 <header>
-  <div class="brand">CAIRN <span class="sub">Global view · Ahr valley · HQ</span></div>
+  <div class="brand">CAIRN <span class="sub">Regional HQ · Ahr valley flood</span></div>
   <div class="badge">Simulated data</div>
+  <div class="search"><input id="q" type="search" placeholder="Case ID or place" aria-label="Find a case or a place" autocomplete="off"><div id="qres" class="qres"></div></div>
   <div class="clock"><span id="simclock">--:--</span> <span class="muted">replay · 60×</span></div>
 </header>
 
 <section class="kpis">
-  <div class="kpi"><label>People located</label><b id="k-loc">0</b><em id="d-loc"></em></div>
-  <div class="kpi alarm"><label><i class="sym tri"></i>P1 open</label><b id="k-p1">0</b><em id="d-p1"></em></div>
-  <div class="kpi"><label>Reached within 5 min</label><b id="k-c5">0%</b><em id="d-c5"></em></div>
-  <div class="kpi"><label>Events synced to HQ</label><b id="k-ev">0</b><em id="d-ev"></em></div>
-  <div class="kpi"><label>Posts with uplink</label><b id="k-posts">0/5</b><em id="d-posts"></em></div>
+  <div class="kpi"><label>Located</label><b id="k-loc">0</b><em id="d-loc"></em></div>
+  <div class="kpi alarm"><label><i class="sym tri"></i>Life-threatening (P1)</label><b id="k-p1">0</b><em id="d-p1"></em></div>
+  <div class="kpi"><label title="Share of located victims whose first contact (an answer on the watch) came within 5 min of being found">First contact within 5 min</label><b id="k-c5">0%</b><em id="d-c5"></em></div>
+  <div class="kpi"><label>Changes in last 15 min</label><b id="k-ev">0</b><em id="d-ev"></em></div>
+  <div class="kpi"><label>Posts in contact with HQ</label><b id="k-posts">0/5</b><em id="d-posts"></em></div>
 </section>
 <p id="foot" class="foot"></p>
 
@@ -30,25 +33,26 @@
     <div id="map"></div>
     <canvas id="base"></canvas>
     <canvas id="overlay"></canvas>
-    <div class="legend">
-      <span><i class="sym tri"></i>P1</span><span><i class="sym dia"></i>P2</span><span><i class="sym cir"></i>P3</span>
-      <span><i class="ring"></i>Post, synced</span><span><i class="ring off"></i>Post, offline</span><span><i class="sym sq"></i>Rescue team</span><span>White outline = live case</span><span><i class="sym hatch"></i>Risk zone</span>
+    <div id="ticker" class="ticker" aria-live="polite"></div>
+    <div class="legend" title="Life-threatening / urgent / stable · command post · rescue team (illustrative position) · danger zone">
+      <span><i class="sym tri"></i>P1</span><span><i class="sym dia"></i>P2</span><span><i class="sym cir"></i>P3</span><span><i class="ring"></i>Post</span><span><i class="sym sq"></i>Team</span><span><i class="sym hatch"></i>Danger zone</span>
+      <label class="inset-tg"><input type="checkbox" id="insettg"> Sinzig close-up</label>
     </div>
   </div>
 
   <aside>
     <div class="card">
-      <h3>Command posts</h3>
+      <h3>Command posts <span class="muted">most severe first · click for cases</span></h3>
       <div id="postlist"></div>
     </div>
     <div class="card plan">
-      <h3>Situation · Gemini <span class="muted" id="hqmode">simulated</span></h3>
+      <h3>AI assessment <span class="muted" id="hqmode">simulated</span><span class="credit">powered by Gemini</span></h3>
       <p id="situation"></p>
       <p id="sources"></p>
       <ol id="plan"></ol>
     </div>
     <details class="card concept">
-      <summary>Missing-person matching · concept <span class="muted">(not running)</span></summary>
+      <summary>Missing-person matching <span class="muted">· concept demo · not running · fictional names</span></summary>
       <ul>
         <li><b>Inquiry #F-001</b> · "Erika Musterfrau", 80–89, walker → case 4DD3 at cc-5 (age band, mobility aid, area) · conf. 0.62</li>
         <li><b>Inquiry #F-002</b> · "Max Mustermann", 30–39 → case S-031 at cc-3 (area, language) · conf. 0.41</li>
@@ -60,24 +64,29 @@
 
 <section class="charts">
   <div class="card"><h3>Is the caseload growing?</h3><div id="c-area" class="chart"></div></div>
-  <div class="card"><h3>Are we reaching people fast enough?</h3><div id="c-hist" class="chart"></div></div>
-  <div class="card health"><h3>Edge model health <span class="muted" id="healthmode">HQ review of post decisions · last 2 h · simulated</span></h3><div id="health"></div></div>
+  <div class="card"><h3>Are we reaching people fast enough? <span class="muted"><i class="lg in"></i>within 5-min target <i class="lg out"></i>later</span></h3><div id="c-hist" class="chart"></div></div>
+  <div class="card health"><h3>Check of the posts' AI decisions <span class="muted" id="healthmode">HQ review of post decisions · last 2 h · simulated</span></h3><div id="health"></div></div>
 </section>
 
 <section class="bottom">
-  <div class="card strip">
-    <div class="stat"><label>Data layer</label><span>ClickHouse Cloud</span></div>
-    <div class="stat"><label>Ingest</label><canvas id="spark" width="160" height="28"></canvas><b id="ingestnow">0</b></div>
-    <div class="stat"><label>Rows</label><b id="rows">0</b></div>
-    <div class="stat"><label>Query</label><b id="qms">0 ms</b></div>
-    <details><summary>SQL</summary><pre id="sql"></pre></details>
-  </div>
+  <details class="card strip"><summary>Technical details</summary>
+    <div class="stats">
+      <div class="stat"><label>Data</label><span>synced from the posts</span></div>
+      <div class="stat"><label>Updates/s</label><canvas id="spark" width="160" height="28"></canvas><b id="ingestnow">0</b></div>
+      <div class="stat"><label>Records</label><b id="rows">0</b></div>
+      <div class="stat"><label>Refresh</label><b id="qms">0 ms</b></div>
+    </div>
+    <pre id="sql"></pre>
+  </details>
   <div class="card tl">
     <button id="play" aria-label="Play or pause">❚❚</button>
     <div class="tlbody"><canvas id="sched"></canvas><input id="scrub" type="range" min="0" max="360" step="0.1" value="0" aria-label="Timeline"></div>
   </div>
 </section>
-<script src="sim.js"></script>
-<script src="hq.js"></script>
+<aside id="drawer" class="drawer" aria-label="Case details"></aside>
+<script>
+  // cache-busting: always load the current dashboard code (the static server sends no cache headers)
+  ['sim.js', 'hq.js'].forEach((f) => document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>'));
+</script>
 </body>
 </html>

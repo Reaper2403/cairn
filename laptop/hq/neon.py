@@ -1,0 +1,229 @@
+"""G3: Gemini Neon situation fusion (GLOBAL §4). Function calling with automatic calling OFF; HQ drives the tool loop."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+
+from . import ch, config, db, sources, tools_ch, validator
+
+FUNCS = json.loads((config.HQ_DIR / "schemas" / "fusion_functions.json").read_text())
+QUERY_NAMES = {f["name"] for f in FUNCS["query_tools"]}
+SYSTEM = """You are the head-of-operations analyst at CAIRN's regional HQ for the Ahr valley flood (Kreis Ahrweiler).
+Command posts cc-1..cc-5 each triage their own streets with a small offline model and sync to HQ when their uplink is up.
+Your job: reason ACROSS posts, official documents and images, and propose actions for humans to approve.
+
+Work like this:
+1. Call the query tools (posts_overview, data_age, team_status, cases_in_area, trend) to read the valley state. Never guess numbers.
+2. Read the attached sources (official bulletins, PDFs, flood-extent images; each has a source id like s1).
+3. Output at most 5 proposals, most important first, with the output functions (risk_zone, reprioritise, preposition, blind_spot),
+   then call situation_summary exactly once.
+
+Rules (proposals that break them are rejected):
+- Every proposal cites numbers from tool results or a source id. water/fire/gas zones need at least one source id.
+- If a post's data_age is above 30 min (or it never synced), say "stale" when you mention it.
+- Outlook is about hazards only. Never promise a rescue or arrival time to anyone.
+- Never lower a priority. reprioritise only raises open cases to P1 or P2 (use case ids returned by cases_in_area).
+- Polygons: 3-20 [lat,lng] points inside lat 50.48-50.61, lng 6.93-7.36, not self-intersecting. Prefer shapes taken from an
+  uploaded flood-extent map (use its stated geo-reference) over invented shapes.
+- Posts marked simulated are part of the exercise; treat their data like any other but do not invent data for them.
+- A post with live_feed=true (Sinzig) is CONNECTED right now with fresh data: never call it stale or out of contact.
+  Say "connected", not "live"; call the simulated posts "the simulated posts", never "live posts".
+- Be concise; operators read this under stress.
+- Write for a civil-protection duty officer, not an engineer: name posts by place ("Altenahr", "Bad Neuenahr-Ahrweiler"),
+  never "cc-1"; say "life-threatening (P1)", "urgent (P2)", "no contact for 40 min", "awaiting a decision", "no movement
+  for 30 min"; never use field names (still_long, needs_human, uplink, events/min). Cite sources as [s1]."""
+
+_lock = threading.Lock()
+STATUS = {"model": config.GEMINI_MODEL, "available": None, "last_error": None, "last_run_ts": None, "running": False}
+
+
+_client = {}
+
+
+def client():
+    """One cached client: the SDK closes its HTTP client when a Client object is garbage-collected."""
+    from google import genai
+    if "c" not in _client:
+        key = os.environ.get("GEMINI_API_KEY")
+        if not key:
+            raise RuntimeError("GEMINI_API_KEY not set")
+        _client["c"] = genai.Client(api_key=key)
+    return _client["c"]
+
+
+def declarations(funcs: list[dict]):
+    from google.genai import types
+    return [types.FunctionDeclaration(name=f["name"], description=f["description"], parameters_json_schema=f["parameters"]) for f in funcs]
+
+
+THINKING = {"level": "low"}   # keeps each request inside the 60 s timeout; set to None if the model rejects it
+
+
+def gen_config(funcs, system: str, temperature: float = config.NEON_TEMPERATURE):
+    from google.genai import types
+    extra = {"thinking_config": types.ThinkingConfig(thinking_level=THINKING["level"])} if THINKING["level"] else {}
+    return types.GenerateContentConfig(**extra,
+        system_instruction=system, temperature=temperature, tools=[types.Tool(function_declarations=declarations(funcs))],
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="AUTO")),
+        http_options=types.HttpOptions(timeout=config.NEON_TIMEOUT_S * 1000))
+
+
+def _plain(v):
+    """proto/MapComposite → plain JSON types."""
+    if isinstance(v, dict) or hasattr(v, "items"):
+        return {k: _plain(x) for k, x in dict(v).items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, float) and v.is_integer() and abs(v) < 1e9:
+        return v  # keep floats (coordinates); ints are fixed per field below
+    return v
+
+
+def _ints(name: str, a: dict) -> dict:
+    for k in ("to_priority", "minutes"):
+        if isinstance(a.get(k), float) and a[k].is_integer():
+            a[k] = int(a[k])
+    return a
+
+
+def log_cloud(kind_payload: dict, model_version: str) -> None:
+    """Mirror HQ decisions to ClickHouse Cloud (kind hq_decision, site hq)."""
+    try:
+        v = int(time.time() * 1000)
+        ch.insert([{"site": config.HQ_SITE, "event_id": uuid.uuid4().hex, "ts": time.time(), "node": "hq", "case_id": "", "kind": "hq_decision",
+                    "payload": json.dumps(kind_payload, default=str, ensure_ascii=False), "source": "gemini", "model_version": model_version, "version": v}])
+    except Exception as e:  # logging must never break the loop
+        STATUS["last_error"] = f"cloud log: {e!r}"[:200]
+
+
+def _context(v: dict) -> tuple[str, dict]:
+    posts = {s: {"name": p["name"], "lat": p["lat"], "lng": p["lng"], "simulated": p["simulated"]} for s, p in config.POSTS.items()}
+    active = db.rows("SELECT id, hazard, level, outlook, polygon FROM risk_zone WHERE status='approved'")
+    openp = db.rows("SELECT id, type, args FROM proposal WHERE status='pending' ORDER BY created_ts DESC LIMIT 10")
+    txt = {"valley_bbox": config.BBOX, "posts": posts, "now_local": time.strftime("%H:%M"),
+           "approved_risk_zones": [{"id": z["id"], "hazard": z["hazard"], "level": z["level"], "outlook": z["outlook"], "polygon": json.loads(z["polygon"])} for z in active],
+           "open_proposals": [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"])} for p in openp]}
+    stale = {s for s, p in v["posts"].items() if p["last_sync_age_min"] is None or p["last_sync_age_min"] > config.STALE_MIN}
+    ctx = {"posts": v["posts"], "cases": {(c["post"], c["id"]): c for c in v["cases"]}, "stale": stale, "sources": set()}
+    return json.dumps(txt, ensure_ascii=False), ctx
+
+
+def _store(name: str, a: dict, run_id: str, rank: int) -> str:
+    now = time.time()
+    if name == "risk_zone":
+        for z in db.rows("SELECT * FROM risk_zone WHERE status IN ('proposed','approved') AND hazard=?", (a["hazard"],)):
+            if validator.zone_overlap(json.loads(z["polygon"]), a["polygon"]) > 0.5:   # duplicate: merge into it
+                if z["status"] == "proposed":
+                    db.ex("UPDATE risk_zone SET polygon=?, level=?, outlook=?, rationale=?, sources=?, confidence=? WHERE id=?",
+                          (json.dumps(a["polygon"]), a["level"], a["outlook"], a["rationale"], json.dumps(a["sources"]), a["confidence"], z["id"]))
+                    db.ex("UPDATE proposal SET args=?, rationale=?, confidence=?, sources=?, run_id=?, rank=? WHERE id=?",
+                          (json.dumps(a), a["rationale"], a["confidence"], json.dumps(a["sources"]), run_id, rank, z["proposal_id"]))
+                return z["proposal_id"]
+        pid, zid = db.new_id("p-"), db.new_id("z-")
+        db.ex("INSERT INTO risk_zone VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (zid, pid, json.dumps(a["polygon"]), a["hazard"], a["level"], a["outlook"],
+                                                                         a["rationale"], json.dumps(a["sources"]), a["confidence"], "proposed", now, None))
+        a = dict(a, zone_id=zid)
+        db.ex("INSERT INTO proposal VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (pid, run_id, name, None, json.dumps(a), a["rationale"], a["confidence"],
+                                                                        json.dumps(a["sources"]), "pending", now, None, rank))
+        return pid
+    key = validator.proposal_key(name, a)
+    for p in db.rows("SELECT * FROM proposal WHERE status='pending' AND type=?", (name,)):
+        if validator.proposal_key(name, json.loads(p["args"])) == key:
+            db.ex("UPDATE proposal SET args=?, rationale=?, confidence=?, run_id=?, rank=? WHERE id=?",
+                  (json.dumps(a), a.get("reason", ""), a.get("confidence"), run_id, rank, p["id"]))
+            return p["id"]
+    pid = db.new_id("p-")
+    db.ex("INSERT INTO proposal VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (pid, run_id, name, a.get("post") or a.get("to_post"), json.dumps(a), a.get("reason", ""),
+                                                                    a.get("confidence"), json.dumps(a.get("sources") or []), "pending", now, None, rank))
+    return pid
+
+
+def run_fusion(trigger: str = "manual") -> dict:
+    """One situation-fusion run. Returns a summary dict; everything is logged to hq.sqlite and ClickHouse (kind hq_decision)."""
+    from google.genai import types
+    if not _lock.acquire(blocking=False):
+        return {"ok": False, "error": "a fusion run is already in progress"}
+    STATUS["running"] = True
+    t0 = time.time()
+    run_id = db.new_id("fu-")
+    trace, accepted, rejected, summary = [], [], [], None
+    try:
+        v = tools_ch.valley(fresh=True)
+        ctx_text, ctx = _context(v)
+        src_parts, src_list = sources.parts_for_neon()
+        ctx["sources"] = {s["id"] for s in src_list}
+        user_parts = [types.Part.from_text(text="Static context (JSON):\n" + ctx_text),
+                      types.Part.from_text(text="Sources (JSON list; each is attached below in the same order):\n" + json.dumps(src_list, ensure_ascii=False))]
+        user_parts += src_parts
+        user_parts.append(types.Part.from_text(text=f"Trigger: {trigger}. Assess the valley now and propose."))
+        contents = [types.Content(role="user", parts=user_parts)]
+        cfg = gen_config(FUNCS["query_tools"] + FUNCS["output_functions"], SYSTEM)
+        cli = client()
+        n_out = 0
+        for rnd in range(config.MAX_TOOL_ROUNDS):
+            r0 = time.time()
+            resp = cli.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
+            STATUS["available"] = True
+            calls = list(resp.function_calls or [])
+            trace.append({"round": rnd, "latency_ms": int((time.time() - r0) * 1000), "text": (resp.text or "")[:2000] if not calls else None,
+                          "calls": [{"name": c.name, "args": _plain(c.args or {})} for c in calls]})
+            if not calls:
+                break
+            contents.append(resp.candidates[0].content)
+            parts = []
+            for c in calls:
+                args = _ints(c.name, _plain(c.args or {}))
+                if c.name in QUERY_NAMES:
+                    try:
+                        out = tools_ch.TOOLS[c.name](**args)
+                    except Exception as e:
+                        out = {"error": f"{type(e).__name__}: {e}"[:300]}
+                    trace[-1].setdefault("results", []).append({"name": c.name, "bytes": len(json.dumps(out, default=str))})
+                else:
+                    verdict, clean = validator.validate(c.name, args, ctx)
+                    if verdict == "ok" and c.name != "situation_summary" and n_out >= config.MAX_PROPOSALS:
+                        verdict = "rejected:max_5_proposals"
+                    if verdict == "ok" and c.name == "situation_summary":
+                        summary = clean["text"]
+                        out = {"accepted": True}
+                    elif verdict == "ok":
+                        n_out += 1
+                        pid = _store(c.name, clean, run_id, n_out)
+                        accepted.append({"name": c.name, "id": pid, "args": clean})
+                        out = {"accepted": True, "proposal_id": pid}
+                    else:
+                        rejected.append({"name": c.name, "verdict": verdict, "args": args})
+                        out = {"accepted": False, "reason": verdict, "hint": "fix and call again, or skip"}
+                parts.append(types.Part.from_function_response(name=c.name, response=_plain(out) if isinstance(out, dict) else {"result": out}))
+                if getattr(c, "id", None):
+                    parts[-1].function_response.id = c.id
+            contents.append(types.Content(role="user", parts=parts))
+        if summary:   # stamp the data snapshot the AI saw, so the dashboard can show the same figures and their age
+            db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id, "data_ts": v["ts"],
+                                  "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
+                                  "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()}})
+        if accepted or summary:   # the new assessment replaces older open proposals that it did not re-confirm
+            db.ex("UPDATE proposal SET status='superseded', decided_ts=? WHERE status='pending' AND run_id != ?", (time.time(), run_id))
+            db.ex("UPDATE risk_zone SET status='superseded', decided_ts=? WHERE status='proposed' AND proposal_id IN "
+                  "(SELECT id FROM proposal WHERE status='superseded')", (time.time(),))
+        ok = True
+    except Exception as e:
+        ok = False
+        STATUS["available"] = False if "404" in str(e) or "not found" in str(e).lower() else STATUS["available"]
+        STATUS["last_error"] = f"{type(e).__name__}: {e}"[:300]
+        trace.append({"error": STATUS["last_error"]})
+    finally:
+        STATUS["running"] = False
+        _lock.release()
+    lat = int((time.time() - t0) * 1000)
+    STATUS["last_run_ts"] = time.time()
+    db.kv_set("last_fusion", {"ts": time.time(), "run_id": run_id, "ok": ok, "accepted": len(accepted), "rejected": len(rejected), "latency_ms": lat, "trigger": trigger})
+    rec = {"run_id": run_id, "trigger": trigger, "trace": trace, "accepted": accepted, "rejected": rejected, "summary": summary}
+    db.log_run("fusion", lat, ok, {"trigger": trigger, "model": config.GEMINI_MODEL}, rec)
+    log_cloud({"type": "fusion", **rec}, config.GEMINI_MODEL)
+    return {"ok": ok, "run_id": run_id, "accepted": len(accepted), "rejected": len(rejected), "rejections": [r["verdict"] for r in rejected],
+            "summary": summary, "latency_ms": lat, "error": None if ok else STATUS["last_error"]}

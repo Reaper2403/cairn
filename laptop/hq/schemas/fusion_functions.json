@@ -1,0 +1,294 @@
+{
+ "query_tools": [
+  {
+   "name": "posts_overview",
+   "description": "Per command post: open cases by priority, P1 open, needs-human count, free/busy teams, last sync age (min), events/min, simulated flag.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "cases_in_area",
+   "description": "Anonymised open cases inside a lat/lng box: id, post, priority, body_state, still_min, trapped, injury categories, hazards, approximate position (street-node sector). No names, transcripts or voice.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "lat_min": {
+      "type": "number"
+     },
+     "lat_max": {
+      "type": "number"
+     },
+     "lng_min": {
+      "type": "number"
+     },
+     "lng_max": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "lat_min",
+     "lat_max",
+     "lng_min",
+     "lng_max"
+    ]
+   }
+  },
+  {
+   "name": "trend",
+   "description": "New cases, new P1 and reached cases per 10-minute bucket for one post.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "post": {
+      "type": "string",
+      "description": "cc-1..cc-5"
+     },
+     "minutes": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 360
+     }
+    },
+    "required": [
+     "post"
+    ]
+   }
+  },
+  {
+   "name": "team_status",
+   "description": "Rescue teams per post with free/busy status.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "data_age",
+   "description": "Minutes since each post's last sync; stale if above 30 min or never synced.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  }
+ ],
+ "output_functions": [
+  {
+   "name": "risk_zone",
+   "description": "Propose a danger area to show on the HQ map and act on (a human approves).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "polygon": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "minItems": 3,
+      "maxItems": 20,
+      "description": "[[lat,lng],...] 3-20 points inside the Ahr valley bounding box, not self-intersecting"
+     },
+     "hazard": {
+      "type": "string",
+      "enum": [
+       "water",
+       "structural",
+       "fire",
+       "gas",
+       "electrical",
+       "access",
+       "other"
+      ]
+     },
+     "level": {
+      "type": "string",
+      "enum": [
+       "low",
+       "medium",
+       "high"
+      ]
+     },
+     "outlook": {
+      "type": "string",
+      "enum": [
+       "now",
+       "next_hour",
+       "next_6h"
+      ],
+      "description": "about the hazard only, never a rescue time"
+     },
+     "rationale": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "cite numbers from tool results and/or the source ids"
+     },
+     "sources": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "source ids; at least one required for water/fire/gas"
+     },
+     "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     }
+    },
+    "required": [
+     "polygon",
+     "hazard",
+     "level",
+     "outlook",
+     "rationale",
+     "sources",
+     "confidence"
+    ]
+   }
+  },
+  {
+   "name": "reprioritise",
+   "description": "Suggest raising cases (never lowering) at one post, e.g. inside a risk zone. The post's operator confirms locally.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "post": {
+      "type": "string"
+     },
+     "case_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "to_priority": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "zone_id": {
+      "type": "string",
+      "description": "optional id of a risk zone"
+     }
+    },
+    "required": [
+     "post",
+     "case_ids",
+     "to_priority",
+     "reason"
+    ]
+   }
+  },
+  {
+   "name": "preposition",
+   "description": "Suggest moving a resource between posts.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "resource": {
+      "type": "string",
+      "enum": [
+       "rescue_team",
+       "boat",
+       "medic",
+       "satellite_terminal",
+       "generator",
+       "other"
+      ]
+     },
+     "from_post": {
+      "type": "string"
+     },
+     "to_post": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "expected_effect": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     }
+    },
+    "required": [
+     "resource",
+     "from_post",
+     "to_post",
+     "reason",
+     "expected_effect",
+     "confidence"
+    ]
+   }
+  },
+  {
+   "name": "blind_spot",
+   "description": "Flag stale data or an area with reports but no beacons.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "post": {
+      "type": "string"
+     },
+     "area": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "minItems": 3,
+      "maxItems": 20,
+      "description": "[[lat,lng],...] 3-20 points inside the Ahr valley bounding box, not self-intersecting"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 160
+     },
+     "suggestion": {
+      "type": "string",
+      "maxLength": 120
+     }
+    },
+    "required": [
+     "reason",
+     "suggestion"
+    ]
+   }
+  },
+  {
+   "name": "situation_summary",
+   "description": "The head-of-operations summary of the whole valley (call exactly once).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 400
+     }
+    },
+    "required": [
+     "text"
+    ]
+   }
+  }
+ ]
+}
