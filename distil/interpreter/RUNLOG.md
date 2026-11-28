@@ -96,3 +96,7 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - Error analysis (0.8B wrong where the teacher is right in both runs): distress 12, needs_human 10, answer 9, injury 6 (invented: leg for "water to the hip", bleeding for "smoke scratches my throat"), trapped 5. Concentrated in Arabic replies (only 66 Arabic train rows), hedged replies, calm child mentions.
 - Planned top-up 1 (one change): +500 rows from a `hard_case` mutator (Arabic yes/no replies, hedged/contradicting, no-injury danger talk, calm child mention, pinned/bleeding distress, partial rescuer conditions).
 - **Storage warning:** the repo is in iCloud-synced ~/Documents with 11 GB free; macOS evicts files ("dataless"), and reads can come back empty (seen twice: test.jsonl, a preds file). Scripts now assert files are non-empty where it matters.
+
+## 2026-11-28: top-up 1 ($1.14) → training 2
+- `5ae753ba`: +567 rows (2078 total). Arabic victim rows 66 → 155; ~300 more hard victim replies. QC 5% flagged (same kinds as before). Clean: 8 lang_hint repaired, 2 dropped → **2076 rows**, dataset `ff79e7cd-21da-4bd8-afa5-aa11d5d26025`.
+- Training 2 (Qwen3.5-0.8B, same settings, $0.05): `4e2e38b3-2eb4-4364-b851-46f3391176e8`, running.
