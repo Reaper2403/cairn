@@ -72,8 +72,9 @@ class MainActivity : ComponentActivity() {
             composable("settings") { SettingsScreen(node, nav) }
         }
         // Full-screen interrupts: alerts override everything (UI S10), then tasks (S7)
+        // A new task from command wins over a proximity alert: the operator's order is the newer, in-app update.
         val alert = st.alerts.firstOrNull()
-        if (alert != null) AlertOverlay(node, alert, nav)
-        else if (st.task?.state == "new") TaskOverlay(node, st.task!!, nav)
+        if (st.task?.state == "new") TaskOverlay(node, st.task!!, nav)
+        else if (alert != null) AlertOverlay(node, alert, nav)
     }
 }

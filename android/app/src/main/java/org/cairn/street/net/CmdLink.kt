@@ -20,7 +20,7 @@ data class CmdState(val connected: Boolean = false, val peer: String? = null, va
 class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, private val onMessage: (Envelope) -> Unit) {
     val state = MutableStateFlow(CmdState())
     private val client = OkHttpClient.Builder().pingInterval(10, TimeUnit.SECONDS).connectTimeout(5, TimeUnit.SECONDS).build()
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
     @Volatile private var open = false
     private var seq = 0L
     private val reorder = SeqReorder()
@@ -52,10 +52,12 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
     }
 
     private fun connect(h: String) {
+        ws?.cancel()   // never keep two sockets: the CC binds P1 to the newest one
         val hostPort = if (':' in h) h else "$h:8001"
         val req = Request.Builder().url("ws://$hostPort/ws/street/P1").build()
         ws = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(w: WebSocket, response: Response) {
+                if (w !== ws) { w.cancel(); return }
                 L.i("cmd ws open $hostPort")
                 synchronized(sendLock) { seq = 0 }
                 reorder.reset(); inflight.clear(); open = true
@@ -67,17 +69,21 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
                 }
             }
             override fun onMessage(w: WebSocket, text: String) {
+                if (w !== ws) { L.w("cmd frame on stale socket dropped (no ack) ${text.take(60)}"); return }
                 val e = Envelope.parse(text) ?: return L.w("cmd bad msg ${text.take(80)}")
+                if (e.type != "ack") L.i("cmd wire < ${e.type} seq=${e.seq} id=${e.id.take(8)}")
                 if (e.type == "ack") {
                     val id = e.payload["id"]?.jsonPrimitive?.contentOrNull ?: return
                     inflight.remove(id); scope.launch(Dispatchers.IO) { dao.delete(id); refreshCount() }
+                    // the CC numbers its acks too: let them fill their seq slot so later frames don't wait for the gap timeout
+                    if (e.seq != null) reorder.offer(e, System.currentTimeMillis()).forEach(::dispatch)
                     return
                 }
                 sendRaw(Envelope.ack(e.id))
                 reorder.offer(e, System.currentTimeMillis()).forEach(::dispatch)
             }
-            override fun onClosed(w: WebSocket, code: Int, reason: String) = down("closed $code")
-            override fun onFailure(w: WebSocket, t: Throwable, response: Response?) = down(t.message ?: "failure")
+            override fun onClosed(w: WebSocket, code: Int, reason: String) { if (w === ws) down("closed $code") }
+            override fun onFailure(w: WebSocket, t: Throwable, response: Response?) { if (w === ws) down(t.message ?: "failure") }
         })
     }
 
@@ -87,7 +93,7 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
         state.value = state.value.copy(connected = false, lastError = why)
     }
 
-    private fun dispatch(e: Envelope) = runCatching { onMessage(e) }.onFailure { L.w("cmd dispatch ${e.type}", it) }
+    private fun dispatch(e: Envelope) = if (e.type == "ack") Unit else runCatching { onMessage(e) }.onFailure { L.w("cmd dispatch ${e.type}", it) }
 
     private fun sendRaw(e: Envelope): Boolean = synchronized(sendLock) {
         val w = ws ?: return false

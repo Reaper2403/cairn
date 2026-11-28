@@ -32,20 +32,21 @@ class SeqReorder(private val gapMs: Long = 5_000) {
     private var gapSince: Long? = null
     private val seen = LinkedHashSet<String>()
 
-    fun reset() { next = 1; pending.clear(); gapSince = null }
+    @Synchronized fun reset() { next = -1; pending.clear(); gapSince = null }
 
     /** Returns messages ready to process, in order. Duplicates (by id) are dropped. */
-    fun offer(e: Envelope, nowMs: Long): List<Envelope> {
+    @Synchronized fun offer(e: Envelope, nowMs: Long): List<Envelope> {
         if (!seen.add(e.id)) return emptyList()
         if (seen.size > 2000) seen.remove(seen.first())
         val s = e.seq ?: return listOf(e)
+        if (next < 0) next = s   // first frame on a connection sets the base (CC may not start at 1)
         if (e.type == "hello_ack" || e.type == "hello") { /* new connection numbering */ }
         if (s < next) return listOf(e) // late/duplicate seq with new id: still process (at-least-once)
         pending[s] = e
         return drain(nowMs)
     }
 
-    fun drain(nowMs: Long): List<Envelope> {
+    @Synchronized fun drain(nowMs: Long): List<Envelope> {
         val out = mutableListOf<Envelope>()
         while (true) {
             val h = pending[next]

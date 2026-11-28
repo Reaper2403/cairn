@@ -336,14 +336,23 @@ fun TaskOverlay(node: Node, t: Task, nav: NavController) {
 @Composable
 fun AlertOverlay(node: Node, a: Alert, nav: NavController) {
     val stopped = a.kind == "stopped"
+    val cases by node.store.cases.collectAsStateWithLifecycle()
+    androidx.activity.compose.BackHandler { node.dismissAlert() }
     Column(Modifier.fillMaxSize().background(if (stopped) Color(0xFF4A0000) else Color(0xFF0B3D1E)).systemBarsPadding().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Alert", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Alert", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { node.dismissAlert(); nav.navigate("near") { launchSingleTop = true } }) {
+                Text("✕  Back to list", color = C.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         Spacer(Modifier.height(40.dp))
         Text(if (stopped) "NEEDS YOU NOW" else "VERY CLOSE", color = if (stopped) C.p1 else C.go, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Text("#${a.id4}", color = C.text, fontSize = 64.sp, fontWeight = FontWeight.Black, fontFamily = Mono)
         Text(if (stopped) "Stopped responding" else "Call out and listen", color = C.text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        Text(a.cause, color = C.text, fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
+        val ap = cases[a.id4]?.autopilot ?: true
+        val cause = if (stopped) a.cause else if (ap) "Autopilot on · command is running this case" else "Autopilot paused for this victim"
+        Text(cause, color = C.text, fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
         if (stopped) Text("Raised to P1 · request_human", color = C.coordText, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.weight(1f))
         if (stopped) {
@@ -352,6 +361,8 @@ fun AlertOverlay(node: Node, a: Alert, nav: NavController) {
             PrimaryButton("Go · find", C.p1) { node.dismissAlert(); nav.navigate("finder/${a.id4}") }
         } else {
             SecondaryButton("Play chime on watch") { node.play(a.id4, "CHIME") }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton("Open case") { node.dismissAlert(); nav.navigate("victim/${a.id4}") }
             Spacer(Modifier.height(8.dp))
             PrimaryButton("I'm taking over", C.go) { node.dismissAlert(); node.takeOver(a.id4); nav.navigate("victim/${a.id4}") }
         }
