@@ -22,12 +22,12 @@ UDP_PORT = 4210
 
 
 async def wake_watch(ssid: str, password: str) -> None:
-    print("[ble] scanning for Lifeline beacon...")
+    print("[ble] scanning for CAIRN-/Lifeline beacon...")
     dev = await BleakScanner.find_device_by_filter(
-        lambda d, ad: (ad.local_name or d.name or "").startswith("Lifeline"), timeout=20
+        lambda d, ad: (ad.local_name or d.name or "").startswith(("Lifeline", "CAIRN-")), timeout=20
     )
     if dev is None:
-        sys.exit("[ble] no Lifeline beacon found")
+        sys.exit("[ble] no CAIRN-/Lifeline beacon found")
     print(f"[ble] found {dev.name} ({dev.address}); sending join request")
     async with BleakClient(dev) as client:
         await client.write_gatt_char(LINK_CMD, f"JOIN\n{ssid}\n{password}".encode(), response=True)

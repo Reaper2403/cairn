@@ -11,9 +11,9 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 
 ## Priority order (if time runs short, cut from the bottom)
 **Watch (edge node): spec `docs/layers/WATCH.md` (FROZEN), UI `docs/layers/WATCH_UI.md` + `diagrams/watch_ui/flows.png`. Full scope, no cuts:**
-- [ ] W1 unified command parser · [ ] W2 modes + DORMANT · [ ] W3 beacon v1 + `laptop/cairn_beacon.py` · [ ] W4 classifiers + snapshot · [ ] W5 GATT evt/info + LINKED · [ ] W5b proximity bands
-- [ ] W6 speaker + phrases (needs clips: Gradium voice ID + `SYNCPHRASES` server) · [ ] W7 wrist gestures (calibrate with the user's baseline reading, handkerchief mount) · [ ] W8 scripted autonomy · [ ] W9 voice clips (TALK) · [ ] W10 signed ACTIVATE · [ ] W11 history · [ ] W12 (P3) TinyML swap-in
-- [ ] UI rebuilt to WATCH_UI.md · [ ] Test early: speaker volume, BLE + Wi-Fi + Garmin stress (App. H)
+- [x] W1 unified command parser · [x] W2 modes + DORMANT · [x] W3 beacon v1 + `laptop/cairn_beacon.py` (golden vector + serial check pass; live BLE scan by the user pending) · [x] W4 classifiers + snapshot · [ ] W5 GATT evt/info + LINKED (built; needs the user's bleak test) · [ ] W5b proximity bands (built, `PROX` passes; walk test + 1 m calibration pending)
+- [ ] W6 speaker + phrases (needs clips: Gradium voice ID + `SYNCPHRASES` server) · [ ] W7 wrist gestures (calibrate with the user's baseline reading, handkerchief mount) · [x] W8 scripted autonomy (CHECK timeout → SOS bench-tested; 3/5 min loops not run) · [ ] W9 voice clips (TALK) (built, untested) · [x] W10 signed ACTIVATE · [ ] W11 history (built, needs Wi-Fi test) · [ ] W12 (P3) TinyML swap-in
+- [ ] UI rebuilt to WATCH_UI.md (built; screen look needs a human check) · [ ] Test early: speaker volume, BLE + Wi-Fi + Garmin stress (App. H)
 
 **Phone (street node): spec `docs/layers/PHONE.md` (FROZEN), UI `docs/layers/PHONE_UI.md` + `diagrams/phone_ui/flows.png`. Watch dependencies in PHONE §11c:**
 - [ ] S1 skeleton + START · [ ] S2 beacon scanner + NEAR ME (needs W3; legacy name until then) · [ ] S3 FINDER (W5b) · [ ] S4 GATT link (W1, W5) · [ ] S5 hotspot + JOIN + UDP (go/no-go for 2.4 GHz) · [ ] S6 HTTP :8000 + phrases (W6, W9, W11; `laptop/tools/gen_phrases.py`)
