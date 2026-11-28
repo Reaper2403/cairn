@@ -18,6 +18,7 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 **Phone (street node): spec `docs/layers/PHONE.md` (FROZEN), UI `docs/layers/PHONE_UI.md` + `diagrams/phone_ui/flows.png`. Watch dependencies in PHONE §11c:**
 - [ ] S1 skeleton + START · [ ] S2 beacon scanner + NEAR ME (needs W3; legacy name until then) · [ ] S3 FINDER (W5b) · [ ] S4 GATT link (W1, W5) · [ ] S5 hotspot + JOIN + UDP (go/no-go for 2.4 GHz) · [ ] S6 HTTP :8000 + phrases (W6, W9, W11; `laptop/tools/gen_phrases.py`)
 - [ ] S7 `cairn.street.v1` WebSocket + outbox (`laptop/mock_cc.py`) · [ ] S8 mini-coordinator rule-v1 + executor · [ ] S9 Interpreter rule-v1 + REPORT + speech-to-text · [ ] S10 TALK (W9) · [ ] S11 activation (W2, W10) · [ ] S14 updates rebroadcast + alerts
+- S1–S11 + S14: **code + 24 JVM unit tests green, APK builds** (branch claude/cranky-mccarthy-9ab3d4, `android/`, `laptop/mock_cc.py`, placeholder phrases via `laptop/tools/gen_phrases.py --placeholder`). Boxes stay open until the on-device/watch checks pass (phone was not on adb; see the PR notes).
 - [ ] S12 (P2) Interpreter 0.8B on the phone · [ ] S13 (P3) 2B mini-coordinator on the phone
 
 **Command centre (hub): spec `docs/layers/COMMAND.md` (FROZEN) + `diagrams/command_scope.png`. Decisions C-D1…C-D6 approved the user (autonomy levels, Gemini role, chDB, dashboard tech, global layer in-doc, simulated Team 1):**

@@ -1,0 +1,6 @@
+[
+ {"after_s": 3, "type": "case_view", "payload": {"cases": [{"watch": "4DD0", "priority": 1, "reason": "SOS, trapped, HR rising", "needs_human": true, "autopilot": true, "facts": {"trapped": "yes"}}]}},
+ {"after_s": 5, "type": "tool_calls", "payload": {"watch": "4DD0", "calls": [{"name": "play_phrase", "arguments": {"id": "4DD0", "phrase_id": "HELP_COMING", "lang": "en"}}, {"name": "ask_victim", "arguments": {"id": "4DD0", "question_id": "ARE_YOU_HURT"}}]}},
+ {"after_s": 5, "type": "update", "payload": {"update_id": "u1", "kind": "OFFICIAL", "text": "Water rising in Altenahr. Go to upper floors.", "source": "mock", "approved_by": "operator", "expires_ts": 4102444800}},
+ {"after_s": 5, "type": "task", "payload": {"task_id": "t1", "team": "2", "watch": "4DD0", "brief": "Go to #4DD0: possibly trapped, HR rising.", "priority": 1}}
+]
