@@ -442,9 +442,10 @@ iOS; multi-phone mesh between rescuers; maps/GPS positioning; encryption beyond 
 
 ## 16. Dependencies on other layers
 - **Watch:** W3 (beacon v1), W5 (GATT evt/info), W5b, W6 (phrases), W9 (clips), W10 (ACTIVATE). Until then use legacy name scan + UDP.
-- **Command centre:** implements §5 (`cairn.street.v1`) on the laptop (port 8001), consumes `report`/`facts` and sends `case_view`/`tool_calls`/`task`/`update`. **That layer's spec must adopt §5 verbatim or update both docs.**
+- **Command centre:** implements §5 (`cairn.street.v1`) on the laptop (port 8001), consumes `report`/`facts` and sends `case_view`/`tool_calls`/`task`/`update`. **That layer's spec must adopt §5 verbatim or update both docs.** Spec: `docs/layers/COMMAND.md` (adopts §5 verbatim; its `tools.json` keeps §6.2 names and arguments).
 
 ## 17. Change log
+- 2026-11-28: integration pass (command) — no interface change; §16 points to `docs/layers/COMMAND.md`.
 - 2026-11-28: integration pass (no interface change): title marked FROZEN; §7.2 note now points at MODELS.md Model B.
 - 2026-11-28: **FROZEN.** D1–D6, team 2, TTS defaults and the `websockets` dependency approved by the user.
 - 2026-11-28: initial draft (reviewer chat).

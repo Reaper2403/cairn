@@ -20,27 +20,32 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] S7 `cairn.street.v1` WebSocket + outbox (`laptop/mock_cc.py`) · [ ] S8 mini-coordinator rule-v1 + executor · [ ] S9 Interpreter rule-v1 + REPORT + speech-to-text · [ ] S10 TALK (W9) · [ ] S11 activation (W2, W10) · [ ] S14 updates rebroadcast + alerts
 - [ ] S12 (P2) Interpreter 0.8B on the phone · [ ] S13 (P3) 2B mini-coordinator on the phone
 
+**Command centre (hub): spec `docs/layers/COMMAND.md` (DRAFT) + `diagrams/command_scope.png`. Decisions C-D1…C-D6 pending the user (autonomy levels, Gemini role, chDB, dashboard tech, global layer in-doc, simulated Team 1):**
+- [ ] C1 FastAPI skeleton + `/ws/street` protocol (`mock_street.py`) · [ ] C2 case store + `case_view` · [ ] C3 `tools.json` + validator · [ ] C4 rule fallback + executor/approvals · [ ] C5 llama-server runner + fallback · [ ] C6 scheduler
+- [ ] C7 dashboard (approvals, buddy log, take-over, QR) · [ ] C8 judges' virtual watch `/v/<code>` · [ ] C9 simulated victims `ahr_street.json` (SIM badge) · [ ] C10 chDB event log
+- [ ] C11 uplink switch + ClickHouse Cloud sync · [ ] C12 Tavily updates + approval · [ ] C13 Gemini second opinion + scoring harness · [ ] C14 `gen_phrases.py` · [ ] C15 (ext) Vonage, HQ summary, trace export
+
 **P0: the core concept works without ML**
-- [ ] `laptop/` command centre: `cairn.street.v1` on ws :8001, case store, event queue, check-in scheduler, **rule-based stub coordinator**, tool-call validation
-- [ ] `/dashboard` (ranked list, map sketch, **buddy log** showing event → tool call → one-line reason, victim vs. rescuer messages side by side) (the rescuer UI is the phone app, S1–S9)
+- [ ] Command centre base without ML: **C1–C7** (protocol, case store, validator, rule fallback, scheduler, dashboard with buddy log + approvals). Rescuer UI is the phone app (S1–S9)
 - [ ] Watch wired in as a victim channel **via the phone** (S2, S4, S5, S7, S8; `rescuer.py` only for bench tests); flow: escalation → Link → `ASK,ARE_YOU_TRAPPED` → wrist/touch YES → `brief_team`
 
 **P1: main track**
-- [ ] Coordinator Distil task: tools JSON, system prompt, 3 seed conversations, test set (~120) → teacher rounds → train 4B + 2B (start early; train during breaks)
-- [ ] Swap the stub for `llama-server`; scores: base vs. student vs. teacher vs. Gemini Neon
+- [ ] Coordinator Distil task: `laptop/cc/tools.json` (C3), input/events per COMMAND §7.1/§7.1a, system prompt, 3 seed conversations, test set (~120) → teacher rounds → train 4B (laptop) + 2B (phone) (start early; train during breaks)
+- [ ] Swap the rule fallback for `llama-server` (C5); scores base vs. student vs. teacher vs. Gemini Neon (C13)
 - [ ] First model running locally Saturday evening (dry run of merge/convert)
 
 **P2: wow**
-- [ ] Phrase clips (Gradium, `gen_phrases.py`) → phone assets → `SYNCPHRASES` → watch flash + `PLAY,<id>` (W6, S6)
+- [ ] Phrase clips (Gradium, `gen_phrases.py`, C14) → phone assets → `SYNCPHRASES` → watch flash + `PLAY,<id>` (W6, S6)
 - [ ] Push-to-talk on the phone (S10) + spoken briefings
-- [ ] `/victim` page for judges' phones via QR (cap 3–4 phones: hotspot limit)
+- [ ] Judges' virtual-watch page `/v/<code>` via QR (C8; **base scope**, cap 4) + simulated victims (C9)
 - [ ] Interpreter model (0.8B; victim replies + rescuer reports) trained on noisy transcripts, on the phone (S12)
-- [ ] ClickHouse local log + "uplink restored" sync to Cloud
-- [ ] Tavily sync → approved update → shown on watch/phones
+- [ ] ClickHouse chDB log (C10) + uplink-switch sync to Cloud (C11)
+- [ ] Tavily sync → approved update → shown on watch/phones (C12, S14)
+- [ ] Gemini live second opinion (C13, pending C-D2)
 
 **P3: extras**
 - [ ] Watch TinyML model (fall/still/wrist gestures, W12) replacing thresholds
-- [ ] Vonage 2FA on console + SMS
+- [ ] Vonage 2FA on dashboard + SMS, Gemini HQ summary, trace export (C15)
 - [ ] 2B mini-coordinator on the phone (S13), airplane-mode clip
 
 ## Submission checklist

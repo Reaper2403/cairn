@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1600px;height:1000px;background:#fff;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2937;position:relative;overflow:hidden}
+h1{position:absolute;left:48px;top:30px;font-size:30px;font-weight:700}h1 span{color:#0f766e}
+.sub{position:absolute;left:48px;top:72px;font-size:16px;color:#6b7280}
+.lbl{position:absolute;font-size:13px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase}
+ul{list-style:none;position:absolute;font-size:15px;line-height:1.5}
+ul li{margin:3px 0}ul li b{font-weight:700}
+.p{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:5px;vertical-align:1px}
+.dl{background:#ede9fe;color:#5b21b6}.ch{background:#fef9c3;color:#854d0e}.tv{background:#ccfbf1;color:#115e59}.ge{background:#dbeafe;color:#1e40af}.vo{background:#ffedd5;color:#9a3412}.gr{background:#fce7f3;color:#9d174d}
+.foot{position:absolute;left:48px;bottom:26px;font-size:13px;color:#6b7280}
+.legend{position:absolute;right:48px;top:38px;font-size:13px;color:#374151;display:flex;gap:16px;align-items:center}
+.sw{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:6px}
+</style></head><body>
+<h1><span>CAIRN</span> command centre · base vs extended scope</h1>
+<div class="sub">The on-site brain: sees every victim and team, triages continuously, talks to victims within safety limits, escalates to humans — offline first.</div>
+<div class="legend"><span><i class="sw" style="background:#99f6e4"></i>Base — must ship</span><span><i class="sw" style="background:#fde68a"></i>Extended — if time</span><span><i class="sw" style="background:#a7f3d0;outline:2px solid #f59e0b"></i>Overlap — base version now, upgrade later</span></div>
+<svg width="1600" height="1000" style="position:absolute;left:0;top:0">
+  <circle cx="560" cy="560" r="400" fill="#14b8a6" fill-opacity=".16" stroke="#0f766e" stroke-width="2.5"/>
+  <circle cx="1060" cy="560" r="400" fill="#f59e0b" fill-opacity=".16" stroke="#b45309" stroke-width="2.5"/>
+</svg>
+<div class="lbl" style="left:330px;top:318px;color:#0f766e">Base · offline core</div>
+<ul style="left:228px;top:348px;width:440px;font-size:14px">
+<li><b>Street link</b> · <code>cairn.street.v1</code> WebSocket :8001 to phones</li>
+<li><b>Case store</b> · one live record per victim (watch + answers + reports)</li>
+<li><b>Coordinator 4B</b> via llama-server :8080<span class="p dl">Distil</span></li>
+<li><b>Validator + executor</b> · schema, rate limits, quiet window</li>
+<li><b>Rule-based fallback</b> · same output format</li>
+<li><b>Autonomy levels</b> A0 auto · A1 auto+notify · A2 human approves</li>
+<li><b>Scheduler</b> · check-ins, re-alert unanswered P1 (2 min)</li>
+<li><b>Operator dashboard</b> · ranked cases, needs-you queue, buddy log</li>
+<li><b>Team dispatch</b> · model proposes, human approves</li>
+<li><b>Local event log</b> · every event + decision<span class="p ch">ClickHouse</span></li>
+<li><b>Judges' victim page</b> (QR) = virtual watch</li>
+<li><b>Scoring harness</b> · base vs student vs teacher vs Neon<span class="p dl">Distil</span><span class="p ge">Gemini</span></li>
+</ul>
+<div class="lbl" style="left:735px;top:330px;color:#047857;text-align:center;width:150px">Base now →<br>upgrade later</div>
+<ul style="left:722px;top:380px;width:180px;font-size:13.5px">
+<li><b>Uplink switch</b> → cloud sync<span class="p ch">ClickHouse</span></li>
+<li><b>Official updates</b> fetch → approve → broadcast<span class="p tv">Tavily</span></li>
+<li><b>Victim phrase clips</b> (EN) → more languages<span class="p gr">Gradium</span></li>
+<li><b>Briefing read-outs</b> OS voice → Gradium voice<span class="p gr">Gradium</span></li>
+<li><b>Simulated victims</b> scripted → realistic sim</li>
+</ul>
+<div class="lbl" style="left:1080px;top:318px;color:#b45309">Extended · online &amp; scale</div>
+<ul style="left:975px;top:348px;width:410px;font-size:14px">
+<li><b>Live second opinion</b> on P1 decisions<span class="p ge">Gemini</span></li>
+<li><b>HQ incident summary</b> when online<span class="p ge">Gemini</span></li>
+<li><b>Console 2FA</b> at shift start<span class="p vo">Vonage</span></li>
+<li><b>SMS</b> to HQ / families on uplink<span class="p vo">Vonage</span></li>
+<li><b>Realtime operator voice</b> to teams<span class="p gr">Gradium</span></li>
+<li><b>Fleet view</b> · several command posts merged<span class="p ch">ClickHouse</span></li>
+<li><b>Cross-incident analytics</b> dashboards<span class="p ch">ClickHouse</span></li>
+<li><b>Auto-merge duplicate reports</b> (merge_reports)</li>
+<li><b>Map</b> with position estimates</li>
+<li><b>Retrain from decision traces</b><span class="p dl">Distil</span></li>
+</ul>
+<div class="foot">Never automatic in any scope: lowering urgency · promising times · free text to victims · dispatching people. Model proposes, human approves.</div>
+</body></html>

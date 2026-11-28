@@ -95,9 +95,9 @@ Behaviour: `docs/layers/PHONE.md` (FROZEN; native Android app, as decided in `PR
 3. Back on NEAR ME with green toast "Report sent · relayed" (or "queued" offline); new case appears ranked.
 
 ### S7 MY TASK
-- Full-screen interrupt (bg `#1a0f22`): label "NEW TASK FROM COMMAND", title from `brief_team.text` first line, brief box (`brief_team.text`, purple), band of target, priority.
-- **ACCEPT** (go, 84 dp) / **CAN'T — busy / blocked** (64 dp) → reply `task.status`.
-- Accepted: pinned task card above list; buttons FIND, Mark reached ✓ (→ `resume_autopilot`/close case). While on task, autopilot cases don't raise alerts except S10.
+- Full-screen interrupt (bg `#1a0f22`): label "NEW TASK FROM COMMAND", title from `task.brief` first line (COMMAND §8.1: an approved `brief_team` arrives as a `task` message; a local mini-coordinator `brief_team` for this team uses its `text`), brief box (`task.brief`, purple), band of target, priority.
+- **ACCEPT** (go, 84 dp) / **CAN'T — busy / blocked** (64 dp) → reply `task_ack` `status` `accepted` / `declined`.
+- Accepted: pinned task card above list; buttons FIND, Mark reached ✓ (→ `task_ack` `status:"done"`; the command centre sets the case `reached`, an operator closes it: COMMAND §8.1). While on task, autopilot cases don't raise alerts except S10.
 
 ### S8 OFFLINE
 - Same NEAR ME; status pill amber; banner: "OUT OF COMMAND RANGE", `queue.size` items queued, "Local coordinator (2B + rules) running".
@@ -125,7 +125,7 @@ Debug toggle draws a 60 % black scrim over NEAR ME or VICTIM DETAIL with dashed 
 | S3 | very_close 5 s | S10 takeover |
 | S4 | hold TALK | S5 (release → S4) |
 | S4/S5 | back | S2 |
-| any | `brief_team` received | S7 |
+| any | `task` received (or local `brief_team` for own team) | S7 |
 | S7 | ACCEPT | S2 with pinned task |
 | any | cmd link lost | S8 banner (same screen) |
 | any | stopped-responding rule | S10 → GO → S3 |
@@ -136,3 +136,6 @@ Debug toggle draws a 60 % black scrim over NEAR ME or VICTIM DETAIL with dashed 
 - `coordinator.{priority,reason,next_question_id,request_human{reason},brief_team{text,priority},merge_reports}` from Coordinator tool calls (MODELS A).
 - `interp.{answer,trapped,injury,others_present,conscious,distress,lang,needs_human}` (MODELS B).
 - `queue.size`, `sync.state`, `link.cmd.state`, `hotspot.on` app state.
+
+## Change log
+- 2026-11-28: integration pass (command) — MY TASK reads `task.brief`; ACCEPT/CAN'T/Mark reached send `task_ack` (accepted/declined/done) per PHONE §5 and COMMAND §8.1.

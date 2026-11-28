@@ -10,6 +10,7 @@ CAIRN (Coordinating Aid In Radio-silent Networks) is an offline rescue buddy bui
 | `docs/ARCHITECTURE.md` | Tiers, data flow, the **implemented BLE/UDP/serial protocols**, planned components |
 | `docs/MODELS.md` | The two Distil models (Coordinator, Interpreter), evaluation, speech stack, local inference |
 | `docs/layers/PHONE.md` | **Rescuer phone (street node) spec** (FROZEN; native Android app): watch inputs, `cairn.street.v1` protocol, models on phone, tasks S1–S14. UI: `PHONE_UI.md` + `diagrams/phone_ui/flows.png` |
+| `docs/layers/COMMAND.md` | **Command centre (hub) + global services spec** (DRAFT; C-D1…C-D6 pending): implements PHONE §5 server side, case store, Coordinator 4B runner + validator + rule fallback, autonomy A0–A2, dashboard, judges' virtual watches, simulated victims, chDB, uplink switch, Tavily/Gemini/ClickHouse Cloud/Vonage, tasks C1–C15. Scope: `diagrams/command_scope.png` |
 | `docs/layers/WATCH.md` | **Watch (edge node) build spec** (FROZEN): modes, beacon v1, link protocol, frozen schemas/enums, phrases, tasks W1–W12, tests. Any watch work follows it. |
 | `docs/layers/WATCH_UI.md` | Watch screens to the pixel (+ `diagrams/watch_ui/flows.png`). WATCH.md wins on behaviour, WATCH_UI.md on layout. |
 | `docs/layers/PHONE_UI.md` | Phone screens S1–S10 for Jetpack Compose (+ `diagrams/phone_ui/flows.png`). PHONE.md wins on behaviour. |
@@ -34,12 +35,12 @@ CAIRN (Coordinating Aid In Radio-silent Networks) is an offline rescue buddy bui
 ## Layout
 ```
 firmware/   ESP32 sketches (lifeline_watch_ui = main; lifeline_sensor_test; display_probe)
-laptop/     rescuer.py (legacy BLE wake + UDP dev tool); command centre (ws :8001, dashboard, /victim page);
+laptop/     rescuer.py (legacy BLE wake + UDP dev tool); cc/ command centre (COMMAND.md: :8001 ws + dashboard + /v/ virtual watches; tools.json);
             mock_cc.py (fake command centre for the phone), street_server.py (watch-side HTTP test stub),
             tools/gen_phrases.py (Gradium phrase WAVs → phone app assets)
 android/    native Android street node (PHONE.md; hosts the hotspot, BLE, HTTP :8000)
 docs/       context docs (above)
-diagrams/   partner_map.html/.png
+diagrams/   partner_map.html/.png, command_scope.html/.png, phone_ui/, watch_ui/
 .claude/    settings.json (HF_HOME), skills/distil-hackathon
 distil-hackathon/  Distil's reference repo (git-ignored; examples/tools/merge.py etc.)
 ```

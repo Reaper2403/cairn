@@ -3,18 +3,20 @@
 **Distil Labs only distils text language models.** Speech-to-text, text-to-speech and the watch's tiny models are separate.
 Workflow: follow the **distil-hackathon** skill (`.claude/skills/distil-hackathon/SKILL.md`), which sits on top of the **distil-cli** skill (installed globally via `distil skill install`). CLI 0.43.0 is logged in; **balance $200** (check with `distil billing balance`; price every job with `--dry-run` first).
 
-## Model A: Coordinator (laptop 4B, plus a 2B copy for phone/fallback). Priority P1
+## Model A: Coordinator (laptop **4B** in the command centre; **2B** copy on the phone as fallback). Priority P1
 - **Job:** given **one event + that victim's case + team status** (short structured JSON), choose the next actions. One call per event. The coordinator code (not the model) holds the state.
+- **Input and event schema (dataset must use exactly this):** `docs/layers/COMMAND.md` §7.1 (model input object) and §7.1a (frozen `event.type` / `detail` list). Runtime: COMMAND §7.3 (llama-server, `--jinja`, `-np 2`).
 - **Distil setup:** `base.task: chat-completion`, metric `tool_call_equivalence`, students **Qwen3.5-4B** and **Qwen3.5-2B** trained in parallel, teacher `zai.glm-5.3-low-thinking`, `llm_num_parallel_requests: 32`, batch 4×4, lr 2e-4, 3 epochs. Closest example: `distil-hackathon/examples/personal-agent`.
-- **Tools:**
+- **Tools:** single source of truth is **`laptop/cc/tools.json`** (OpenAI function format; table in COMMAND §7.2, with enums and limits). The Distil dataset, the command centre, its rule fallback and the phone mini-coordinator (PHONE §7.3) all use that file. Summary:
   - `update_case(id, fields, priority, reason)`
   - `play_phrase(id, phrase_id, lang)`
   - `ask_victim(id, question_id)`
   - `set_checkin(id, minutes)`
   - `request_human(id, reason)`
-  - `brief_team(team, text, priority)`
+  - `brief_team(team, text, priority)` (+ optional case `id`)
   - `resume_autopilot(id, summary)`
-  - optional `merge_reports(a, b)`
+  - optional `merge_reports(a, b)` (+ optional `reason`)
+  - Enums: `phrase_id` = WATCH §10 IDs (not `CHIME`), `question_id` = `ARE_YOU_OK, ARE_YOU_TRAPPED, ARE_YOU_HURT, CAN_YOU_MOVE, ANYONE_WITH_YOU, BREATHING_OK, MOVE_IF_HEAR`, `lang` = `en|de|ar`, `priority` 1–3, `minutes` 1–30.
 - **Output format** (shared by the 4B/2B Coordinator, the phone's mini-coordinator rule-v1 and its 2B model, PHONE §7.3): a list `[{"name":"play_phrase","arguments":{"id":"4DD0","phrase_id":"HELP_COMING","lang":"de"}}]`. `id` is the watch `id4`; `team` is a team id such as `"2"`.
 - `show_update` is a **phone executor action** for approved official updates (PHONE §6.2), **not** a model tool.
 - **Phrase and question IDs come from the frozen list in `docs/layers/WATCH.md` §10** (questions: `ARE_*`, `CAN_*`, `ANYONE_*`, `BREATHING_*`, `MOVE_IF_HEAR`). The model must not invent free text to victims. Answers arrive as `EVT,answer,<question_id>,<yes|no|unclear>,<touch|wrist|voice|button>`.
