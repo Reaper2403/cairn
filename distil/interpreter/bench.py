@@ -141,7 +141,7 @@ def summarize(scored):
                 "needs_human_recall": round(sum(bool(r["pred_nh"]) for r in nh_pos) / len(nh_pos), 4) if nh_pos else None,
                 "needs_human_false_alarm": round(sum(bool(r["pred_nh"]) for r in nh_neg) / len(nh_neg), 4) if nh_neg else None,
                 "rows_with_invention": round(sum(bool(r["inventions"]) for r in rows) / n, 4),
-                "per_field": {k: round(sum(v) / len(rows), 4) for k, v in fields.items()}}
+                "per_field": {k: round(sum(v) / len(v), 4) for k, v in fields.items()}}
     return {"all": agg(scored), "victim": agg([r for r in scored if r["family"] == "victim"]),
             "rescuer": agg([r for r in scored if r["family"] == "rescuer"])}
 
@@ -164,7 +164,8 @@ def cmd_run(a):
     RES.mkdir(exist_ok=True)
     preds, times = [], []
     for i, r in enumerate(rows):
-        user = r["messages"][0]["content"]
+        m = {x["role"]: x["content"] for x in r["messages"]}  # downloaded rows start with a system turn
+        user = m["user"]
         t = time.time()
         kw = {}
         if a.backend == "local":
@@ -182,7 +183,7 @@ def cmd_run(a):
                     print(f"row {i}: error {type(e).__name__}", file=sys.stderr)
                 time.sleep(2 ** attempt * 2)
         times.append(time.time() - t)
-        preds.append({"user": user, "ref": r["messages"][1]["content"], "pred": out or "", "finish": finish})
+        preds.append({"user": user, "ref": m["assistant"], "pred": out or "", "finish": finish})
     p = RES / f"{a.name}.preds.jsonl"
     p.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in preds))
     cut = sum(p["finish"] != "stop" for p in preds)

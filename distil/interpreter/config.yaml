@@ -20,7 +20,8 @@ synthgen:
     - a victim speaking unprompted after the watch said "speak after the tone" (speaker "victim", asked null)
     - a rescuer's spoken field report (speaker "rescuer")
     - a rescuer's spoken field report that names a watch id (speaker "rescuer")
-    target_distribution: [4.5, 1.5, 3, 1]
+    target_distribution: [4, 1, 4, 1.5]
+    method: adaptive
   - name: noise
     values:
     - a clean, correctly transcribed utterance
@@ -54,4 +55,6 @@ synthgen:
     (5) needs_human is false although the transcript is garbled or near-empty, mentions a child or baby,
     or someone unconscious, not breathing or dead; (6) the rescuer conscious list length differs from people;
     (7) the transcript reads like clean written text when the noise level asks for speech-recognition errors;
-    (8) the input is not one JSON object in the shape the task description gives.
+    (8) the input is not one JSON object in the shape the task description gives: a victim input must have exactly the keys asked, speaker, transcript and lang_hint (lang_hint may be null), a rescuer input exactly speaker and transcript;
+    (9) location_text reorders words from the transcript, keeps fillers or [inaudible], or names a place other than where the people are;
+    (10) a victim describes an injury in reply to ARE_YOU_HURT (or being stuck in reply to ARE_YOU_TRAPPED) and answer is not yes.

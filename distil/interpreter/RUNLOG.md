@@ -20,3 +20,14 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - Root dataset `eca0746d-568b-42f3-b09b-fb40cb1e4f62` (6 seeds, config.yaml, job_description.json). Free.
 - `qc.py`: checks generated rows for structure, ungrounded labels (keyword lexicon), missed needs_human (child/garbled), rescuer list/location/watch-id consistency, mix vs mutators, duplicates, clean-looking text; `--gemini` relabels each input with Gemini and reports agreement + disagreement file.
 - 128-row smoke priced: **$0.27** (dry run). Not started yet.
+
+## 2026-11-28: data smokes (skipped: blind review of smokes, per hackathon rules; I read rows myself)
+**Smoke 1** `a385eec3` ($0.27): 164 rows, filter kept 158/219. QC: 41 flagged, of which ~20 real:
+- 15 victim inputs without `lang_hint` (wrong input shape); 1 ARE_YOU_HURT "my leg is broken" labelled `unclear` (should be yes); location_text reordered/merged (3).
+- The rest were checker false positives (`son` matched "person", `...` counted as garbled) → checker fixed.
+- Mix: victim 73% vs target 60%.
+- Gemini relabel agreement 0.949 (exact rows 0.67). Main disagreement `needs_human`: Gemini sets it for any danger. **User decision: keep needs_human narrow** (garbled/child/unconscious/contradiction/odd request); prompt now says danger alone does not set it.
+**Fixes → smoke 2** `3baf4680` ($0.27): rule "injury described to ARE_YOU_HURT = yes", location_text one span in transcript order, generation prompt + validator require exact input keys, rescuer weight up.
+- 178 rows, 7% flagged (from 25%). lang_hint and ARE_YOU_HURT problems gone. Still 72% victim → `method: adaptive` on the family mutator.
+- My own seed #6 broke the location rule → relabelled "Ahrweg twelve, under the stairs"; rule: street and spot said apart are joined in transcript order with ", ".
+**Smoke 3** `668feb18` ($0.27): running.

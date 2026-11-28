@@ -15,16 +15,16 @@ src = (Path(__file__).parent / "bench.py").read_text().split("\nap = argparse.Ar
 bench =types.ModuleType("bench"); bench.__file__ = str(Path(__file__).parent / "bench.py"); exec(src, bench.__dict__)
 
 LEX = {  # cue words that should appear in the transcript if a label is set (en/de, loose, stems)
-    "injury": {"head": r"head|kopf|stirn|schädel", "leg": r"leg|bein|knee|knie|foot|fuß|fuss|ankle|knöchel",
+    "injury": {"head": r"head|kopf|stirn|schädel", "leg": r"ساق|leg|bein|knee|knie|foot|fuß|fuss|ankle|knöchel",
                "arm": r"arm|hand|shoulder|schulter|wrist|handgelenk|finger", "bleeding": r"blee?d|blood|blut",
-               "breathing": r"breath|luft|atm|atem|can'?t breathe|ersticke|cough|hust"},
+               "breathing": r"smoke|rauch|التنفس|breath|luft|atm|atem|can'?t breathe|ersticke|cough|hust"},
     "hazards": {"water": r"water|wasser|flood|flut|hochwasser|überschwemm|rising|steigt|knee|knie",
                 "fire": r"fire|feuer|smoke|rauch|brenn|flame|flamm", "gas": r"gas",
-                "structural": r"wall|wand|collaps|einsturz|eingestürzt|crack|riss|ceiling|decke|debris|trümmer|beam|balken|roof|dach",
+                "structural": r"stair|treppe|blocked|blockiert|zusammen|eingebrochen|wall|wand|collaps|einsturz|eingestürzt|crack|riss|ceiling|decke|debris|trümmer|beam|balken|roof|dach",
                 "electrical": r"electr|strom|cable|kabel|power|leitung|spark|funk"},
 }
-CHILD = r"child|kid|baby|son|daughter|kind|sohn|tochter|säugling|enkel|junge|mädchen|طفل|ابني|ابنتي"
-GARBLED = r"\[inaudible\]|\[unverständlich\]|\[noise\]|\.\.\.|^\W*\w{0,3}\W*$"
+CHILD = r"\b(child|children|kids?|baby|babies|son|daughter|kind|kinder|sohn|tochter|säugling|enkel\w*|junge|mädchen)\b|طفل|ابني|ابنتي"
+GARBLED = r"\[(inaudible|unverständlich|noise|static|unintelligible)\]"
 FILLERS = r"\b(uh|um|äh|ähm|hm|hmm|er)\b"
 WATCH_IDS = r"[0-9a-f]{4}|watch|uhr"
 
@@ -33,7 +33,8 @@ def load(p):
     rows = []
     for l in open(p):
         r = json.loads(l)
-        rows.append((r["messages"][0]["content"], r["messages"][1]["content"]))
+        m = {x["role"]: x["content"] for x in r["messages"]}
+        rows.append((m["user"], m["assistant"]))
     return rows
 
 
@@ -71,6 +72,10 @@ def check(user, ans):
             flags.append("conscious length != people")
         lt = o.get("location_text")
         if lt:
+            w = [x for x in re.findall(r"\w+", lt.lower()) if len(x) >= 4 and x in t]
+            pos = [m.start() if (m := re.search(r"\b" + re.escape(x), t)) else t.find(x) for x in w]
+            if pos != sorted(pos):
+                flags.append("location_text words out of transcript order")
             miss = [w for w in re.findall(r"\w+", lt.lower()) if w not in t]
             if len(miss) > max(1, len(lt.split()) // 3):
                 flags.append(f"location_text words not in transcript: {miss}")
@@ -80,6 +85,8 @@ def check(user, ans):
         if mw and not re.fullmatch(r"[0-9A-F]{4}", mw):
             flags.append(f"bad watch id format {mw}")
     else:
+        if i.get("asked") == "ARE_YOU_HURT" and o.get("injury") and o.get("answer") != "yes":
+            flags.append("injury described to ARE_YOU_HURT but answer not yes")
         if i.get("asked") is None and o.get("answer") != "unclear":
             flags.append("asked null but answer not unclear")
     return flags, i, o
@@ -146,7 +153,7 @@ ap.add_argument("rows")
 ap.add_argument("--gemini", action="store_true")
 a = ap.parse_args()
 rows = load(a.rows)
-name = Path(a.rows).stem
+name = f"{Path(a.rows).parent.name}-{Path(a.rows).stem}"
 parsed, flagged = [], []
 for u, ans in rows:
     f, i, o = check(u, ans)
