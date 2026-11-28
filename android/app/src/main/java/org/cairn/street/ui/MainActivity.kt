@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("selftest", false)) node.modelSelfTest()
+        intent.getStringExtra("stt_clip")?.let { node.debugTranscribe(it) }
     }
 
     override fun onResume() { super.onResume(); if (granted.value) node.setForeground(true) }

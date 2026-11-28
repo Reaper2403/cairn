@@ -630,17 +630,27 @@ class Node(private val ctx: Context) {
     val lastVictimClip = MutableStateFlow<VictimClip?>(null)
 
     /** WAV → recognizer (EXTRA_AUDIO_SOURCE); if that fails, play on the speaker and use the mic (PHONE §6.6). */
+    /** Debug (adb): re-run speech-to-text + Interpreter on a stored clip. */
+    fun debugTranscribe(clipId: String) {
+        val f = File(http.clipsDir, "$clipId.wav")
+        if (f.exists()) main.post { transcribeClip(clipId.substringBefore('-'), clipId, f) } else L.w("no clip $clipId")
+    }
+
     private fun transcribeClip(id4: String, clipId: String, f: File) {
         val lang = store.get(id4)?.lang
         speech.listen(lang, {}, { text, err ->
             if (text != null) onVictimTranscript(id4, clipId, f, text)
             else {
                 L.i("stt from wav failed ($err), speaker→mic fallback")
-                speech.listen(lang, {}, { t2, e2 ->
-                    if (t2 != null) onVictimTranscript(id4, clipId, f, t2)
-                    else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e2)", "rule") }
-                })
-                Player.play(f)
+                // let the first recognizer shut down fully, then listen and play the clip once the mic is ready
+                speech.stop()
+                main.postDelayed({
+                    speech.listen(lang, {}, { t2, e2 ->
+                        Player.stop()
+                        if (t2 != null) onVictimTranscript(id4, clipId, f, t2)
+                        else store.mutate(id4) { it.withEvent("System", "voice not understood offline ($e2)", "rule") }
+                    }, onReady = { Player.play(f) })
+                }, 1500)
             }
         }, wav = f)
     }
