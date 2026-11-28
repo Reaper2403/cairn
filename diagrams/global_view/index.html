@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAIRN Global View</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script src="config.example.js"></script>
 <script src="config.js"></script>
 <script src="http://localhost:8010/api/maps_config.js"></script>
@@ -36,6 +36,7 @@
     <div id="ticker" class="ticker" aria-live="polite"></div>
     <div class="legend" title="Life-threatening / urgent / stable · command post · rescue team (illustrative position) · danger zone">
       <span><i class="sym tri"></i>P1</span><span><i class="sym dia"></i>P2</span><span><i class="sym cir"></i>P3</span><span><i class="ring"></i>Post</span><span><i class="sym sq"></i>Team</span><span><i class="sym hatch"></i>Danger zone</span>
+      <label class="inset-tg"><input type="checkbox" id="insettg"> Sinzig close-up</label>
     </div>
   </div>
 
@@ -63,18 +64,20 @@
 
 <section class="charts">
   <div class="card"><h3>Is the caseload growing?</h3><div id="c-area" class="chart"></div></div>
-  <div class="card"><h3>Are we reaching people fast enough?</h3><div id="c-hist" class="chart"></div></div>
+  <div class="card"><h3>Are we reaching people fast enough? <span class="muted"><i class="lg in"></i>within 5-min target <i class="lg out"></i>later</span></h3><div id="c-hist" class="chart"></div></div>
   <div class="card health"><h3>Check of the posts' AI decisions <span class="muted" id="healthmode">HQ review of post decisions · last 2 h · simulated</span></h3><div id="health"></div></div>
 </section>
 
 <section class="bottom">
-  <div class="card strip">
-    <div class="stat"><label>Data</label><span>synced from the posts</span></div>
-    <div class="stat"><label>Updates/s</label><canvas id="spark" width="160" height="28"></canvas><b id="ingestnow">0</b></div>
-    <div class="stat"><label>Records</label><b id="rows">0</b></div>
-    <div class="stat"><label>Refresh</label><b id="qms">0 ms</b></div>
-    <details><summary>Technical</summary><pre id="sql"></pre></details>
-  </div>
+  <details class="card strip"><summary>Technical details</summary>
+    <div class="stats">
+      <div class="stat"><label>Data</label><span>synced from the posts</span></div>
+      <div class="stat"><label>Updates/s</label><canvas id="spark" width="160" height="28"></canvas><b id="ingestnow">0</b></div>
+      <div class="stat"><label>Records</label><b id="rows">0</b></div>
+      <div class="stat"><label>Refresh</label><b id="qms">0 ms</b></div>
+    </div>
+    <pre id="sql"></pre>
+  </details>
   <div class="card tl">
     <button id="play" aria-label="Play or pause">❚❚</button>
     <div class="tlbody"><canvas id="sched"></canvas><input id="scrub" type="range" min="0" max="360" step="0.1" value="0" aria-label="Timeline"></div>

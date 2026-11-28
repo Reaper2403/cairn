@@ -33,14 +33,30 @@ def _bg(fn, *a):
 
 
 # ------------------------------------------------------------------ state
+def retire_contradicted() -> None:
+    """A proposal the current data contradicts is withdrawn (e.g. 'no contact with Sinzig' while Sinzig is connected)."""
+    if not STATE["uplink"]:
+        return
+    try:
+        v = tools_ch.valley()
+    except Exception:
+        return
+    for p in db.rows("SELECT id, type, args, status FROM proposal WHERE status IN ('pending','approved') AND type='blind_spot'"):
+        post = json.loads(p["args"]).get("post")
+        vp = v["posts"].get(post) if post else None
+        if vp and (vp.get("live_feed") or (vp["last_sync_age_min"] is not None and vp["last_sync_age_min"] < 5)):
+            db.ex("UPDATE proposal SET status=?, decided_ts=? WHERE id=?", ("superseded" if p["status"] == "pending" else "resolved", time.time(), p["id"]))
+
+
 def hq_state() -> dict:
+    retire_contradicted()
     zones = [{"id": z["id"], "polygon": json.loads(z["polygon"]), "hazard": z["hazard"], "level": z["level"], "outlook": z["outlook"],
               "rationale": z["rationale"], "sources": json.loads(z["sources"] or "[]"), "confidence": z["confidence"], "status": z["status"],
               "proposal_id": z["proposal_id"]}
              for z in db.rows("SELECT * FROM risk_zone WHERE status IN ('proposed','approved') ORDER BY created_ts DESC LIMIT 12")]
     props = [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"]), "rationale": p["rationale"], "confidence": p["confidence"],
               "status": p["status"], "created_ts": p["created_ts"], "decided_ts": p["decided_ts"], "sources": json.loads(p["sources"] or "[]")}
-             for p in db.rows("SELECT * FROM proposal WHERE status IN ('pending','approved') ORDER BY status='approved', rank, created_ts DESC LIMIT 12")]
+             for p in db.rows("SELECT * FROM proposal WHERE status='pending' OR (status='approved' AND decided_ts > ?) ORDER BY status='approved', rank, created_ts DESC LIMIT 12", (time.time() - 3600,))]
     summ = db.kv_get("summary") or {}
     last = db.kv_get("last_fusion") or {}
     return {"schema": "cairn.hqstate.v1", "ts": int(time.time()), "uplink": STATE["uplink"], "summary": summ.get("text", ""),

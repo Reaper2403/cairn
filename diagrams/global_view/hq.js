@@ -148,6 +148,9 @@
     return String(t || '').replace(/cc-(\d)/g, (m) => PLACE(m))
       .replace(/\b(?:still_long)\b/g, 'no movement').replace(/needs_human/g, 'awaiting a decision').replace(/\buplink\b/gi, 'connection to HQ')
       .replace(/(\d+(?:\.\d+)?)\s*ev(?:ents)?\/min/gi, '$1 updates/min').replace(/\bblind[ _]spot\b/gi, 'no contact')
+      .replace(/\b(?:flood |danger |risk )?zone z-[0-9a-f]{6,}\b/gi, 'the marked danger zone').replace(/\bz-[0-9a-f]{6,}\b/g, 'the marked danger zone')
+      .replace(/\(?\b(?:[0-9A-F]{4}|R-\d+)(?:\s*(?:\/|,|and)\s*(?:[0-9A-F]{4}|R-\d+))+\b\)?/g, (m) => (m.match(/[0-9A-F]{4}|R-\d+/g) || []).length + ' cases')
+      .replace(/\blive posts?\b/gi, 'simulated posts').replace(/\bSinzig is live\b/gi, 'Sinzig is connected')
       .replace(/[\[(]\s*(s\d+(?:\s*,\s*s\d+)*)\s*[\])]/g, (m, ids) => ids.split(/\s*,\s*/).map((i) => fn ? fn(i) : '').join(''));
   }
   function confWord(c) { if (c == null || !(c > 0)) return ''; return c >= 0.75 ? 'High confidence' : c >= 0.5 ? 'Medium confidence' : 'Low confidence'; }
@@ -164,7 +167,8 @@
     const d = HQ.data, items = (d.proposals || []).slice(0, 5).map((p) => {
       const a = p.args || {};
       const why = p.type === 'preposition' ? a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
-      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p) };
+      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p),
+        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null };
     });
     return { summary: plain(d.summary || '', fn), items };
   }
@@ -178,7 +182,7 @@
   }
   function panel(S) {
     const lv = live(), src = sources();
-    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return '<sup class="fn">' + (k + 1) + '</sup>'; };
+    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return ' <span class="fnm">[' + (k + 1) + ']</span>'; };
     const r = lv ? liveProposals(fn) : simProposals(S);
     setH($('hqmode'), lv ? '' : 'simulated');
     let bar = $('hqbarwrap'); if (!bar) { bar = document.createElement('div'); bar.id = 'hqbarwrap'; $('situation').before(bar); }
@@ -198,7 +202,8 @@
     const wasOpen = $('sources').querySelector('details') && $('sources').querySelector('details').open;
     setH($('sources'), srcHtml); if (wasOpen) $('sources').querySelector('details').open = true;
     setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);
-      return '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + esc(it.act) + '</span><span class="btns">' +
+      const actH = it.ids && it.ids.length ? esc(it.act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(it.post) + '" data-ids="' + esc(it.ids.join(',')) + '">$1</span>') : esc(it.act);
+      return '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + actH + '</span><span class="btns">' +
       (it.status === 'approved' ? '<span class="sent">Approved ' + hm(it.decided) + ' · relay to ' + esc(it.post ? 'Post ' + PLACE(it.post) : 'the posts') + ' by radio · awaiting confirmation</span>' :
         '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
       '</span><span class="why" title="' + esc(String(it.why).replace(/<[^>]+>/g, '')) + '">' + esc(it.type) + ' · ' + (lv ? it.why : esc(it.why)) + (cw ? ' · ' + cw : '') + '</span></li>'; }).join('')
@@ -251,11 +256,11 @@
     });
     const topup = lv ? HQ.data.audit.next_topup_rows : rows.reduce((a, r) => a + r.co, 0);
     setH($('healthmode'), lv ? 'AI re-checks a sample of each post\'s decisions · last 2 h' : 'HQ review of post decisions · last 2 h · simulated');
-    setH($('health'), '<table><tr><th>Post</th><th>Agreement</th><th>Disagreed</th><th>Confirmed errors</th><th>AI version</th></tr>' +
-      rows.map((r) => '<tr' + (r.live ? ' class="live"' : '') + '><td>' + r.id + '</td><td>' + (r.ag == null ? '<span class="muted">no audit</span>' : '<i class="bar" style="width:' + Math.max(2, Math.round((r.ag - 50))) + 'px"></i>' + r.ag + '%') +
-        '</td><td>' + r.fl + '</td><td>' + r.co + '</td><td>' + esc(r.mv) + '</td></tr>').join('') +
+    setH($('health'), '<table><colgroup><col style="width:38%"><col style="width:36%"><col style="width:26%"></colgroup><tr><th>Post</th><th title="Share of sampled decisions where the HQ AI agreed with the post’s AI">Agrees with HQ</th><th title="Mistakes confirmed by a human reviewer">Confirmed errors</th></tr>' +
+      rows.map((r) => '<tr' + (r.live ? ' class="live"' : '') + ' title="Post AI version ' + esc(r.mv) + '"><td>' + r.id + '</td><td>' + (r.ag == null ? '<span class="muted">not checked yet</span>' : '<i class="bar" style="width:' + Math.max(2, Math.round((r.ag - 50) * 0.6)) + 'px"></i>' + r.ag + '%') +
+        '</td><td>' + r.co + '</td></tr>').join('') +
       '</table><p class="topup">' + topup + ' confirmed error' + (topup === 1 ? '' : 's') + ' → used to retrain the post AI' +
-      (lv ? ' · <button class="btn" data-hq="review" type="button">Review ' + (HQ.data.audit.pending_review || 0) + '</button> <button class="btn" data-hq="auditrun" type="button">Audit now</button>' : '') + '</p>');
+      (lv ? ' · <button class="btn" data-hq="review" type="button">' + (HQ.data.audit.pending_review || 0) + ' decisions to review</button> <button class="btn" data-hq="auditrun" type="button">Audit now</button>' : '') + '</p>');
   }
   const rv = document.createElement('div'); rv.id = 'review'; rv.className = 'review'; document.body.appendChild(rv);
   const callsTxt = (cs) => (cs || []).map((c) => c.name + '(' + Object.entries(c.arguments || {}).map(([k, v]) => k + '=' + JSON.stringify(v)).join(', ') + ')').join('\n') || 'NO_ACTION';
@@ -315,6 +320,24 @@
   const prTag = (p) => '<span class="prtag p' + p + '">P' + p + '</span>';
   const PRL = { 1: 'Life-threatening', 2: 'Urgent', 3: 'Stable' };
   function cloudCases() { return (SIM.VAL && SIM.VAL.data && SIM.VAL.data.cases) || []; }
+  function openCases(post, ids) {
+    const set = new Set(ids), cs = cloudCases().filter((c) => c.post === post && set.has(c.id));
+    drawer.innerHTML = '<h3>' + cs.length + ' cases to raise · ' + esc(PLACE(post)) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><div class="clist">' +
+      cs.map((c) => '<div data-case="' + esc(c.id) + '" data-post="' + post + '"><span>' + prTag(c.priority) + '</span><span>' + esc(c.id) + (c.body_state === 'still_long' ? ' · no movement ' + c.still_min + ' min' : '') + (c.needs_human ? ' · awaiting a decision' : '') + '</span><span class="muted">›</span></div>').join('') + '</div>';
+    drawer.classList.add('on');
+  }
+  document.addEventListener('click', (e) => { const l = e.target.closest('.clink'); if (l) openCases(l.dataset.post, l.dataset.ids.split(','));
+    if (drawer.classList.contains('on') && !e.target.closest('#drawer') && !e.target.closest('.clink') && !e.target.closest('#postlist') && !e.target.closest('.mapwrap') && !e.target.closest('.search')) drawer.classList.remove('on'); });
+  function feedTimeline(id) {
+    const f = SIM.LIVE.data, c = f && (f.cases || []).find((x) => x.id === id); if (!c) return null;
+    const now = Date.now() / 1000, ev = [];
+    ev.push({ t: null, kind: 'reported', text: 'Known to the post (live feed)' });
+    if (c.first_contact_s != null) ev.push({ t: null, kind: 'contact', text: 'First contact ' + Math.round(c.first_contact_s / 6) / 10 + ' min after it was found' });
+    else ev.push({ t: null, kind: 'warn', text: 'No contact with the victim yet' });
+    ev.push({ t: null, kind: c.priority === 1 ? 'triage' : 'team', text: 'Now ' + PRL[c.priority].toLowerCase() + ' (P' + c.priority + ')' + (c.needs_human ? ' · awaiting a decision' : '') });
+    ev.push({ t: now - (c.last_seen_s || 0), kind: c.state === 'closed' || c.state === 'reached' ? 'ok' : 'team', text: 'State: ' + ({ open: 'open', assigned: 'team assigned', reached: 'reached by a team', closed: 'closed' }[c.state] || c.state) + ' · last signal ' + (c.last_seen_s || 0) + ' s ago' });
+    return { case: { priority: c.priority, open: c.state !== 'closed' && c.state !== 'reached', needs_human: c.needs_human, simulated: c.channel === 'sim' }, timeline: ev, feed: true };
+  }
   function openPost(id) {
     const p = SIM.POSTS.find((x) => x.id === id), S = SIM.last(), st = S.per[SIM.POSTS.indexOf(p)], ps = SIM.postState(st);
     let cs = cloudCases().filter((c) => c.post === id && c.open);
@@ -328,9 +351,10 @@
   }
   async function openCase(post, id) {
     drawer.innerHTML = '<h3>Case ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">Loading…</p>'; drawer.classList.add('on');
-    let d;
-    try { const r = await fetch(API + '/api/case?post=' + encodeURIComponent(post) + '&id=' + encodeURIComponent(id)); if (!r.ok) throw 0; d = await r.json(); }
-    catch (e) { drawer.innerHTML = '<h3>Case ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">No timeline available for this case' + (post === 'cc-5' ? ' (the live post\'s timeline appears once it syncs to HQ).' : '.') + '</p>'; return; }
+    let d = post === SIM.POSTS[SIM.LIVE_IDX].id ? feedTimeline(id) : null;
+    if (!d) try { const r = await fetch(API + '/api/case?post=' + encodeURIComponent(post) + '&id=' + encodeURIComponent(id)); if (!r.ok) throw 0; d = await r.json(); }
+    catch (e) { d = null; }
+    if (!d) { drawer.innerHTML = '<h3>Case ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">No timeline available for this case' + (post === 'cc-5' ? ' (the live post\'s timeline appears once it syncs to HQ).' : '.') + '</p>'; return; }
     const c = d.case || {}, f = [];
     if (c.priority) f.push(PRL[c.priority] + ' ' + prTag(c.priority));
     f.push(c.open ? 'open' : 'reached by a team');
@@ -338,7 +362,8 @@
     if (c.body_state === 'still_long') f.push('no movement for ' + c.still_min + ' min'); if (c.needs_human && c.open) f.push('awaiting a decision');
     if ((c.hazards || []).length) f.push('hazards: ' + c.hazards.join(', '));
     drawer.innerHTML = '<h3>Case ' + esc(id) + (c.simulated ? ' <span class="simtag">Simulated</span>' : '') + '<button class="btn" data-hq="post" data-post="' + esc(post) + '" type="button">‹ Post ' + esc(PLACE(post)) + '</button><button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
-      '<p class="facts">' + f.join(' · ') + '</p><ol>' + (d.timeline || []).map((e) => '<li class="' + esc(e.kind) + '"><b>' + hm(e.t) + '</b>' + esc(e.text) + '</li>').join('') + '</ol>' +
+      '<p class="facts">' + f.join(' · ') + '</p>' + (d.feed ? '<p class="muted" style="font-size:12px">Live post: the full timeline arrives when Sinzig syncs to HQ; this is its live summary.</p>' : '') +
+      '<ol>' + (d.timeline || []).map((e) => '<li class="' + esc(e.kind) + '"><b>' + (e.t ? hm(e.t) : '') + '</b>' + esc(e.text) + '</li>').join('') + '</ol>' +
       '<p class="muted" style="font-size:12px;margin-top:12px">Structured facts only: no names, voice or transcripts leave the post.</p>';
   }
   drawer.addEventListener('click', (e) => { const row = e.target.closest('[data-case]'); if (row) openCase(row.dataset.post, row.dataset.case); });

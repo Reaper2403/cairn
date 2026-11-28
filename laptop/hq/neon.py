@@ -29,6 +29,8 @@ Rules (proposals that break them are rejected):
 - Polygons: 3-20 [lat,lng] points inside lat 50.48-50.61, lng 6.93-7.36, not self-intersecting. Prefer shapes taken from an
   uploaded flood-extent map (use its stated geo-reference) over invented shapes.
 - Posts marked simulated are part of the exercise; treat their data like any other but do not invent data for them.
+- A post with live_feed=true (Sinzig) is CONNECTED right now with fresh data: never call it stale or out of contact.
+  Say "connected", not "live"; call the simulated posts "the simulated posts", never "live posts".
 - Be concise; operators read this under stress.
 - Write for a civil-protection duty officer, not an engineer: name posts by place ("Altenahr", "Bad Neuenahr-Ahrweiler"),
   never "cc-1"; say "life-threatening (P1)", "urgent (P2)", "no contact for 40 min", "awaiting a decision", "no movement

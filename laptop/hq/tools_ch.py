@@ -69,6 +69,40 @@ SELECT site,
 FROM {table} FINAL WHERE site IN ({_sites()}) GROUP BY site"""
 
 
+def _live_feed():
+    try:
+        import httpx
+        r = httpx.get(config.LIVE_FEED_URL, timeout=1.5)
+        j = r.json()
+        return j if r.status_code == 200 and j.get("schema") == "cairn.hq.v1" else None
+    except Exception:
+        return None
+
+
+def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
+    """The live post answers on the local network right now: use its feed (aggregates + case summaries) for LIVE_SITE."""
+    f = _live_feed()
+    if not f:
+        return
+    site = config.LIVE_SITE
+    cases[:] = [c for c in cases if c["post"] != site]
+    for c in f.get("cases") or []:
+        lat, lng = approx_pos(site, c["id"], "sim" if c.get("channel") == "sim" else "P1")
+        op = c.get("state") != "closed"
+        cases.append({"id": c["id"], "post": site, "channel": c.get("channel"), "priority": c.get("priority") or 3, "state": c.get("state"), "open": op,
+                      "needs_human": bool(c.get("needs_human")), "body_state": None, "still_min": 0, "trapped": "unknown", "injury": [], "hazards": [],
+                      "first_ts": now - (c.get("last_seen_s") or 0), "last_ts": now, "contact_min": round(c["first_contact_s"] / 60, 1) if c.get("first_contact_s") else None,
+                      "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim", "live_feed": True})
+    oc = [c for c in cases if c["post"] == site and c["open"]]
+    teams = f.get("teams") or []
+    posts[site].update({"has_data": True, "live_feed": True, "connected": True, "last_sync_age_min": 0.0, "located_total": len([c for c in cases if c["post"] == site]),
+                        "open_by_priority": {str(k): sum(1 for c in oc if c["priority"] == k) for k in (1, 2, 3)},
+                        "p1_open": sum(1 for c in oc if c["priority"] == 1), "needs_human": sum(1 for c in oc if c["needs_human"]),
+                        "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
+                        "teams_free": sum(1 for t in teams if t.get("status") == "free"), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
+                        "events_per_min": f.get("events_per_min", 0)})
+
+
 def _j(s, default):
     try:
         return json.loads(s) if s else default
@@ -132,6 +166,7 @@ def valley(table: str = TABLE, fresh: bool = False) -> dict:
                        "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
                        "last_sync_ts": last_sync, "last_sync_age_min": round((now - last_sync) / 60, 1) if last_sync else None,
                        "events_per_min": round((pr_["rows_10min"] if pr_ else 0) / 10, 1)}
+    _merge_live_feed(posts, cases, now)
     out = {"ts": now, "query_ms": int((time.time() - t0) * 1000), "posts": posts, "cases": cases}
     with _lock:
         _cache[table] = out
@@ -141,7 +176,7 @@ def valley(table: str = TABLE, fresh: bool = False) -> dict:
 # ---------------------------------------------------------------- the five tools Neon may call (GLOBAL §4)
 def posts_overview(table: str = TABLE) -> dict:
     v = valley(table)
-    keys = ("post", "name", "simulated", "open_by_priority", "p1_open", "needs_human", "teams_free", "teams_busy", "last_sync_age_min", "events_per_min", "located_total")
+    keys = ("post", "name", "simulated", "live_feed", "open_by_priority", "p1_open", "needs_human", "teams_free", "teams_busy", "last_sync_age_min", "events_per_min", "located_total")
     return {"posts": [{k: p[k] for k in keys} for p in v["posts"].values()], "as_of": int(v["ts"])}
 
 
@@ -179,7 +214,8 @@ def data_age(table: str = TABLE) -> dict:
     out = []
     for s, p in v["posts"].items():
         age = p["last_sync_age_min"]
-        out.append({"post": s, "last_sync_age_min": age, "stale": age is None or age > config.STALE_MIN, "never_synced": not p["has_data"]})
+        out.append({"post": s, "last_sync_age_min": age, "stale": age is None or age > config.STALE_MIN, "never_synced": not p["has_data"],
+                    "connection": "connected (live feed)" if p.get("live_feed") else "connected" if age is not None and age < 5 else "no contact"})
     return {"posts": out, "stale_threshold_min": config.STALE_MIN}
 
 
@@ -217,6 +253,7 @@ ORDER BY ts, version""", {"post": post, "cid": case_id})
             ver = p.get("validator") or []
             if not ev:
                 ev.append((t, "reported", "Case opened"))
+            first_dec = not any(k_ == "triage" for _, k_, _x in ev)
             for i, c in enumerate(calls):
                 if i < len(ver) and ver[i].get("verdict") != "ok":
                     continue
@@ -224,9 +261,15 @@ ORDER BY ts, version""", {"post": post, "cid": case_id})
                 if c.get("name") == "update_case" and isinstance(a.get("priority"), int) and a["priority"] < pr:
                     pr = a["priority"]
                     ev.append((t, "triage", f"Triaged {label[pr]}" + (f": {plain(a['reason'])}" if a.get("reason") else "")))
+                if c.get("name") == "update_case":
+                    first_dec = False
                 if c.get("name") == "request_human" and a.get("reason") not in asked:
                     asked.add(a.get("reason"))
                     ev.append((t, "decision", f"Awaiting a decision: {plain(a.get('reason', ''))}"))
+            if first_dec:
+                pr0 = (p.get("input") or {}).get("case", {}).get("priority") or pr
+                pr = min(pr, pr0)
+                ev.append((t, "triage", f"Triaged {label[pr]} by the post's AI"))
         elif k == "approval" and p.get("status") == "approved":
             ev.append((t, "team", "Team brief approved by the post operator"))
         elif k == "task":

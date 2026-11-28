@@ -66,6 +66,8 @@ POSTS = {
              "nodes": {"P1": (50.5445, 7.2470), "P2": (50.5452, 7.2490), "virtual": (50.5440, 7.2460), "sim": (50.5436, 7.2482)}},
 }
 LIVE_SITE = os.environ.get("HQ_LIVE_SITE", "cc-5")
+# The live post's local read-only feed (COMMAND §14.6). Used so HQ (and the AI) see Sinzig even before it syncs to the Cloud.
+LIVE_FEED_URL = os.environ.get("HQ_LIVE_FEED_URL", "http://localhost:8001/api/hq_feed")
 HQ_SITE = "hq"   # HQ's own rows in the Cloud table (kind hq_decision)
 
 

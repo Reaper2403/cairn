@@ -274,7 +274,11 @@
     else POSTS.forEach((p, i) => {   // one count bubble per post: open cases, red arc = share life-threatening
       if (i === LIVE_IDX && LIVE.status === 'ok') return;
       const os = S.open.filter((v) => v.post === i && !v.live), n = os.length; if (!n) return;
-      const p1 = os.filter((v) => v.pr === 1).length, [px, py] = project(p.lat, p.lng), x = px + 22, y = py - 18, r = 10 + Math.min(10, Math.sqrt(n) * 1.6);
+      const p1 = os.filter((v) => v.pr === 1).length, [px, py] = project(p.lat, p.lng), r = 10 + Math.min(10, Math.sqrt(n) * 1.6);
+      if (!occupied.posts) { occupied.posts = true; POSTS.forEach((q) => { const [qx, qy] = project(q.lat, q.lng); occupied.push([qx - 13, qy - 13, qx + 13, qy + 13]); }); }
+      let x = px + 22, y = py - 18;
+      for (const [dx, dy] of [[22, -18], [-22, -18], [22, 18], [-22, 18], [0, -32], [0, 32], [34, 0], [-34, 0]]) { const b = [px + dx - r, py + dy - r, px + dx + r, py + dy + r];
+        if (!boxHit(b, occupied)) { x = px + dx; y = py + dy; break; } }
       c.fillStyle = 'rgba(31,31,31,0.92)'; c.beginPath(); c.arc(x, y, r, 0, 6.283); c.fill();
       c.lineWidth = 2; c.strokeStyle = '#525252'; c.beginPath(); c.arc(x, y, r, 0, 6.283); c.stroke();
       if (p1) { c.strokeStyle = C.p1; c.lineWidth = 3; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + 6.283 * p1 / n); c.stroke(); }
@@ -284,7 +288,7 @@
     if (window.CAIRN_HQ && CAIRN_HQ.drawProposals) CAIRN_HQ.drawProposals(c, project, now, S.live ? VAL.data : null);
     drawFX(c, S, now);
     // live post anchor + live cases (white outline = real; channel sim = plain)
-    if (LIVE.status === 'ok') {
+    if (LIVE.status === 'ok' && document.getElementById('insettg') && document.getElementById('insettg').checked) {
       // inset: the live cases sit within 150 m of the anchor, too small at valley scale
       const [ax, ay] = project(ANCHOR.lat, ANCHOR.lng), bw = 230, bh = 170, bx = W - bw - 56, by = 24;
       c.strokeStyle = C.border; c.lineWidth = 1; c.beginPath(); c.moveTo(ax, ay - 12); c.lineTo(bx + bw / 2, by + bh); c.stroke();
@@ -378,7 +382,7 @@
     $('qms').textContent = S.live ? S.qms + ' ms' : (38 + (S.rows % 23)) + ' ms';
     const order = POSTS.map((p, i) => i).sort((a, b) => { const A = S.per[a], B = S.per[b], ka = postState(A).k === 'lost' ? 1 : 0, kb = postState(B).k === 'lost' ? 1 : 0;
       return (B.p1 - A.p1) || (kb - ka) || ((B.ago || 0) - (A.ago || 0)); });
-    const html = '<div class="post hdr"><span>Post</span><span>Status</span><span class="p" title="Life-threatening (P1) open">Life-thr.</span><span class="p">Free teams</span><span class="p" title="Cases waiting for a human decision">Awaiting decision</span></div>' + order.map((i) => {
+    const html = '<div class="post hdr"><span>Post</span><span>Status</span><span class="p" title="Life-threatening (P1) cases still open">Life-threatening</span><span class="p">Free teams</span><span class="p" title="Cases where the post’s AI asked a human operator to decide (e.g. a child, an unclear answer, no response)">Awaiting decision ⓘ</span></div>' + order.map((i) => {
       const p = POSTS[i], st = S.per[i], ps = postState(st);
       const tag = st.live ? (st.liveOk ? ' <span class="livetag">LIVE</span>' : ' <span class="simtag">live post</span>') : st.sim ? ' <span class="simtag">Simulated</span>' : '';
       return '<div class="post row ' + ps.k + '" data-post="' + p.id + '" tabindex="0"><span class="nm">' + p.name + tag + '</span><span class="ls">' + ps.text + '</span><span class="p' + (st.p1 ? ' hot' : '') + '">' + st.p1 +
@@ -436,7 +440,7 @@
       legend: { position: 'top', alignment: 'end', textStyle: { color: C.fg2, fontSize: 13 } }, chartArea: { left: 40, top: 22, right: 8, bottom: 26 }, hAxis: Object.assign({}, CB.hAxis, { showTextEvery: 4 }) }));
     const bins = Array(10).fill(0); S.seen.forEach((v) => { if (v.contact != null) bins[Math.min(9, Math.floor(v.contact))]++; });
     CH.hist.draw(G.arrayToDataTable([['min', 'people', { role: 'style' }], ...bins.map((n, i) => [i === 9 ? '9+' : String(i), n, i < 5 ? C.series[0] : '#525252'])]),
-      M({ bar: { groupWidth: '82%' }, hAxis: Object.assign({}, CB.hAxis, { title: 'minutes to first contact (target < 5)', titleTextStyle: { color: C.muted, fontSize: 13, italic: false } }), chartArea: { left: 40, top: 8, right: 8, bottom: 40 } }));
+      M({ bar: { groupWidth: '82%' }, vAxis: Object.assign({}, CB.vAxis, { title: 'cases', titleTextStyle: { color: C.muted, fontSize: 12, italic: false } }), hAxis: Object.assign({}, CB.hAxis, { title: 'minutes to first contact (target < 5)', titleTextStyle: { color: C.muted, fontSize: 13, italic: false } }), chartArea: { left: 56, top: 8, right: 8, bottom: 40 } }));
     const dc = { A0: 0, A1: 0, A2: 0 }; S.seen.forEach((v) => { if (v.dec) dc[v.dec]++; });
     if (LIVE.status === 'ok' && LIVE.data.decisions) ['A0', 'A1', 'A2'].forEach((k) => dc[k] += LIVE.data.decisions[k] || 0);
     if (CH.donut) CH.donut.draw(G.arrayToDataTable([['level', 'n'], ['A0 model alone', dc.A0], ['A1 human confirms', dc.A1], ['A2 human decides', dc.A2]]),
