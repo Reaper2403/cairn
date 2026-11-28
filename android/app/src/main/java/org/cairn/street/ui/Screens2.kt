@@ -222,6 +222,8 @@ fun ReportScreen(node: Node, nav: NavController) {
     var text by remember { mutableStateOf("") }
     var report by remember { mutableStateOf<RescuerReport?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+    var holding by remember { mutableStateOf(false) }
+    val pieces = remember { mutableListOf<String>() }
     DisposableEffect(Unit) { onDispose { node.speech.stop(); node.setMic(false) } }
     val scope = rememberCoroutineScope()
     fun finish(t: String) {
@@ -242,8 +244,21 @@ fun ReportScreen(node: Node, nav: NavController) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 HoldArea(Modifier.size(240.dp), onStart = {
                     err = null; partial = ""; phase = "listening"; node.setMic(true)
-                    node.speech.listen(null, { partial = it }, { t, e -> node.setMic(false); if (t != null) finish(t) else { err = e; phase = "idle" } })
-                }, onRelease = { node.speech.finish() }) {
+                    holding = true; pieces.clear()
+                    // keep listening while held: the recognizer ends at each pause, so restart and join the pieces
+                    fun session() {
+                        node.speech.listen(null, { p -> partial = (pieces + p).joinToString(" ") }, { t, e ->
+                            if (t != null) pieces += t
+                            if (holding) session()
+                            else {
+                                node.setMic(false)
+                                val all = pieces.joinToString(" ").trim()
+                                if (all.isNotEmpty()) finish(all) else { err = e ?: "nothing heard"; phase = "idle" }
+                            }
+                        })
+                    }
+                    session()
+                }, onRelease = { holding = false; node.speech.finish() }) {
                     Canvas(Modifier.fillMaxSize()) { drawCircle(C.reportBg); drawCircle(C.reportLine, style = Stroke(3.dp.toPx())) }
                     Text(when (phase) { "listening" -> "LISTENING"; "thinking" -> "UNDERSTANDING…"; else -> "HOLD\nTO REPORT" }, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                 }
