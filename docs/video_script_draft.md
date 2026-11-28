@@ -1,4 +1,4 @@
-# LIFELINE: 2-minute video script (DRAFT)
+# CAIRN: 2-minute video script (DRAFT)
 
 **Style:** documentary. Speaker on camera in a dim room, lit by the watch's screen. Paper-cut scrapbook layers on top: torn headline clippings, photos pinned with tape, red-marker circles, and a typed timestamp counter. Sound bed: rain, a phone line ringing out, then sudden silence.
 
@@ -17,15 +17,15 @@
 | 0:24 | Quick cuts: a Valencia 2024 clipping **"112 left 8,290 calls unanswered"**, then a satellite flood map (Copernicus). | **"Valencia, 2024: same story. Networks fail first. Then the people who answer the calls are overwhelmed."** |
 | 0:28 | Back to the speaker, who raises their wrist; the watch glows. | **"So we built a lifeline that doesn't need the network."** |
 
-## Act 2: Lifeline in action (0:30–1:30)
+## Act 2: CAIRN in action (0:30–1:30)
 
 | Time | Visual | Voice |
 |---|---|---|
-| 0:30 | Title card: **LIFELINE**. *"An offline rescue buddy."* Show the laptop's Wi-Fi off and an "OFFLINE" badge. | **"No internet. No cell towers. Just a cheap wristband and a rescuer's laptop."** |
+| 0:30 | Title card: **CAIRN**. *"An offline rescue buddy."* Show the laptop's Wi-Fi off and an "OFFLINE" badge. | **"No internet. No cell towers. Just a cheap wristband and a rescuer's laptop."** |
 | 0:36 | The watch under a "rubble" box. The screen goes amber: **"ARE YOU OK?"** Countdown, no answer, then red **SOS**. Garmin heart-rate overlay. | **"The band notices when someone stops moving, even if they can't call."** |
 | 0:46 | Dashboard: a pin flashes on a street sketch, and the ranked list reorders: **#17 → Priority 1**. The buddy log types the reason. | **"Our local AI ranks everyone it can hear, by state, heart rate and time."** |
 | 0:54 | The rescuer's phone: tap **Contact**. Split screen: the watch shows "Rescue team connected" (Bluetooth → Wi-Fi). | |
-| 0:58 | The watch speaker plays a warm voice: *"Help is coming. You're not alone. Are you trapped? Tap twice for yes."* A hand inside the box taps twice. | *(let the clip play)* |
+| 0:58 | The watch speaker plays a warm voice: *"Help is coming. You're not alone. Are you trapped? Twist your wrist for yes."* A hand inside the box twists the wrist. | *(let the clip play)* |
 | 1:08 | Two judge or teammate phones as victims #2 and #3 get check-ins at the same time. Overlay: **"1 rescuer · 9 victims on autopilot · 2 need you"**. | **"One rescuer can't talk to twelve people at once. The buddy can, and it hands over only the ones that need a human."** |
 | 1:18 | The rescuer speaks into the phone: "Team 2, free, near Linden street." The buddy briefs aloud: *"Team 2: #17, ground floor, trapped, heart rate rising. Go first."* The watch plays: *"Rescuers are 5 minutes away."* | **"It coordinates both sides: calm for the victim, clear for the rescuer."** |
 
@@ -36,7 +36,7 @@
 | 1:30 | Score card: **student vs teacher**, model size (e.g. "4B · 2.5 GB · runs offline"). The watch model in KB. | **"A distilled model that matches its teacher, small enough for a laptop, and on the watch, a model of a few kilobytes."** |
 | 1:40 | Quick montage: watch → laptop → phone. Partner logos: Distil Labs, Gradium (voice), Vonage (SMS when the uplink returns). | **"Built with Distil Labs, voice by Gradium, and Vonage once a connection comes back."** |
 | 1:48 | Back to the speaker, the watch glowing in the dark. Then the Ahr headline fades in behind them, desaturated. | **"Next time the network goes down, nobody should be left talking to a busy tone."** |
-| 1:56 | Black screen: **LIFELINE**. *Big Berlin Hack 2026 · github.com/…* | Single heartbeat, then silence. |
+| 1:56 | Black screen: **CAIRN**. *Big Berlin Hack 2026 · github.com/…* | Single heartbeat, then silence. |
 
 ---
 

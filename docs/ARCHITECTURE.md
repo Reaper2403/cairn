@@ -6,19 +6,24 @@ Diagram: `diagrams/partner_map.png` (source `diagrams/partner_map.html`; re-rend
 | Tier | Device | Runs |
 |---|---|---|
 | Edge | **Victim watch**: Waveshare ESP32-S3-Touch-AMOLED-1.8 + Garmin Forerunner 165 heart rate (one device in the story) | Sensors, tiny on-device body-state model (planned), emergency UI, SOS/check logic, BLE beacon, Wi-Fi link on request, phrase clip playback (planned) |
-| Near | **Rescuer phone** (browser page served by the laptop) | Push-to-talk, ranked victim cards, contact/assign buttons. Later: Interpreter 0.8B, 2B fallback, BLE relay, rebroadcasting Tavily updates |
-| Hub | **Command laptop** (MacBook Air M4, 16 GB) | Coordinator 4B via `llama-server`, case store, check-in scheduler, dashboard + "buddy log", local ClickHouse event log, speech in/out |
+| Near | **Rescuer phone = street node** (native Android app, `docs/layers/PHONE.md`, node `P1`, team `2`) | **All Bluetooth** (beacon scan, GATT link, activation), **hosts the 2.4 GHz hotspot**, UDP 4210 to watches, **HTTP :8000** for watch clips/history/phrases, ranked NEAR ME list, finder, push-to-talk, voice reports, rule-v1 Interpreter + mini-coordinator (later 0.8B / 2B models), store-and-forward to the command centre, rebroadcast of approved updates |
+| Hub | **Command centre laptop** (MacBook Air M4, 16 GB; joins the phone's hotspot) | `cairn.street.v1` WebSocket server **ws :8001** (`/ws/street/<node>`), Coordinator 4B via `llama-server` (:8080), case store, check-in scheduler, dashboard + "buddy log", local ClickHouse event log, speech in/out |
 | Online only | Cloud | Vonage (2FA, SMS), Gemini Neon (baseline + online mode), Tavily (official updates), ClickHouse Cloud (incident log sync) |
 
 ## Data flow
 ```
-watch sensors → on-watch state (1 byte) → BLE beacon ──► rescuer phone / laptop
-rescuer "Contact" → BLE write JOIN → watch joins hotspot Wi-Fi → UDP 4210 two-way
-victim speech → VAD → Distil-Whisper → Interpreter (facts JSON) ─┐
-beacon state + facts + team status ─────────────────────────────┴► Coordinator (tool calls)
-Coordinator → play_phrase / ask_victim → watch;  brief_team → rescuer phone (TTS)
-every event → local ClickHouse → (uplink) → ClickHouse Cloud
+watch sensors → beacon v1 (BLE adverts) ──► rescuer phone (scan, RSSI band + trend)
+rescuer "Link" → phone GATT HELLO + JOIN → watch joins the PHONE's hotspot → UDP 4210 two-way (watch ↔ phone)
+watch clips/history → HTTP POST to phone :8000;  rescuer clips/phrases → watch GETs from phone :8000
+victim/rescuer speech → VAD → speech-to-text (phone) → Interpreter (facts / report JSON)
+phone ──cairn.street.v1 over ws://<laptop>:8001/ws/street/P1──► command centre (watch_event, snapshot, facts, report, clip …)
+command centre → Coordinator 4B (tool calls) → tool_calls / case_view / task / update ──► phone
+phone executes: play_phrase / ask_victim / set_checkin → watch commands; brief_team → MY TASK + TTS; update → show_update (SHOW,OFFICIAL)
+command centre unreachable → phone's local mini-coordinator (rule-v1, later 2B), same tool-call format
+every event → local ClickHouse (laptop) → (uplink) → ClickHouse Cloud
 ```
+
+**Ports (no overlap in the demo):** the **phone** serves HTTP **:8000** to the watches (WATCH §8.4); the **laptop** serves the command centre on **ws :8001** and `llama-server` on **:8080**. `laptop/street_server.py` is only a stand-in for the phone's :8000 server when testing a watch without the phone. The laptop dashboard and `/victim` page use the command-centre server (:8001), not :8000.
 
 ## Implemented protocols (firmware `firmware/lifeline_watch_ui/`): CURRENT CODE
 > **The target watch protocol is `docs/layers/WATCH.md` (FROZEN): beacon v1, `CAIRN-<id4>` naming, GATT `cmd/evt/info`, snapshot `cairn.watch.v1`.** This section describes what the code does *today*; the W tasks migrate it while keeping these legacy commands working.
@@ -47,10 +52,10 @@ every event → local ClickHouse → (uplink) → ClickHouse Cloud
 - Holding the BOOT button for 2 s also triggers SOS.
 - Placeholder thresholds: still for 30 s triggers CHECK; more than 2.8 g triggers an impact CHECK.
 
-**Laptop link script:** `laptop/rescuer.py` (bleak). Scans for `Lifeline*`, writes JOIN with `LIFELINE_SSID`/`LIFELINE_PASS`, then a UDP prompt. Use `--skip-ble` if the watch is already on Wi-Fi. **The Mac and the watch must be on the same hotspot** (2.4 GHz; iPhone: "Maximize Compatibility" on).
+**Laptop link script (legacy dev tool; the phone replaces it in the demo):** `laptop/rescuer.py` (bleak). Scans for `Lifeline*`, writes JOIN with `LIFELINE_SSID`/`LIFELINE_PASS`, then a UDP prompt. Use `--skip-ble` if the watch is already on Wi-Fi. **The Mac and the watch must be on the same hotspot** (2.4 GHz; iPhone: "Maximize Compatibility" on).
 
 ## Planned components (not built)
-- `laptop/` backend (FastAPI): case store, event queue, check-in scheduler, Coordinator calls through `llama-server` (OpenAI-compatible API on :8080), validation of tool calls against the case store, a rule-based stub fallback, WebSocket pages `/dashboard`, `/team` (rescuer phone), `/victim` (judges' phones via QR).
-- Phrase clip library on the watch flash (generated with Gradium TTS; IDs such as `HELP_COMING`, `TAP_IF_HEAR`, `ARE_YOU_TRAPPED`, `RESCUERS_CLOSE`), plus a `PLAY <id>` command.
+- `laptop/` command centre (FastAPI, port 8001): `cairn.street.v1` WebSocket `/ws/street/<node>` (PHONE.md §5, verbatim), case store, event queue, check-in scheduler, Coordinator calls through `llama-server` (OpenAI-compatible API on :8080), validation of tool calls against the case store, a rule-based stub fallback, pages `/dashboard` and `/victim` (judges' phones via QR). The rescuer UI is the native phone app, not a `/team` page.
+- Phrase clip library on the watch flash (frozen IDs in WATCH §10, e.g. `HELP_COMING`, `MOVE_IF_HEAR`, `ARE_YOU_TRAPPED`, `RESCUERS_CLOSE`), generated by `laptop/tools/gen_phrases.py` (Gradium TTS) into the phone app's assets and pulled by the watch with `SYNCPHRASES`; played with `PLAY,<id>`.
 - ClickHouse local → Cloud sync: `INSERT INTO FUNCTION remoteSecure(...) SELECT ... WHERE ts > last_sync`, with a `ReplacingMergeTree` keyed on event ID. This matches the judges' "cruise ship syncs on shore" hint.
 - Tavily sync: allowlisted official domains only (dwd.de, warnung.bund.de, local authority). Human approves an update before it's broadcast.

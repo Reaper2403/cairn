@@ -1,4 +1,4 @@
-# Layer 1a — Victim watch (edge node) · SCOPE: DRAFT FOR FREEZE
+# Layer 1a — Victim watch (edge node) · SCOPE: FROZEN
 
 > Audience: an AI or human engineer implementing the watch firmware with no prior context.
 > Read with: `CLAUDE.md` (rules), `docs/HARDWARE.md` (pins, build, gotchas), `docs/ARCHITECTURE.md` (system view).
@@ -212,7 +212,7 @@ A reference decoder belongs in `laptop/cairn_beacon.py` (to write). It must roun
 - The street node should write `PING` every 5 s.
 
 ### 8.2 Activation (DORMANT → RESCUE)
-- **Target path (activation advert):** a street node broadcasts manufacturer data `FF FF 43 01 A1 <area u16> <nonce u32> <ts u32> <tag u32>`, where `tag` = the first 4 bytes of HMAC-SHA256(`CAIRN_ACT_KEY`, bytes 2..15). The watch, scanning 100 ms every 5 s, verifies the tag and checks that the nonce wasn't seen before. **Phones as browser pages can't send adverts.** This needs a native app or a second ESP32, so it's **not required for the demo**.
+- **Target path (activation advert):** a street node broadcasts manufacturer data `FF FF 43 01 A1 <area u16> <nonce u32> <ts u32> <tag u32>`, where `tag` = the first 4 bytes of HMAC-SHA256(`CAIRN_ACT_KEY`, **the 11-byte message `A1|area|nonce|ts` only**, never `43 01`; see App. F). The watch, scanning 100 ms every 5 s, verifies the tag and checks that the nonce wasn't seen before. **Phones as browser pages can't send adverts.** This needs a native app or a second ESP32, so it's **not required for the demo**.
 - **Demo path (works with today's tools):** in DORMANT the watch sends a slow connectable advert named `CAIRN-D<id4>` (e.g. `CAIRN-D4DD0`, ≤ 11 chars) with the same service UUID. A street node (laptop `bleak` script run in macOS Terminal) connects and writes `ACTIVATE,<area>,<nonce>,<ts>,<tag>` to `cmd`. Exact encoding, freshness rule and test vector: App. F.
 - **Bench path:** serial `ARM` / `DISARM`.
 - **Key:** `CAIRN_ACT_KEY` is a 16-byte shared key, compiled from a git-ignored header `firmware/lifeline_watch_ui/secrets.h`; template `secrets.example.h`. For a hackathon this proves authenticity, not real-world security.
@@ -249,7 +249,7 @@ Parsing rules:
 | `SNAP` | Send one snapshot now | `SNAP,<json>` |
 
 ### 8.4 Wi-Fi bulk channel (only for voice clips and history)
-The HTTP side (`laptop/street_server.py`, FastAPI on port 8000) belongs to the street-node/command-centre work. The watch builder writes a minimal stub of it for testing, with exactly the endpoints below.
+The HTTP side is hosted by the **street node (rescuer phone, `docs/layers/PHONE.md` §4.5, port 8000)**. For testing without the phone, the watch builder writes a minimal stub `laptop/street_server.py` (FastAPI, port 8000) with exactly the endpoints below.
 - **Join:** via `JOIN` (exists). The watch is a station; the hotspot belongs to the street node or the laptop. **2.4 GHz only.**
 - **UDP 4210 (exists):** after joining, the watch broadcasts `HELLO,<id>,<ip>`; the first replying host becomes `rescuer_ip`. **All §8.3 commands are also accepted over UDP.** Events and snapshots are mirrored to `rescuer_ip`.
 - **HTTP (new, uses TCP, so reliable):** the street node or laptop runs an HTTP server on `rescuer_ip:8000`.
@@ -376,6 +376,8 @@ All intervals are constants in one config block.
 5. **Scope:** nothing is cut. W1–W12 stay; scope down only if we struggle.
 
 ## 16. Change log
+- 2026-11-28: integration pass (no interface change): title marked FROZEN; §8.4 says the phone hosts the real HTTP :8000 server and `laptop/street_server.py` is a test stub.
+- 2026-11-28: correction (no interface change): §8.2's HMAC scope now matches App. F (only the 11-byte message is signed). Found by the phone-spec review.
 - 2026-11-28: **FROZEN.** Decisions recorded (§15: dormant demo path, 30 s stillness, worn with a handkerchief on a power bank, no scope cuts). UI behaviour rules and strings merged from WATCH_UI.md. `SIMBATT` debug command added.
 - 2026-11-28: on-screen text is English only for now (user). String keys are kept so `de` can be added later.
 - 2026-11-28: initial draft (reviewer chat).

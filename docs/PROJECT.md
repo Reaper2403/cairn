@@ -3,7 +3,7 @@
 **CAIRN = Coordinating Aid In Radio-silent Networks.** Built at Big Berlin Hack (Tech: Europe), Berlin, 28–29 Nov 2026. Submission deadline **Sun 29 Nov, 14:00**.
 
 ## One-line pitch
-An offline rescue buddy: a cheap wristband finds and talks to trapped people, and a small AI model on the rescuer's laptop triages everyone and coordinates rescuers, with no internet or cell towers.
+An offline rescue buddy: a cheap wristband finds and talks to trapped people, and a small AI model on the rescuers' laptop and phone triages everyone and coordinates rescuers, with no internet or cell towers.
 
 Hook: *"Satellite SOS helps people who can see the sky. CAIRN is for people who can't."*
 Tavily line: *"While online, CAIRN gathers official information. Offline, the rescuers' phones carry it street by street."*
@@ -31,7 +31,7 @@ See `docs/PLAN.md` for live status. In short: watch firmware, emergency UI, sens
 - **No voice streaming as the default to victims:** pre-recorded phrase clips stored on the watch, picked by phrase ID. Live rescuer voice over Wi-Fi only on request.
 - Watch: **BLE beacon by default, switches to Wi-Fi when contacted**, and stays on Wi-Fi for the demo (switching back is not shown).
 - Two distilled models: the **Coordinator** (laptop, 4B + 2B) and the **Interpreter** (phone, ~0.8B). Spec in `docs/MODELS.md`.
-- The phone is a **web page served by the laptop** for the weekend. No native app.
+- The rescuer phone is a **native Android app** (street node `P1`, team `2`; `docs/layers/PHONE.md`, FROZEN). It does all Bluetooth, hosts the hotspot and the watch HTTP server (:8000), and talks `cairn.street.v1` to the laptop command centre (ws :8001). **Judges' phones as extra victims** use a web page served by the laptop.
 - Speech-to-text and text-to-speech are off-the-shelf (VAD + Distil-Whisper / whisper.cpp; Gradium Phonon or Piper). Distil only trains **text** models.
 - The demo uses **one real watch** (the ESP32 board + Garmin as one device) plus judges' phones as extra victims via QR.
 - **Honest claims only:** say "matches its teacher on our task", never "beats frontier models" in general. Label simulated victims as simulated.

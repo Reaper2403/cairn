@@ -15,10 +15,15 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] W6 speaker + phrases (needs clips: Gradium voice ID + `SYNCPHRASES` server) · [ ] W7 wrist gestures (calibrate with the user's baseline reading, handkerchief mount) · [ ] W8 scripted autonomy · [ ] W9 voice clips (TALK) · [ ] W10 signed ACTIVATE · [ ] W11 history · [ ] W12 (P3) TinyML swap-in
 - [ ] UI rebuilt to WATCH_UI.md · [ ] Test early: speaker volume, BLE + Wi-Fi + Garmin stress (App. H)
 
+**Phone (street node): spec `docs/layers/PHONE.md` (FROZEN), UI `docs/layers/PHONE_UI.md` + `diagrams/phone_ui/flows.png`. Watch dependencies in PHONE §11c:**
+- [ ] S1 skeleton + START · [ ] S2 beacon scanner + NEAR ME (needs W3; legacy name until then) · [ ] S3 FINDER (W5b) · [ ] S4 GATT link (W1, W5) · [ ] S5 hotspot + JOIN + UDP (go/no-go for 2.4 GHz) · [ ] S6 HTTP :8000 + phrases (W6, W9, W11; `laptop/tools/gen_phrases.py`)
+- [ ] S7 `cairn.street.v1` WebSocket + outbox (`laptop/mock_cc.py`) · [ ] S8 mini-coordinator rule-v1 + executor · [ ] S9 Interpreter rule-v1 + REPORT + speech-to-text · [ ] S10 TALK (W9) · [ ] S11 activation (W2, W10) · [ ] S14 updates rebroadcast + alerts
+- [ ] S12 (P2) Interpreter 0.8B on the phone · [ ] S13 (P3) 2B mini-coordinator on the phone
+
 **P0: the core concept works without ML**
-- [ ] `laptop/` backend: case store, event queue, check-in scheduler, **rule-based stub coordinator**, tool-call validation
-- [ ] `/dashboard` (ranked list, map sketch, **buddy log** showing event → tool call → one-line reason, victim vs. rescuer messages side by side) and `/team` rescuer page (text input first)
-- [ ] Watch wired in as a victim channel (reuse the `rescuer.py` UDP logic); flow: escalation → Contact → "Are you trapped?" → YES → brief
+- [ ] `laptop/` command centre: `cairn.street.v1` on ws :8001, case store, event queue, check-in scheduler, **rule-based stub coordinator**, tool-call validation
+- [ ] `/dashboard` (ranked list, map sketch, **buddy log** showing event → tool call → one-line reason, victim vs. rescuer messages side by side) (the rescuer UI is the phone app, S1–S9)
+- [ ] Watch wired in as a victim channel **via the phone** (S2, S4, S5, S7, S8; `rescuer.py` only for bench tests); flow: escalation → Link → `ASK,ARE_YOU_TRAPPED` → wrist/touch YES → `brief_team`
 
 **P1: main track**
 - [ ] Coordinator Distil task: tools JSON, system prompt, 3 seed conversations, test set (~120) → teacher rounds → train 4B + 2B (start early; train during breaks)
@@ -26,17 +31,17 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] First model running locally Saturday evening (dry run of merge/convert)
 
 **P2: wow**
-- [ ] Phrase clips (Gradium) on watch flash + `PLAY <id>`
-- [ ] Push-to-talk on `/team` (whisper.cpp) + spoken briefings
+- [ ] Phrase clips (Gradium, `gen_phrases.py`) → phone assets → `SYNCPHRASES` → watch flash + `PLAY,<id>` (W6, S6)
+- [ ] Push-to-talk on the phone (S10) + spoken briefings
 - [ ] `/victim` page for judges' phones via QR (cap 3–4 phones: hotspot limit)
-- [ ] Interpreter model (0.8B) trained on noisy transcripts
+- [ ] Interpreter model (0.8B; victim replies + rescuer reports) trained on noisy transcripts, on the phone (S12)
 - [ ] ClickHouse local log + "uplink restored" sync to Cloud
 - [ ] Tavily sync → approved update → shown on watch/phones
 
 **P3: extras**
-- [ ] Watch TinyML model (fall/still/tap) replacing thresholds
+- [ ] Watch TinyML model (fall/still/wrist gestures, W12) replacing thresholds
 - [ ] Vonage 2FA on console + SMS
-- [ ] 2B model on a phone, airplane-mode clip
+- [ ] 2B mini-coordinator on the phone (S13), airplane-mode clip
 
 ## Submission checklist
 - [ ] Public GitHub repo, full source, **README with setup + docs of every API/tool used**, `.env.example`, no secrets (check `git log -p` for keys before pushing)

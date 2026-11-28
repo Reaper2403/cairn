@@ -15,11 +15,13 @@ Workflow: follow the **distil-hackathon** skill (`.claude/skills/distil-hackatho
   - `brief_team(team, text, priority)`
   - `resume_autopilot(id, summary)`
   - optional `merge_reports(a, b)`
-- **Phrase and question IDs come from a fixed list.** The model must not invent free text to victims.
+- **Output format** (shared by the 4B/2B Coordinator, the phone's mini-coordinator rule-v1 and its 2B model, PHONE §7.3): a list `[{"name":"play_phrase","arguments":{"id":"4DD0","phrase_id":"HELP_COMING","lang":"de"}}]`. `id` is the watch `id4`; `team` is a team id such as `"2"`.
+- `show_update` is a **phone executor action** for approved official updates (PHONE §6.2), **not** a model tool.
+- **Phrase and question IDs come from the frozen list in `docs/layers/WATCH.md` §10** (questions: `ARE_*`, `CAN_*`, `ANYONE_*`, `BREATHING_*`, `MOVE_IF_HEAR`). The model must not invent free text to victims. Answers arrive as `EVT,answer,<question_id>,<yes|no|unclear>,<touch|wrist|voice|button>`.
 - **Hard cases (mutators):**
   - New SOS
   - No response ×1 / ×2
-  - YES/NO answer
+  - YES/NO answer (wrist gesture, touch or voice)
   - Transcribed speech in DE/EN/AR
   - Panic (reassure first)
   - HR worsening
@@ -36,13 +38,16 @@ Workflow: follow the **distil-hackathon** skill (`.claude/skills/distil-hackatho
   - Ranks a responsive victim above an unresponsive one with worse vitals.
   - Any tool argument not grounded in the input.
 
-## Model B: Interpreter (phone, ~0.8B; also try 1.7B). Priority P2
-- **Job:** one transcribed utterance (+ the question asked) becomes a JSON object with fixed values.
-- **Output example:** `{"answer":"yes|no|unclear","trapped":"yes|no|unknown","injury":[head|leg|arm|bleeding|breathing|other],"others_present":int,"conscious":"yes|no|unknown","distress":"low|med|high","lang":"de|en|ar|...","needs_human":bool}`
+## Model B: Interpreter (phone, ~0.8B; also try 1.7B). Priority P2 (phone task S12; rule-v1 in S9 has the same JSON)
+- **Job:** one transcribed utterance becomes a JSON object with fixed values. **Two task families** (one model, selected by `speaker`):
+  1. **Victim reply** (PHONE §7.1). Input `{"asked":"<question_id>|null","speaker":"victim","transcript":"...","lang_hint":"de|en|ar|null"}`. Output `{"answer":"yes|no|unclear","trapped":"yes|no|unknown","injury":["head|leg|arm|bleeding|breathing|other"],"others_present":0,"conscious":"yes|no|unknown","distress":"low|med|high","lang":"de|en|ar|other","needs_human":false}`
+  2. **Rescuer report** (PHONE §7.2). Input `{"speaker":"rescuer","transcript":"..."}`. Output `{"people":2,"location_text":"...","conscious":["no","yes"],"injury":[],"hazards":["water|fire|gas|structural|electrical|other"],"needs":["medical|cutting_tools|boat|lifting|more_people|other"],"urgency":"low|med|high","mentions_watch":"<id4>|null","needs_human":false}`
+  - The phone adds `source` / `model_version`; the model doesn't output them.
+- **Test set:** ~120 rows, about **70 victim replies + 50 rescuer reports**.
 - **Distil setup:** `question-answering`, JSON (`synthgen.output_is_json: true`), judge-graded, student **Qwen3.5-0.8B**, 2 epochs.
 - **Noise robustness (key, backed by literature):** train on **speech-recognition-style noisy transcripts**, not clean text. Noise mutator values: clean; 1–2 misheard words + fillers; fragmentary or panicked; DE/EN code-switching; near-empty or garbled. Validator: reject any field not supported by the transcript; garbled input → `unclear` / `needs_human`.
 - Add about 20 **real** transcripts (record in the hall, run through the same speech recogniser) to the test set.
-- If time runs out, the tap/YES-NO path works without it.
+- If time runs out, the wrist/touch YES-NO path and the rule-v1 Interpreter work without it.
 
 ## Evaluation (this is 40% of the Distil score)
 - About 100–150 held-out test rows per model, reviewed with the user (15–20 rows) before freezing.
@@ -60,7 +65,7 @@ Workflow: follow the **distil-hackathon** skill (`.claude/skills/distil-hackatho
   - **Rescuer briefings:** Gradium Phonon on-device, or Piper as fallback.
 
 ## Watch models (TinyML, not Distil). Priority P3
-- Motion: still_long / fall / tap_sos / walking / shaking. Audio: voice/shout / knocking / water-noise / silence.
+- Motion: `body_state` and `gesture` enums from WATCH §6.3 (still_long, fall, impact, wrist_yes/wrist_no, shake_sos; `shaking` reserved). Audio: voice/shout / knocking / water-noise / silence.
 - Built from Amber/KnockKey pipelines (int8 TFLite Micro). Record your own data with `firmware/lifeline_sensor_test` CSV output.
 
 ## Running locally (follow `CLAUDE.md` storage rule: big files on the SD card)
