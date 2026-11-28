@@ -123,3 +123,13 @@ def test_lang_falls_back_to_facts_then_en():
 def test_help_coming_only_after_team_assigned():
     assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")]) == ["rejected:no_team_assigned"]
     assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], case(has_task="t-1")) == ["ok"]
+
+
+def test_team_fit_and_not_responding():
+    teams = [{"team_id": "1", "status": "free", "simulated": True, "node": "SIM"}, {"team_id": "2", "status": "free", "node": "P1"}]
+    br = lambda t, txt="4DD0: SOS active": call("brief_team", team=t, text=txt, priority=1, id="4DD0")
+    assert [x["verdict"] for x in validate([br("1")], case(), teams, {"4DD0"})] == ["rejected:sim_team"]
+    assert [x["verdict"] for x in validate([br("2")], case(), teams, {"4DD0"})] == ["ok"]
+    assert [x["verdict"] for x in validate([br("2")], case(channel="sim"), teams, {"4DD0"})] == ["rejected:real_team_for_exercise"]
+    answered = case(last_answer_ts=time.time() - 60)
+    assert [x["verdict"] for x in validate([br("2", "4DD0 not responding, no answers")], answered, teams, {"4DD0"})] == ["rejected:unsupported_fact"]

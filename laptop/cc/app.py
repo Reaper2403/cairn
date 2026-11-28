@@ -243,6 +243,9 @@ class Hub:
         self._release_team(c, "case reopened")  # old task belonged to the previous emergency
         c["has_task"], c["needs_human"] = None, False
         c["missed_checkins"], c["unanswered_q"], c["open_question"] = 0, 0, None
+        for k in ("last_answer_ts", "first_contact_ts", "sos_since_ts", "next_checkin_ts", "last_checkin_ts", "last_phrase_ts", "last_transcript"):
+            c[k] = None
+        c["q_times"], c["questions_10min"], c["q_since_checkin"], c["history"] = [], 0, False, []  # model input starts clean
         executor.add_history(c, f"reopened: {why}")
         executor.journey(c, "found", "watch", f"reopened: {why}")
         self.note(f"{c['case_id']} reopened: {why}")
