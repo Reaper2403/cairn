@@ -118,3 +118,8 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 | teacher round 2 | 0.965 | 0.75 | 0.97 | 0.07 | 0.937 |
 - Top-up helped modestly (+0.006 bench, +0.010 judge); victim 0.937 → 0.945. Student 2 now matches Gemini and invents values less often than Gemini.
 - Infra: at 18:48 iCloud moved the project into iCloud Drive and broke all worktrees; the project now lives at ~/Developer/BBH 2026 (~/Documents/BBH 2026 is a link). No commits lost; git-ignored runs/ and .venv were rebuilt.
+
+## 2026-11-28: local run (student 2 → Q8_0 on the laptop)
+- `distil slm download` → merge.py → convert_hf_to_gguf (llama.cpp v1.1.0 / build 12774) → `llama-quantize Q8_0`, intermediates on the SD card (`interp-s2/`). Final file `models/cairn-interpreter-0.8b-s2-q8_0.gguf`, **812 MB** (git-ignored).
+- llama-server (`--jinja`, thinking off), bench.py, temperature 0, frozen dev (177): **0.957**, exact 0.72, valid JSON 1.00, NH recall 0.97, rows with an invented value 0.05; victim 0.961 / rescuer 0.948. Median latency 1.1 s per utterance on the Mac (M-series, CPU/Metal default).
+- Higher than bench on the platform's predictions (0.942). Not explained yet: same weights family, but the platform's decoding settings for its eval are unknown to us (we decode greedily at temperature 0, quantised Q8_0). Report both; the laptop number is what the phone/demo will see.
