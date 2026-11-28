@@ -137,3 +137,5 @@ Reviewer ran the phone's 20 S9 rescuer cases against the local Q8_0 student 2 an
 - `fb1bccb9`: +400 rows (2476). New rows: #-watch-id 53 (all 53 ids correct), id inside sentence / Uhr / lowercase 68 (67 with id), one-of-n unconscious 80 (74 others unknown), structural-only nobody hurt 23 (all med), all fine 30 low / 4 not.
 - v3 clean: 36 lang_hint repaired, 3 dropped (structure), 5 dropped (one unconscious + others "yes" not supported by transcript), urgency relabelled under the user's conventions (5 → low, 2 → med; rows mentioning a child, water, smoke, bleeding left alone) → **`data/train-v3-2468.jsonl`** → dataset `20586b84-9ff0-4632-b73d-2fb9b354a6c0`.
 - Training 3 (Qwen3.5-0.8B, same settings, $0.06): `91adb4de-46cc-4e39-a1c8-7ce7d0050b91`, running.
+- **Training 3 result** (`91adb4de`, v3 2468 rows): platform judge **0.939** (teacher round 2: 0.937); bench **0.953**, exact 0.68, NH recall 0.95, rows with an invented value **0.04** (lowest of all models). Up from student 2 (judge 0.918, bench 0.942).
+- Second iteration that worked: aimed rows at the phone-test misses (#-watch ids, one-of-n unconscious) + consistent urgency labels.
