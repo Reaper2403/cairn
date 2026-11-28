@@ -48,18 +48,38 @@
   const FEED_URL = MOCK ? 'mock_feed.json' : (window.CAIRN_LIVE_FEED_URL || 'http://localhost:8001/api/hq_feed');
   const LIVE = { status: 'pending', data: null, err: '' };
   function hashId(id) { let h = 2166136261; for (const ch of String(id)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+  // ONE definition of the live post's numbers, used by every panel (same rule as laptop/hq/tools_ch.py → Gemini input)
+  const liveOpen = (c) => c.state !== 'closed' && c.state !== 'reached';
+  function liveDerived(L) {
+    if (!L) return null;
+    const cs = L.cases || [], o = cs.filter(liveOpen), tm = L.teams || [], K = L.kpis || {};
+    const pick = (k) => (L[k] != null ? L[k] : K[k] != null ? K[k] : null);   // CC puts these in kpis
+    return { cases: cs, open: o, p1: o.filter((c) => c.priority === 1).length, free: tm.filter((t) => t.status === 'free').length, nteams: tm.length,
+      busy: tm.filter((t) => t.status === 'busy').length, needs: pick('needs_human') != null ? pick('needs_human') : o.filter((c) => c.needs_human).length,
+      p1wait: pick('p1_waiting_no_team') };
+  }
   function liveCases() {
     if (LIVE.status !== 'ok') return [];
     const cs = (LIVE.data.cases || []).slice();
     const rank = (c) => c.priority * 10 - (c.needs_human ? 2 : 0) - (c.channel === 'watch' ? 1 : 0);
-    const first = cs.filter((c) => c.state !== 'closed').sort((a, b) => rank(a) - rank(b))[0];
+    const first = cs.filter(liveOpen).sort((a, b) => rank(a) - rank(b))[0];
     return cs.map((c) => {
       let lat = ANCHOR.lat, lng = ANCHOR.lng;
       if (c !== first) { const h = hashId(c.id), ang = (h % 360) * Math.PI / 180, d = 40 + (h >>> 9) % 110; // metres, <= 150
         lat += Math.sin(ang) * d / 111320; lng += Math.cos(ang) * d / (111320 * Math.cos(lat * Math.PI / 180)); }
-      return { live: true, sim: c.channel === 'sim', id: c.id, post: LIVE_IDX, pr: c.priority, lat, lng, open: c.state !== 'closed',
+      return { live: true, sim: c.channel === 'sim' || !!c.simulated, id: c.id, post: LIVE_IDX, pr: c.priority, lat, lng, open: liveOpen(c),
         contact: (c.first_contact_s || 0) / 60, needs: !!c.needs_human };
     });
+  }
+  function diffLive(prev, cur) {
+    if (!prev || !window.CAIRN_TICK) return;
+    const pm = new Map((prev.cases || []).map((c) => [c.id, c])); let nw = 0, p1 = 0, up = 0, done = 0;
+    (cur.cases || []).forEach((c) => { const p = pm.get(c.id);
+      if (!p) { if (liveOpen(c)) { nw++; if (c.priority === 1) p1++; } } else if (liveOpen(p) && !liveOpen(c)) done++; else if (c.priority < p.priority) up++; });
+    if (p1) CAIRN_TICK('+' + p1 + ' life-threatening at Sinzig (live)', 'p1');
+    if (nw - p1 > 0) CAIRN_TICK('+' + (nw - p1) + ' newly found at Sinzig (live)', '');
+    if (up) CAIRN_TICK(up + ' case' + (up > 1 ? 's' : '') + ' at Sinzig now more urgent (live)', 'p1');
+    if (done) CAIRN_TICK(done + ' reached by a team at Sinzig (live)', 'ok');
   }
   async function pollFeed() {
     try {
@@ -67,8 +87,11 @@
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       if (j.schema !== 'cairn.hq.v1') throw new Error('schema ' + j.schema);
-      LIVE.data = j; LIVE.status = 'ok'; LIVE.at = Date.now();
-    } catch (e) { LIVE.status = 'offline'; LIVE.err = String(e.message || e); LIVE.data = null; }
+      // offline-first: HQ only "receives" the post's data while the post's HQ link (uplink) is on; otherwise it keeps the last copy
+      LIVE.raw = j; LIVE.reach = true; LIVE.link = j.uplink ? 'on' : 'off'; LIVE.at = Date.now();
+      if (j.uplink) { diffLive(LIVE.data, j); LIVE.data = j; LIVE.upAt = Date.now(); }
+      LIVE.status = LIVE.data ? 'ok' : 'offline';
+    } catch (e) { LIVE.reach = false; LIVE.link = 'unknown'; LIVE.err = String(e.message || e); LIVE.status = LIVE.data ? 'ok' : 'offline'; }
   }
   pollFeed(); setInterval(pollFeed, 5000);
 
@@ -132,9 +155,8 @@
       const vp = d.posts.find((x) => x.post === p.id) || {};
       if (i === LIVE_IDX && L) {
         const o = lc.filter((v) => v.open), tm = L.teams || [];
-        return { live: true, liveOk: true, p1: L.kpis.p1_open != null ? L.kpis.p1_open : o.filter((v) => v.pr === 1).length, open: o.length,
-          busy: tm.filter((x) => x.status === 'busy').length, free: tm.filter((x) => x.status !== 'busy').length, nteams: tm.length, on: true, ago: 0, rows: vp.rows || 0,
-          needs: (L.cases || []).filter((x) => x.needs_human && x.state !== 'closed').length };
+        return { live: true, liveOk: true, ...(({ cases, open, ...x }) => x)(liveDerived(L)), open: liveDerived(L).open.length,
+          on: LIVE.link === 'on', ago: LIVE.link === 'on' ? 0 : Math.round((Date.now() - (LIVE.upAt || Date.now())) / 60000), linkOff: LIVE.link !== 'on', upAt: LIVE.upAt, rows: vp.rows || 0 };
       }
       const age = vp.last_sync_age_min;
       return { cloud: true, sim: !!vp.simulated, live: i === LIVE_IDX, liveOk: false, p1: vp.p1_open || 0, open: open.filter((v) => v.post === i).length,
@@ -153,10 +175,15 @@
   const fmtN = (n) => n.toLocaleString('en-US');
   const placeOf = (id) => { const p = POSTS.find((x) => x.id === id); return p ? p.name : id; };
   // the ONE status used by the map, the table and the tooltips
+  const hhmmOf = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   function postState(st) {
-    if (st.live && st.liveOk) return { k: 'ok', text: 'Connected · live feed' };
+    // p1_waiting_no_team = life-threatening cases with no team assigned yet (whether or not a team is free)
+    if (st.p1wait) return { k: 'crit', text: st.p1wait + ' life-threatening waiting for a team' + (st.free ? ' · ' + st.free + ' free, awaiting decision' : ' · no free team') };
+    if (st.live && st.liveOk) return st.linkOff ? { k: st.ago > 30 ? 'lost' : 'warn', text: 'Link off · last data ' + hhmmOf(st.upAt || Date.now()) }
+      : (st.p1 && !st.free) ? { k: 'warn', text: 'Stretched · no free team for ' + st.p1 + ' P1' } : { k: 'ok', text: 'Connected' };
+    if (st.live && LIVE.reach && LIVE.link === 'off') return { k: 'lost', text: 'Link off · no data yet' };
     if (st.ago == null) return { k: 'lost', text: 'No contact yet' };
-    if (st.ago < 5) return (st.nteams && !st.free && st.p1) ? { k: 'warn', text: 'No free teams' } : { k: 'ok', text: 'OK' };
+    if (st.ago < 5) return (st.p1 && !st.free) ? { k: 'warn', text: 'Stretched · no free team for ' + st.p1 + ' P1' } : { k: 'ok', text: 'OK' };
     if (st.ago <= 30) return { k: 'warn', text: 'Last contact ' + st.ago + ' min ago' };
     return { k: 'lost', text: 'Out of contact ' + st.ago + ' min' };
   }
@@ -171,8 +198,9 @@
     const per = POSTS.map((p, i) => {
       if (i === LIVE_IDX) {
         const o = lc.filter((v) => v.open), tm = L ? L.teams || [] : [];
-        return { live: true, liveOk: !!L, p1: L ? (L.kpis.p1_open != null ? L.kpis.p1_open : o.filter((v) => v.pr === 1).length) : 0, open: o.length,
-          busy: tm.filter((x) => x.status === 'busy').length, free: tm.filter((x) => x.status !== 'busy').length, nteams: tm.length, on: !!L, ago: L ? 0 : null };
+        const D = liveDerived(L) || { p1: 0, free: 0, nteams: 0, busy: 0, needs: 0, p1wait: null, open: [] };
+        return { live: true, liveOk: !!L, p1: D.p1, open: D.open.length, busy: D.busy, free: D.free, nteams: D.nteams, needs: D.needs, p1wait: D.p1wait,
+          on: !!L && LIVE.link === 'on', ago: L ? 0 : null, linkOff: LIVE.link !== 'on', upAt: LIVE.upAt };
       }
       const o = open.filter((v) => v.post === i), p1 = o.filter((v) => v.pr === 1).length;
       const busy = Math.min(p.teams.length, Math.ceil((p1 + o.filter((v) => v.pr === 2).length * 0.4) / 3));
@@ -262,6 +290,13 @@
     }
     c.globalAlpha = 1;
   }
+  const LIVE_MARK = [];
+  function c2(x, y, ph, cs) {
+    const c = octx; c.strokeStyle = '#ffffff'; c.globalAlpha = 1 - ph; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 9 + ph * 16, 0, 6.283); c.stroke(); c.globalAlpha = 1;
+    markerLive(c, cs.priority, x, y, true);
+    c.font = '600 12px ' + FONT; const t = 'LIVE ' + cs.id, w = c.measureText(t).width;
+    c.fillStyle = 'rgba(22,22,22,0.85)'; c.fillRect(x - w / 2 - 4, y - 30, w + 8, 16); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.fillText(t, x, y - 18); c.textAlign = 'left';
+  }
   function drawOverlay(S, now) {
     const c = octx; c.clearRect(0, 0, W, H);
     const [hx, hy] = project(HQ.lat, HQ.lng);
@@ -302,6 +337,14 @@
         const dx = (v.lng - ANCHOR.lng) * 111320 * Math.cos(ANCHOR.lat * Math.PI / 180) / mpp, dy = -(v.lat - ANCHOR.lat) * 111320 / mpp;
         markerLive(c, pr, cx + dx, cy + dy, !v.sim); } }));
     }
+    // the live case(s): real watch/virtual cases at Sinzig, always visible, white ring + label (data HQ actually received)
+    LIVE_MARK.length = 0;
+    if (LIVE.data) (LIVE.data.cases || []).filter((c) => c.channel !== 'sim' && !c.simulated && c.state !== 'closed')
+      .sort((a, b) => (a.channel !== 'watch') - (b.channel !== 'watch')).slice(0, 4).forEach((c, k) => {   // every real case; the watch case first
+      const [ax, ay] = project(ANCHOR.lat, ANCHOR.lng), x = ax - 26 - k * 58, y = ay - 26 - (k % 2) * 30, ph = (now / 1400) % 1;
+      c.__xy = [x, y]; LIVE_MARK.push({ id: c.id, x, y });
+      c2(x, y, ph, c);
+    });
     // teams (illustrative positions): only when zoomed in
     if (expanded() || !S.live) POSTS.forEach((p, pi) => (pi === LIVE_IDX ? (S.per[pi].liveOk ? p.teamPos.slice(0, S.per[pi].nteams) : []) : p.teamPos).forEach((tp) => {
       const a = tp.a + S.t * 0.02 * tp.s, d = 0.005;
@@ -380,8 +423,8 @@
     $('k-posts').textContent = inContact + ' of ' + POSTS.length; $('d-posts').textContent = '';
     $('rows').textContent = fmtN(S.rows);
     $('qms').textContent = S.live ? S.qms + ' ms' : (38 + (S.rows % 23)) + ' ms';
-    const order = POSTS.map((p, i) => i).sort((a, b) => { const A = S.per[a], B = S.per[b], ka = postState(A).k === 'lost' ? 1 : 0, kb = postState(B).k === 'lost' ? 1 : 0;
-      return (B.p1 - A.p1) || (kb - ka) || ((B.ago || 0) - (A.ago || 0)); });
+    const order = POSTS.map((p, i) => i).sort((a, b) => { const A = S.per[a], B = S.per[b], ka = postState(A).k, kb = postState(B).k;
+      return ((kb === 'crit') - (ka === 'crit')) || (B.p1 - A.p1) || ((kb === 'lost') - (ka === 'lost')) || ((B.ago || 0) - (A.ago || 0)); });
     const html = '<div class="post hdr"><span>Post</span><span>Status</span><span class="p" title="Life-threatening (P1) cases still open">Life-threatening</span><span class="p">Free teams</span><span class="p" title="Cases where the post’s AI asked a human operator to decide (e.g. a child, an unclear answer, no response)">Awaiting decision ⓘ</span></div>' + order.map((i) => {
       const p = POSTS[i], st = S.per[i], ps = postState(st);
       const tag = st.live ? (st.liveOk ? ' <span class="livetag">LIVE</span>' : ' <span class="simtag">live post</span>') : st.sim ? ' <span class="simtag">Simulated</span>' : '';
@@ -400,7 +443,7 @@
     $('situation').textContent = fmtClock(S.t) + ' — ' + fmtN(S.seen.length) + ' people located, ' + p1 + ' P1 open; ' +
       (offl.length ? offl.length + ' post' + (offl.length > 1 ? 's' : '') + ' offline, figures there may be stale.' : 'all posts synced.');
     const a = need[0], b = give.find((x) => x.i !== a.i && x.free > 0) || give.find((x) => x.i !== a.i);
-    const team = b.live ? (LIVE.data && (LIVE.data.teams.find((t) => t.status !== 'busy') || {}).id || '1') : b.p.teams[b.p.teams.length - 1];
+    const team = b.live ? (LIVE.data && (LIVE.data.teams.find((t) => t.status === 'free') || {}).id || '1') : b.p.teams[b.p.teams.length - 1];
     const stale = per.filter((x) => !x.live && !x.on && x.ago !== null).sort((x, y) => y.ago - x.ago)[0];
     const c2 = need[1];
     const nm = (x) => (x.live ? '' : '') + x.p.id + ' ' + x.p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr');
@@ -523,13 +566,14 @@
     const gmap = new google.maps.Map(el, { center: { lat: 50.540, lng: 7.115 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, mapTypeControl: true,
       mapTypeControlOptions: { mapTypeIds: ['roadmap', 'terrain', 'hybrid'], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT }, backgroundColor: C.land, gestureHandling: 'greedy' });
     gmapRef = gmap;
+    window.CAIRN_FIT = (poly) => { const b = new google.maps.LatLngBounds(); poly.forEach(([la, ln]) => b.extend({ lat: la, lng: ln })); gmap.fitBounds(b, 60); };
     const fit = () => { gmap.fitBounds({ south: 50.508, west: 6.975, north: 50.562, east: 7.262 }, 12);
       google.maps.event.addListenerOnce(gmap, 'idle', () => { if (gmap.getZoom() < 11) { gmap.setZoom(11); gmap.setCenter({ lat: 50.535, lng: 7.09 }); } }); };
     fit(); let userMoved = false; gmap.addListener('dragstart', () => { userMoved = true; });
     window.addEventListener('resize', () => { if (!userMoved) fit(); });
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
-  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, expanded, HQPOS: HQ, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
+  window.CAIRN_SIM = { liveDerived, liveOpen, LIVE_MARK, POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, expanded, HQPOS: HQ, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');

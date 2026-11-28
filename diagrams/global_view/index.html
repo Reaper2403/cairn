@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAIRN Global View</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=11">
 <script src="config.example.js"></script>
 <script src="config.js"></script>
 <script src="http://localhost:8010/api/maps_config.js"></script>
@@ -19,6 +19,7 @@
   <div class="clock"><span id="simclock">--:--</span> <span class="muted">replay · 60×</span></div>
 </header>
 
+<div id="livecase" class="livecase" style="display:none"></div>
 <section class="kpis">
   <div class="kpi"><label>Located</label><b id="k-loc">0</b><em id="d-loc"></em></div>
   <div class="kpi alarm"><label><i class="sym tri"></i>Life-threatening (P1)</label><b id="k-p1">0</b><em id="d-p1"></em></div>
@@ -27,6 +28,20 @@
   <div class="kpi"><label>Posts in contact with HQ</label><b id="k-posts">0/5</b><em id="d-posts"></em></div>
 </section>
 <p id="foot" class="foot"></p>
+
+<section id="hero" class="hero" aria-label="AI situation assessment">
+  <div class="h1row"><span class="neon" title="Gemini Neon: HQ's AI. It advises; a human approves; posts decide locally.">Gemini Neon</span><h2 id="headline"></h2><div id="kchips" class="kchips"></div></div>
+  <div class="metarow"><span id="herometa"></span><span id="hqmode"></span><span id="hqbarwrap"></span><span class="hfoot">AI proposals only · a human approves · posts decide locally</span></div>
+  <div class="hgrid">
+    <div class="hcol"><div class="colh">Neon proposes</div><ol id="plan"></ol><div id="handled" class="handled"></div></div>
+    <div class="hcol"><div class="colh">Findings</div><ol id="findings" class="findings"></ol></div>
+  </div>
+  <div class="prov">
+    <details id="readd" class="readd"><summary id="readline">Neon read ▸</summary><div id="inputs" class="chips"></div><div id="sources"></div></details>
+    <details id="how" class="how"><summary>How Neon reached this ▸</summary><div id="howbody"></div></details>
+  </div>
+  <p id="situation" hidden></p>
+</section>
 
 <main>
   <div class="mapwrap card">
@@ -44,12 +59,6 @@
     <div class="card">
       <h3>Command posts <span class="muted">most severe first · click for cases</span></h3>
       <div id="postlist"></div>
-    </div>
-    <div class="card plan">
-      <h3>AI assessment <span class="muted" id="hqmode">simulated</span><span class="credit">powered by Gemini</span></h3>
-      <p id="situation"></p>
-      <p id="sources"></p>
-      <ol id="plan"></ol>
     </div>
     <details class="card concept">
       <summary>Missing-person matching <span class="muted">· concept demo · not running · fictional names</span></summary>

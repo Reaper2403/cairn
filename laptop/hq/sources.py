@@ -55,6 +55,48 @@ def add_doc(title: str, publisher: str, url: str, kind: str, mime: str, data: by
     return db.one("SELECT * FROM doc WHERE id=?", (sid,))
 
 
+import re as _re
+TOPIC = _re.compile(r"hochwasser|überflut|ueberflut|pegel|unwetter|starkregen|flood|wasserstand|dauerregen|sturzflut|lagebericht|wetterlage", _re.I)
+
+
+def relevant(title: str, text: str, url: str) -> bool:
+    """Only flood-related official pages reach the AI. Old pages stay only if they are about the July 2021 Ahr flood
+    (the reference case); other past-year pages (e.g. 2025 winter warnings) are dropped."""
+    t = f"{title} {text[:1500]} {url}"
+    if _re.search(r"betrüger|betrueger|bombenfund|flüchtling|fluechtling|containerdorf|antrag", title, _re.I):
+        return False                      # aftermath/admin news, not situation information
+    if not (TOPIC.search(title) or len(TOPIC.findall(text[:3000])) >= 3):
+        return False
+    years = [int(y) for y in _re.findall(r"(?<!\d)(20[12]\d)(?!\d)", f"{title} {url}")]
+    if years and max(years) < int(time.strftime("%Y")):
+        return max(years) == 2021 and _re.search(r"ahr|juli|july", t, _re.I) is not None
+    return True
+
+
+def search_once(query: str, max_results: int = 4) -> list[dict]:
+    """One allowlisted Tavily search on the AI's request. Results become sources (deduplicated by URL) it can cite."""
+    from tavily import TavilyClient
+    key = os.environ.get("TAVILY_API_KEY")
+    if not key:
+        raise RuntimeError("TAVILY_API_KEY not set")
+    res = TavilyClient(api_key=key).search(query[:120], include_domains=ALLOWED, max_results=max_results, search_depth="advanced")
+    out = []
+    for r in res.get("results", []):
+        url = r.get("url") or ""
+        dom = _domain_ok(url)
+        if not dom:
+            continue
+        content = (r.get("content") or "")[:4000]
+        if not relevant(r.get("title") or "", content, url):
+            continue
+        d = add_doc(r.get("title") or url, PUBLISHER[dom], url, "html", "text/html", None, content,
+                    {"query": query, "by": "ai", "published": r.get("published_date")})
+        out.append({"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": url, "published": r.get("published_date"),
+                    "excerpt": content[:1200]})
+    db.kv_set("last_ai_search", {"ts": time.time(), "query": query, "n": len(out)})
+    return out
+
+
 def tavily_pull(max_results: int = 4) -> dict:
     """Search allowlisted official domains; keep HTML excerpts, download PDFs (from allowlisted hosts only)."""
     from tavily import TavilyClient
@@ -76,6 +118,8 @@ def tavily_pull(max_results: int = 4) -> dict:
                 continue
             seen.add(url)
             title, content = r.get("title") or url, (r.get("content") or "")[:4000]
+            if not relevant(title, content, url):
+                continue
             if url.lower().endswith(".pdf"):
                 try:
                     with httpx.Client(timeout=20, follow_redirects=True) as h:
@@ -110,20 +154,38 @@ def _rank(d):
 
 
 def listing() -> list[dict]:
-    docs = sorted(db.rows("SELECT * FROM doc WHERE active=1"), key=_rank, reverse=True)[:20]
-    return [{"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": d["url"], "fetched_ts": d["fetched_ts"], "kind": d["kind"],
-             "simulated": bool(d["simulated"])} for d in docs]
+    docs = sorted([d for d in db.rows("SELECT * FROM doc WHERE active=1") if d["simulated"] or relevant(d["title"], d["text"] or "", d["url"] or "")],
+                  key=_rank, reverse=True)[:20]
+    return [dict(_age(d), id=d["id"], title=d["title"], publisher=d["publisher"], url=d["url"], fetched_ts=d["fetched_ts"], kind=d["kind"],
+                 simulated=bool(d["simulated"]), by_ai=json.loads(d["meta"] or "{}").get("by") == "ai") for d in docs]
+
+
+def _age(d) -> dict:
+    """Publication year from the feed date or from years in the URL/title; pages from before this year are archive material."""
+    import re
+    m = json.loads(d["meta"] or "{}")
+    years = [int(y) for y in re.findall(r"(?<!\d)(20[12]\d)(?!\d)", (m.get("published") or "") + " " + (d["url"] or "") + " " + (d["title"] or ""))]
+    year = max(years) if years else None
+    return {"year": year, "archive": bool(year and year < int(time.strftime("%Y")))}
+
+
+LAST_FILTERED: list = []   # off-topic / outdated sources dropped before the last assessment (shown in "How Neon reached this")
 
 
 def parts_for_neon():
     """→ (genai parts, metadata list) for the newest MAX_ACTIVE active sources (uploads/images first)."""
     from google.genai import types
-    docs = sorted(db.rows("SELECT * FROM doc WHERE active=1"), key=_rank, reverse=True)[:MAX_ACTIVE]
+    alld = db.rows("SELECT * FROM doc WHERE active=1")
+    keep = [d for d in alld if d["simulated"] or json.loads(d["meta"] or "{}").get("uploaded") or relevant(d["title"], d["text"] or "", d["url"] or "")]
+    LAST_FILTERED[:] = [{"id": d["id"], "title": d["title"][:90], "publisher": d["publisher"]} for d in alld if d not in keep]
+    docs = sorted(keep, key=_rank, reverse=True)[:MAX_ACTIVE]
     parts, meta = [], []
     for d in docs:
         m = json.loads(d["meta"] or "{}")
         info = {"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": d["url"], "kind": d["kind"],
-                "fetched": time.strftime("%H:%M", time.localtime(d["fetched_ts"])), "simulated": bool(d["simulated"])}
+                "fetched": time.strftime("%H:%M", time.localtime(d["fetched_ts"])), "simulated": bool(d["simulated"]), **_age(d)}
+        if not info["year"] and not d["simulated"]:
+            info["date"] = "unknown publication date"
         if m.get("georef"):
             info["georef"] = m["georef"]
         meta.append(info)

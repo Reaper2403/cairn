@@ -34,7 +34,7 @@
   const live = () => HQ.status === 'ok';
   const zones = () => live() ? (HQ.data.risk_zones || []) : SIM_ZONES;
   const sources = () => live() ? (HQ.data.sources || []).map((s) => ({ id: s.id, publisher: s.publisher, title: s.title, kind: s.kind, url: s.url,
-    time: hm(s.fetched_ts), simulated: s.simulated })) : SIM_SOURCES;
+    time: s.archive ? 'archive ' + s.year : 'fetched ' + hm(s.fetched_ts), simulated: s.simulated, byAi: s.by_ai })) : SIM_SOURCES;
   const srcText = (ids) => (ids || []).map((id) => { const s = sources().find((x) => x.id === id); return s ? s.id + ' ' + s.publisher + ' · ' + s.title + ' ' + s.time + ' (' + s.kind.toUpperCase() + ')' : id; }).join('; ');
 
   function inPoly(lat, lng, poly) {
@@ -62,6 +62,7 @@
       c.fillStyle = pat; c.fill();
       c.strokeStyle = z.level === 'high' ? (z.outlook === 'now' ? P1 : P2) : GREY; c.lineWidth = z.level === 'high' ? 1.5 : 1;
       if (prop) c.setLineDash([5, 4]); c.stroke(); c.setLineDash([]);
+      if (HQ.hl && HQ.hl.id === z.id && performance.now() - HQ.hl.t < 12000) { c.strokeStyle = '#ffffff'; c.lineWidth = 3 + 2 * Math.sin(performance.now() / 200); c.stroke(); }
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       c.font = '13px ' + FONT; c.fillStyle = '#c6c6c6';
       const label = cap(z.hazard) + ' · ' + OUTLOOK[z.outlook] + (prop ? ' · proposed' : '');
@@ -82,6 +83,7 @@
   const PRW = { 1: 'Life-threatening', 2: 'Urgent', 3: 'Stable' };
   function nearest(x, y) {
     const S = SIM.last && SIM.last(); if (!S) return null;
+    for (const m of SIM.LIVE_MARK || []) if (Math.hypot(m.x - x, m.y - y) < 12) return { live: m.id };
     for (const p of SIM.POSTS) if (p.screen && Math.hypot(p.screen[0] - x, p.screen[1] - y) < 14) return { post: p, st: S.per[SIM.POSTS.indexOf(p)] };
     for (const p of SIM.POSTS) if (p.bubble && !SIM.expanded() && Math.hypot(p.bubble.x - x, p.bubble.y - y) < p.bubble.r + 2) return { post: p, st: S.per[SIM.POSTS.indexOf(p)], bubble: p.bubble };
     const hq = SIM.project(SIM.HQPOS.lat, SIM.HQPOS.lng); if (Math.hypot(hq[0] - x, hq[1] - y) < 10) return { hq: true };
@@ -93,7 +95,8 @@
     const r = wrap.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, nb = nearest(x, y);
     if (nb) {
       wrap.style.cursor = 'pointer';
-      if (nb.hq) { tip.innerHTML = '<b>Regional HQ</b><br>' + esc(SIM.HQPOS.name) + '<br><span style="color:#8d8d8d">Sees every post when it syncs; runs the AI assessment</span>'; }
+      if (nb.live) { tip.innerHTML = '<b>LIVE case ' + esc(nb.live) + ' · Sinzig</b><br>A real watch case, traced end to end<br><span style="color:#8d8d8d">Click for the case journey</span>'; }
+      else if (nb.hq) { tip.innerHTML = '<b>Regional HQ</b><br>' + esc(SIM.HQPOS.name) + '<br><span style="color:#8d8d8d">Sees every post when it syncs; runs the AI assessment</span>'; }
       else if (nb.post) { const st = nb.st, ps = SIM.postState(st);
         tip.innerHTML = '<b>Post ' + esc(nb.post.name) + (st.sim ? ' · simulated' : st.live ? ' · live' : '') + '</b><br>' + esc(ps.text) + '<br>Life-threatening open: ' + st.p1 + ' · open cases: ' + st.open +
           '<br>Free teams: ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + ' · awaiting a decision: ' + (st.needs || 0) + (nb.bubble ? '<br>' + nb.bubble.n + ' open cases here, ' + nb.bubble.p1 + ' life-threatening (red arc) · zoom in for single cases' : '') +
@@ -101,7 +104,7 @@
       else { const v = nb.kase; tip.innerHTML = '<b>Case ' + esc(v.id) + ' · ' + PRW[v.pr] + (v.sim ? ' · simulated' : '') + '</b><br>Post ' + esc(SIM.placeOf(SIM.POSTS[v.post].id)) +
         (v.needs ? ' · awaiting a decision' : '') + '<br><span style="color:#8d8d8d">Click for the timeline</span>'; }
       tip.style.display = 'block'; tip.style.left = Math.min(x + 14, r.width - 320) + 'px'; tip.style.top = (y + 14) + 'px';
-      if (e.type === 'click') { if (nb.hq) return; if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
+      if (e.type === 'click') { if (nb.live) { openJourney(nb.live); return; } if (nb.hq) return; if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
       return;
     }
     wrap.style.cursor = '';
@@ -116,6 +119,7 @@
   wrap.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
 
   // ---------- Situation · Gemini ----------
+  const SIMST = {};
   function simProposals(S) {
     const per = S.per.map((x, i) => Object.assign({ i, p: SIM.POSTS[i] }, x));
     const nm = (x) => x.p.id + ' ' + x.p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr');
@@ -135,9 +139,11 @@
         : { type: 'blind_spot', act: 'Blind spot: reports north of Rech without beacons', why: '3 reports, no watch beacons in area; send a team to check', conf: 0.5 },
     ];
     const p1 = S.per.reduce((a, x) => a + x.p1, 0);
-    const summary = SIM.fmtClock(S.t) + ' · ' + S.seen.length + ' located, ' + p1 + ' P1 open. Rising water upstream of Dernau in the next hour; B267 cut at Mayschoß.' +
+    const summary = 'Replay time ' + SIM.fmtClock(S.t) + ' (simulated) · ' + S.seen.length + ' located, ' + p1 + ' P1 open. Rising water upstream of Dernau in the next hour; B267 cut at Mayschoß.' +
       (liveP.on ? ' cc-5 care home: ' + liveP.p1 + ' P1 (live).' : '') + (stale ? ' ' + stale.p.id + ' stale ' + stale.ago + ' min.' : '');
-    return { summary, items: out };
+    out.forEach((it, k) => { it.rawType = it.type; it.actH = esc(it.act); it.id = 'sim-' + it.type + '-' + k; it.post = it.post || (it.type === 'reprioritise' ? 'cc-3' : it.type === 'preposition' ? need.p.id : stale ? stale.p.id : null);
+      const st = SIMST[it.id]; if (st) { it.status = st.status; it.decided = st.t; it.relayText = 'Approved (simulated) · sent to Post ' + PLACE(it.post || 'cc-3'); } });
+    return { summary, items: out.filter((it) => it.status !== 'dismissed') };
   }
   const RES = (r) => String(r || '').replace(/_/g, ' ');
   const PLACE = (id) => SIM.placeOf ? SIM.placeOf(id) : id;
@@ -148,16 +154,19 @@
     return String(t || '').replace(/cc-(\d)/g, (m) => PLACE(m))
       .replace(/\b(?:still_long)\b/g, 'no movement').replace(/needs_human/g, 'awaiting a decision').replace(/\buplink\b/gi, 'connection to HQ')
       .replace(/(\d+(?:\.\d+)?)\s*ev(?:ents)?\/min/gi, '$1 updates/min').replace(/\bblind[ _]spot\b/gi, 'no contact')
-      .replace(/\b(?:flood |danger |risk )?zone z-[0-9a-f]{6,}\b/gi, 'the marked danger zone').replace(/\bz-[0-9a-f]{6,}\b/g, 'the marked danger zone')
-      .replace(/\(?\b(?:[0-9A-F]{4}|R-\d+)(?:\s*(?:\/|,|and)\s*(?:[0-9A-F]{4}|R-\d+))+\b\)?/g, (m) => (m.match(/[0-9A-F]{4}|R-\d+/g) || []).length + ' cases')
+      .replace(/\s*\b(?:flood |danger |risk )?zone z-[0-9a-f]{6,}\b/gi, ' (inside the marked danger zone)').replace(/\bz-[0-9a-f]{6,}\b/g, 'the marked danger zone')
+      .replace(/\(?\b(?:[0-9A-F]{4}|R-\d+)(?:\s*(?:\/|,|&|and)\s*(?:[0-9A-F]{4}|R-\d+))+\b\)?/g, (m) => (m.match(/[0-9A-F]{4}|R-\d+/g) || []).length + ' cases')
+      .replace(/\bR-\d+\b/g, 'a report').replace(/\b[0-9A-F]{4}\b/g, (m) => (knownIds().has(m) ? 'a case' : m))
       .replace(/\blive posts?\b/gi, 'simulated posts').replace(/\bSinzig is live\b/gi, 'Sinzig is connected')
       .replace(/[\[(]\s*(s\d+(?:\s*,\s*s\d+)*)\s*[\])]/g, (m, ids) => ids.split(/\s*,\s*/).map((i) => fn ? fn(i) : '').join(''));
   }
+  let _ids = null, _idsAt = 0;
+  function knownIds() { if (!_ids || Date.now() - _idsAt > 10000) { _ids = new Set(((SIM.VAL && SIM.VAL.data && SIM.VAL.data.cases) || []).map((c) => c.id)); _idsAt = Date.now(); } return _ids; }
   function confWord(c) { if (c == null || !(c > 0)) return ''; return c >= 0.75 ? 'High confidence' : c >= 0.5 ? 'Medium confidence' : 'Low confidence'; }
   function actText(p) {
     const a = p.args || {}, n = (a.case_ids || []).length;
     if (p.type === 'reprioritise') return 'Raise ' + n + ' case' + (n === 1 ? '' : 's') + ' at ' + PLACE(a.post) + ' to ' + (a.to_priority === 1 ? 'life-threatening' : 'urgent');
-    if (p.type === 'preposition') return 'Move ' + (RESN[a.resource] || 'resources') + ' from ' + PLACE(a.from_post) + ' to ' + PLACE(a.to_post);
+    if (p.type === 'preposition') return PLACE(a.from_post) + ' gives ' + (RESN[a.resource] || 'resources') + ' → ' + PLACE(a.to_post) + ' receives';
     if (p.type === 'blind_spot') return 'No contact with ' + (a.post ? PLACE(a.post) : 'an area') + (a.suggestion ? ': ' + a.suggestion : '');
     if (p.type === 'risk_zone') return cap(a.hazard || '') + ' danger zone · ' + (OUTLOOK[a.outlook] || a.outlook) + ' · ' + a.level + ' risk';
     return TYPE[p.type] || p.type;
@@ -166,9 +175,11 @@
   function liveProposals(fn) {
     const d = HQ.data, items = (d.proposals || []).slice(0, 5).map((p) => {
       const a = p.args || {};
-      const why = p.type === 'preposition' ? a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
-      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p),
-        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null };
+      const why = p.type === 'preposition' ? (costLine(p) ? costLine(p) + ' · ' : '') + a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
+      const act = plain(actText(p)), ids = p.type === 'reprioritise' ? (a.case_ids || []) : null;
+      const actH = ids && ids.length ? esc(act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(targetPost(p)) + '" data-ids="' + esc(ids.join(',')) + '">$1</span>') : esc(act);
+      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, rawType: p.type, act, actH, why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, created: p.created_ts, post: targetPost(p),
+        ids, relayText: p.relay ? p.relay.text : '', because: a.because || [] };
     });
     return { summary: plain(d.summary || '', fn), items };
   }
@@ -180,36 +191,150 @@
       '<button class="btn" data-hq="demomap" type="button">Add simulated satellite flood map</button><button class="btn" data-hq="tavily" type="button">Pull official updates</button></div></details>' +
       (st || HQ.busy ? '<span class="hqmeta">' + esc([st, HQ.busy].filter(Boolean).join(' · ')) + '</span>' : '') + (d.uplink ? '' : '<span class="hqmeta">no connection to the cloud</span>') + '</div>';
   }
+  // ---------- Neon hero (information-dense layout): headline → proposals | findings → provenance behind disclosure ----------
+  // Everything shown comes from the recorded call (summary headline, findings, proposals, tool log, sources) or from live data.
+  const TOOLN = { posts_overview: 'all posts’ synced cases', cases_in_area: 'cases in a map area', trend: 'trend of a post', team_status: 'team status',
+    data_age: 'data age per post', search_official_sources: 'official-source search' };
+  const TOOLS_SHORT = { posts_overview: 'posts', cases_in_area: 'area', trend: 'trend', team_status: 'teams', data_age: 'data age', search_official_sources: 'search' };
+  const ICON = { risk_zone: '▧', reprioritise: '▲', preposition: '⇄', blind_spot: '◎' };
+  const short = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+  const noCoords = (t) => String(t || '').replace(/\s*\((?:[^()]*\b(?:lat|lng|lon)\b[^()]*)\)/gi, '').replace(/\b(?:lat|lng|lon)\s*[\d.]+\s*[-–]\s*[\d.]+/gi, '');
+  const boldNums = (h) => h.replace(/(^|[\s(·:,])(\d+(?:\.\d+)?(?:\s?(?:min|m|P1|P2|cases?|teams?|free|%))?)/g, '$1<b>$2</b>');
+  const firstSentence = (t, words) => { const s = String(t || '').split(/(?<=[.!?])\s/)[0]; const w = s.split(/\s+/); return w.length > words ? w.slice(0, words).join(' ') + '…' : s; };
+  function kchips() {
+    const S = SIM.last && SIM.last(); if (!S) return '';
+    const per = S.per.map((x, i) => Object.assign({ p: SIM.POSTS[i] }, x));
+    const worst = per.slice().sort((a, b) => b.p1 - a.p1)[0];
+    const silent = per.filter((x) => !(x.live && x.liveOk) && x.ago != null && x.ago >= 5).sort((a, b) => b.ago - a.ago)[0];
+    const spare = per.slice().sort((a, b) => (b.free || 0) - (a.free || 0))[0];
+    const nm = (x) => x.p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr');
+    return '<span class="kc red" title="Most life-threatening cases open now">Worst: <b>' + esc(nm(worst)) + ' ' + worst.p1 + ' P1</b></span>' +
+      (silent ? '<span class="kc amber" title="Longest time without contact">No contact: <b>' + esc(nm(silent)) + ' ' + silent.ago + ' min</b></span>' : '<span class="kc">All posts in contact</span>') +
+      (spare && spare.free ? '<span class="kc green" title="Most free teams">Spare: <b>' + esc(nm(spare)) + ' ' + spare.free + ' team' + (spare.free > 1 ? 's' : '') + '</b></span>' : '<span class="kc red">No free team anywhere</span>');
+  }
+  function srcTag(x) { return x.simulated ? 'simulated' : x.archive ? 'archive ' + x.year : x.year ? String(x.year) : 'undated'; }
+  function srcTitle(x) { const t = x.title || ''; return t.toLowerCase().startsWith((x.publisher || '').toLowerCase()) ? t : (x.publisher + ' · ' + t); }
   function panel(S) {
-    const lv = live(), src = sources();
-    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return ' <span class="fnm">[' + (k + 1) + ']</span>'; };
+    const lv = live(), src = sources(), A = lv ? (HQ.data.assessment || {}) : {};
+    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return '<span class="fnm" title="' + esc(srcTitle(src.find((x) => x.id === id) || { title: id })) + '">[' + (k + 1) + ']</span>'; };
+    (A.sources_used || []).forEach((x) => fn(x.id));   // source numbers follow the order Neon received them
+    // 1 · headline row (Neon's own headline; first sentence of its summary for older runs) + live KPI chips
     const r = lv ? liveProposals(fn) : simProposals(S);
-    setH($('hqmode'), lv ? '' : 'simulated');
-    let bar = $('hqbarwrap'); if (!bar) { bar = document.createElement('div'); bar.id = 'hqbarwrap'; $('situation').before(bar); }
-    setH(bar, lv ? hqBar() : '');
-    let stamp = $('stamp'); if (!stamp) { stamp = document.createElement('p'); stamp.id = 'stamp'; stamp.className = 'stamp'; $('situation').before(stamp); }
-    const as = lv ? (HQ.data.assessment || {}) : {};
-    if (lv && as.data_ts) {
-      const age = Math.round((Date.now() / 1000 - as.data_ts) / 60), fig = as.post_p1 || {};
-      setH(stamp, 'AI assessment based on data from ' + hm(as.data_ts) + ' (' + age + ' min old) · life-threatening then: ' +
-        SIM.POSTS.filter((p) => fig[p.id] != null).map((p) => esc(p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr')) + ' ' + fig[p.id]).join(' · ') + (age > 2 ? ' · the table shows current figures' : ''));
-    } else setH(stamp, '');
-    setH($('situation'), lv ? (r.summary || 'No assessment yet. Press Refresh assessment.') : esc(r.summary));
-    // sources: collapsed, numbered like the footnotes in the text
-    const order = fnIds.concat(src.map((x) => x.id).filter((id) => !fnIds.includes(id)));
-    const srcHtml = '<details class="srcs"><summary>' + src.length + ' sources ▸</summary><ol>' + order.map((id) => src.find((x) => x.id === id)).filter(Boolean).map((x) =>
-      '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + '</li>').join('') + '</ol></details>';
-    const wasOpen = $('sources').querySelector('details') && $('sources').querySelector('details').open;
-    setH($('sources'), srcHtml); if (wasOpen) $('sources').querySelector('details').open = true;
-    setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);
-      const actH = it.ids && it.ids.length ? esc(it.act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(it.post) + '" data-ids="' + esc(it.ids.join(',')) + '">$1</span>') : esc(it.act);
-      return '<li' + (it.status === 'approved' ? ' class="done"' : '') + '><span class="act">' + actH + '</span><span class="btns">' +
-      (it.status === 'approved' ? '<span class="sent">Approved ' + hm(it.decided) + ' · relay to ' + esc(it.post ? 'Post ' + PLACE(it.post) : 'the posts') + ' by radio · awaiting confirmation</span>' :
-        '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
-      '</span><span class="why" title="' + esc(String(it.why).replace(/<[^>]+>/g, '')) + '">' + esc(it.type) + ' · ' + (lv ? it.why : esc(it.why)) + (cw ? ' · ' + cw : '') + '</span></li>'; }).join('')
-      : '<li><span class="why">No open proposals.</span></li>');
+    const head = lv ? (A.headline ? plain(esc(noCoords(A.headline))) : firstSentence(noCoords(r.summary.replace(/<[^>]+>/g, '')), 20)) : esc(firstSentence(r.summary, 20));
+    setH($('headline'), head || (lv ? 'No assessment yet. Press Refresh.' : ''));
+    setH($('kchips'), kchips());
+    // meta: one line
+    const age = A.data_ts ? Math.round((Date.now() / 1000 - A.data_ts) / 60) : null;
+    setH($('herometa'), lv ? (A.ts ? 'Re-assessed <b>' + hm(A.ts) + '</b> · data ' + (age != null ? age + ' min old' : '–') + ' · ' + (A.sources_used || []).length + ' sources' +
+      ((A.new_sources || []).length ? ' (' + A.new_sources.length + ' new)' : '') + ' · ' + (A.withdrawn || 0) + ' withdrawn' : 'Not assessed yet') : 'Simulated replay · start the HQ API for Neon’s real assessment');
+    let bar = $('hqbarwrap'); setH(bar, lv ? hqBar() : '');
+    setH($('hqmode'), lv ? '' : '<span class="simtag">simulated</span>');
+    // 2 · proposals (open first, compact rows) + handled collapsed
+    const open = r.items.filter((it) => it.status !== 'approved'), done = r.items.filter((it) => it.status === 'approved');
+    const pid = (it) => esc(it.id || '');
+    const row = (it) => { const cw = confWord(it.conf), fl = (it.because || []);
+      const why = boldNums(esc(short(String(it.why).replace(/<[^>]+>/g, '').replace(/\s*\[\d+\]/g, ''), 110)));
+      const srcs = (String(it.why).match(/\[\d+\]/g) || []).filter((v, i, a) => a.indexOf(v) === i).join('');
+      return '<li class="pcard prow t-' + esc(it.rawType || '') + '" data-pid="' + pid(it) + '" data-f="' + esc(fl.join(' ')) + '" tabindex="0" title="Click for the full proposal">' +
+        '<span class="pico">' + (ICON[it.rawType] || '•') + '</span><span class="pmain"><span class="ptitle">' + it.actH + '</span><span class="pwhy">' + why + '</span></span>' +
+        '<span class="ptags">' + fl.map((f) => '<span class="ftag">' + esc(f) + '</span>').join('') + (srcs ? '<span class="stag">' + srcs + '</span>' : '') + '</span>' +
+        '<span class="pill' + (cw ? '' : ' none') + '" title="' + esc(cw || 'Confidence not given') + '">' + esc(cw ? cw.split(' ')[0] : '–') + '</span>' +
+        '<span class="btns"><button class="btn pri" type="button" data-act="approve" data-id="' + pid(it) + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + pid(it) + '">Dismiss</button></span></li>'; };
+    setH($('plan'), open.length ? open.map(row).join('') : '<li class="empty">No open proposals.</li>');
+    setH($('handled'), done.length ? '<details' + ($('handled').querySelector('details[open]') ? ' open' : '') + '><summary>' + done.length + ' handled ▸</summary><ul>' + done.map((it) =>
+      '<li class="pcard" data-pid="' + pid(it) + '"><span>' + esc(it.act) + '</span><span class="ok">' + esc(it.relayText || ('approved ' + hm(it.decided))) + '</span><span class="muted">figures as at ' + hm(it.created || it.decided) + '</span></li>').join('') + '</ul></details>' : '');
+    // 3 · findings: one line each, number first; tooltip has the full text and what it is based on
+    const F = A.findings || {};
+    setH($('findings'), lv && Object.keys(F).length ? Object.entries(F).map(([id, f]) => { const txt = noCoords(plain(esc(f.text), fn).replace(/<span class="fnm"[^>]*>\[\d+\]<\/span>/g, ''));
+      const based = (f.based_on || []).map((b) => /^s\d+$/.test(b) ? fn(b) : '<span class="btag">' + esc(TOOLS_SHORT[b] || b) + '</span>').join('');
+      return '<li data-fid="' + esc(id) + '" title="' + esc(noCoords(f.text)) + ' — based on: ' + esc((f.based_on || []).map((b) => TOOLN[b] || b).join(', ')) + '"><span class="fid">' + esc(id) + '</span><span class="ftxt">' + boldNums(txt) + '</span><span class="fbased">' + based + '</span></li>'; }).join('')
+      : '<li class="empty">' + (lv ? 'No findings in this assessment.' : 'Findings appear with the live HQ.') + '</li>');
+    // 4 · provenance, collapsed: one summary line
+    const tools = A.tools || [], cnt = (n) => tools.filter((t) => t.name === n).length, su = A.sources_used || [];
+    const tg = {}; su.forEach((x) => { const k = srcTag(x).replace(/\s\d+$/, (m) => m); tg[k] = (tg[k] || 0) + 1; });
+    const parts = [cnt('posts_overview') ? 'posts overview' : '', cnt('trend') ? cnt('trend') + ' trends' : '', cnt('cases_in_area') ? cnt('cases_in_area') + ' map areas' : '', cnt('team_status') ? 'teams' : '', cnt('data_age') ? 'data age' : '',
+      su.length ? su.length + ' sources (' + Object.entries(tg).map(([k, v]) => v + ' ' + k).join(', ') + ')' : '', (A.searches || []).length ? (A.searches || []).length + ' own search' + (A.searches.length > 1 ? 'es' : '') : ''].filter(Boolean);
+    setH($('readline'), lv ? '<b>Neon read:</b> ' + esc(parts.join(' · ') || 'nothing recorded') + ' ▸' : 'Neon read ▸');
+    const chips = [];
+    tools.forEach((t) => { if (t.name === 'cases_in_area' || t.name === 'search_official_sources') return; chips.push('<span class="ichip" title="' + esc(TOOLN[t.name] || t.name) + '">' + esc(noCoords(plain(t.brief))) + '</span>'); });
+    su.forEach((x) => chips.push('<span class="ichip src" title="' + esc(srcTitle(x)) + '">' + fn(x.id) + ' ' + esc(short(srcTitle(x), 52)) + ' <span class="tg">' + esc(srcTag(x)) + '</span></span>'));
+    (A.searches || []).forEach((x) => chips.push('<span class="ichip search">searched “' + esc(x.query) + '” → ' + (x.found || []).length + ' pages</span>'));
+    setH($('inputs'), chips.join(''));
+    setH($('sources'), '');
+    // how: real tool calls per round, sources attached / filtered out, validator rejections
+    const byRound = {}; tools.forEach((t) => { (byRound[t.round] = byRound[t.round] || []).push(t); });
+    setH($('howbody'), lv ? '<ol>' + Object.keys(byRound).map((k) => '<li>Round ' + (+k + 1) + ': ' + byRound[k].map((t) => esc(TOOLN[t.name] || t.name) + (t.name === 'search_official_sources' ? ' “' + esc(t.args.query) + '”' : '')).join(', ') + '</li>').join('') +
+      '<li>Then ' + Object.keys(F).length + ' findings, ' + open.length + ' proposals and a summary, checked by HQ’s validator · ' + (A.rounds || 0) + ' rounds with ' + esc(A.model || 'Gemini') + '</li></ol>' +
+      ((A.filtered || []).length ? '<p class="muted">Filtered out before Neon saw them (off-topic or outdated): ' + A.filtered.map((x) => esc(short(x.title, 60))).join(' · ') + '</p>' : '') +
+      ((A.rejected || []).length ? '<p class="muted">Rejected by the validator and retried: ' + A.rejected.map((x) => esc(x.name + ' (' + String(x.verdict).replace('rejected:', '').replace(/_/g, ' ') + ')')).join(' · ') + '</p>' : '') : '');
     health(S);
   }
+  // hover: a finding highlights the proposals that cite it, and vice versa
+  document.addEventListener('mouseover', (e) => {
+    const f = e.target.closest && e.target.closest('#findings li[data-fid]'), p = e.target.closest && e.target.closest('#plan li[data-f]');
+    document.querySelectorAll('.lnk').forEach((x) => x.classList.remove('lnk'));
+    if (f) { f.classList.add('lnk'); document.querySelectorAll('#plan li[data-f]').forEach((x) => { if ((' ' + x.dataset.f + ' ').includes(' ' + f.dataset.fid + ' ')) x.classList.add('lnk'); }); }
+    if (p && p.dataset.f) { p.classList.add('lnk'); p.dataset.f.split(' ').forEach((id) => { const el = document.querySelector('#findings li[data-fid="' + id + '"]'); if (el) el.classList.add('lnk'); }); }
+  });
+
+  // ---------- proposal detail drawer ----------
+  const drawerEl = () => document.getElementById('drawer');
+  function valleyPost(id) { return ((SIM.VAL.data || {}).posts || []).find((p) => p.post === id) || {}; }
+  function costLine(p) {
+    const a = p.args || {}; if (p.type !== 'preposition') return '';
+    let g = valleyPost(a.from_post);
+    if (a.from_post === SIM.POSTS[SIM.LIVE_IDX].id && SIM.LIVE.data) { const D = SIM.liveDerived(SIM.LIVE.data); g = { teams_free: D.free, p1_open: D.p1 }; }
+    const free = g.teams_free == null ? null : Math.max(0, g.teams_free - (a.resource === 'rescue_team' ? 1 : 0));
+    if (free == null) return '';
+    return 'Cost: ' + PLACE(a.from_post) + ' keeps ' + free + ' free team' + (free === 1 ? '' : 's') + ' for ' + (g.p1_open || 0) + ' life-threatening case' + ((g.p1_open || 0) === 1 ? '' : 's');
+  }
+  const APPROVE = {
+    risk_zone: (a) => 'Marks this ' + a.hazard + ' danger zone on the HQ map and lists it for relay to the posts it touches. Nothing changes at a post until its operator confirms.',
+    reprioritise: (a) => 'Sends an HQ request asking Post ' + PLACE(a.post) + ' to raise ' + (a.case_ids || []).length + ' case(s) to ' + (a.to_priority === 1 ? 'life-threatening (P1)' : 'urgent (P2)') + '. The post operator confirms each case; HQ cannot change a post\u2019s priorities.',
+    preposition: (a) => PLACE(a.from_post) + ' gives ' + (RESN[a.resource] || 'resources') + ' → ' + PLACE(a.to_post) + ' receives. ' + (a.from_post === SIM.POSTS[SIM.LIVE_IDX].id || a.to_post === SIM.POSTS[SIM.LIVE_IDX].id ? 'Sent as an HQ request to Post Sinzig\u2019s command-centre screen; Sinzig approves or declines and HQ sees the answer.' : 'Both are simulated posts: relayed by radio (concept).'),
+    blind_spot: (a) => 'Logs the gap and asks for contact with ' + (a.post ? 'Post ' + PLACE(a.post) : 'this area') + ' to be restored' + (a.suggestion ? ': ' + a.suggestion : '') + '.',
+  };
+  function caseChip(post, id) {
+    const c = cloudCases().find((x) => x.post === post && x.id === id); if (!c) return '';
+    const bits = [];
+    if (c.trapped === 'yes') bits.push('trapped'); if ((c.injury || []).length) bits.push('injury: ' + c.injury.join('/'));
+    if ((c.hazards || []).length) bits.push(c.hazards.join('/') + ' hazard'); if (c.body_state === 'still_long') bits.push('no movement ' + c.still_min + ' min');
+    if (c.needs_human) bits.push('awaiting a decision');
+    const why = bits.length ? bits.slice(0, 2).join(', ') : (PRL[c.priority] || '').toLowerCase();
+    return '<span class="chip" data-case="' + esc(id) + '" data-post="' + esc(post) + '">' + prTag(c.priority) + ' ' + esc(PLACE(post)) + ' · ' + esc(why) + '</span>';
+  }
+  function openProposal(pid) {
+    const p = ((HQ.data || {}).proposals || []).find((x) => x.id === pid); if (!p) return;
+    const a = p.args || {}, src = sources(), fnIds = [];
+    const fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return ' <span class="fnm">[' + (k + 1) + ']</span>'; };
+    (a.sources || p.sources || []).forEach((id) => fn(id));
+    const full = plain(p.type === 'preposition' ? a.reason : (a.rationale || a.reason || p.rationale || ''), fn);
+    const cw = confWord(p.confidence) || 'Confidence: not given';
+    const chips = p.type === 'reprioritise' ? (a.case_ids || []).map((id) => caseChip(a.post, id)).join(' ') : '';
+    const zone = p.type === 'risk_zone' ? ((HQ.data.risk_zones || []).find((z) => z.proposal_id === pid || z.id === a.zone_id)) : null;
+    const srcs = fnIds.map((id) => src.find((x) => x.id === id)).map((x, i) => x ? '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + '</li>' : '<li class="muted">source no longer listed</li>').join('');
+    const drawer = drawerEl();
+    drawer.innerHTML = '<h3>' + esc(TYPE[p.type] || p.type) + (p.status === 'approved' ? ' <span class="simtag">approved</span>' : '') + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
+      '<p class="pd-act">' + esc(plain(actText(p))) + '</p>' +
+      (p.type === 'preposition' && costLine(p) ? '<p class="pd-cost">' + esc(costLine(p)) + '</p>' : '') +
+      '<h4>Why</h4><p class="pd-txt">' + full + '</p>' +
+      (a.expected_effect ? '<h4>Expected effect</h4><p class="pd-txt">' + esc(plain(a.expected_effect)) + '</p>' : '') +
+      (APPROVE[p.type] ? '<h4>What Approve does</h4><p class="pd-txt">' + esc(APPROVE[p.type](a)) + '</p>' : '') +
+      '<p class="pd-meta">' + esc(cw) + ' · proposed ' + hm(p.created_ts) + (a.dropped_case_ids && a.dropped_case_ids.length ? ' · ' + a.dropped_case_ids.length + ' case(s) removed: already handled' : '') + '</p>' +
+      (chips ? '<h4>Affected cases</h4><div class="chips">' + chips + '</div>' : '') +
+      (zone ? '<p><button class="btn" type="button" data-zone="' + esc(zone.id) + '">Show on map</button></p>' : '') +
+      (fnIds.length ? '<h4>Sources</h4><ol class="pd-src">' + srcs + '</ol>' : '') +
+      (p.status === 'pending' ? '<p class="pd-btns"><button class="btn pri" type="button" data-act="approve" data-id="' + esc(pid) + '">Approve</button> <button class="btn" type="button" data-act="dismiss" data-id="' + esc(pid) + '">Dismiss</button></p>'
+        : '<h4>HQ request status</h4><p class="sent" style="text-align:left;max-width:none">' + esc((p.relay && p.relay.text) || ('Approved ' + hm(p.decided_ts))) + '</p>') +
+      '<p class="muted" style="font-size:12px">AI proposal (powered by Gemini). A human approves; posts confirm locally.</p>';
+    drawer.classList.add('on'); drawer.dataset.pid = pid;
+  }
+  document.addEventListener('click', (e) => {
+    const card = e.target.closest('#plan li.pcard, #handled li.pcard'); if (card && !e.target.closest('button') && !e.target.closest('.clink')) { openProposal(card.dataset.pid); return; }
+    const z = e.target.closest('[data-zone]'); if (z) { const zz = (HQ.data.risk_zones || []).find((x) => x.id === z.dataset.zone); if (zz) { HQ.hl = { id: zz.id, t: performance.now() }; if (window.CAIRN_FIT) CAIRN_FIT(zz.polygon); } }
+    const chip = e.target.closest('.chip[data-case]'); if (chip) openCase(chip.dataset.post, chip.dataset.case);
+  });
+  document.addEventListener('keydown', (e) => { const card = e.target.closest && e.target.closest('#plan li.pcard'); if (card && e.key === 'Enter' && !e.target.closest('button')) openProposal(card.dataset.pid); });
 
   // ---------- actions ----------
   async function post(path, body, headers) {
@@ -232,7 +357,9 @@
   function rerender() { panel(SIM.getSim()); }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.act && b.dataset.id && live()) act(() => post('/api/proposal/' + b.dataset.id, { action: b.dataset.act }), b.dataset.act === 'approve' ? 'approved' : 'dismissed');
+    if (b.dataset.act && b.dataset.id && b.dataset.id.startsWith('sim-')) { SIMST[b.dataset.id] = { status: b.dataset.act === 'approve' ? 'approved' : 'dismissed', t: Date.now() / 1000 }; rerender(); return; }
+    if (b.dataset.act && b.dataset.id && live()) act(() => post('/api/proposal/' + b.dataset.id, { action: b.dataset.act }), b.dataset.act === 'approve' ? 'approved' : 'dismissed')
+      .then(() => { if (b.closest('#drawer')) { if (b.dataset.act === 'approve') openProposal(b.dataset.id); else $('drawer').classList.remove('on'); } });
     else if (b.dataset.hq === 'reassess') act(() => post('/api/reassess'), 'assessing with Gemini (30–90 s)…');
     else if (b.dataset.hq === 'upload') fileIn.click();
     else if (b.dataset.hq === 'demomap') act(() => post('/api/source/demo_flood_map'), 'exercise flood map added (simulated)');
@@ -327,7 +454,7 @@
     drawer.classList.add('on');
   }
   document.addEventListener('click', (e) => { const l = e.target.closest('.clink'); if (l) openCases(l.dataset.post, l.dataset.ids.split(','));
-    if (drawer.classList.contains('on') && !e.target.closest('#drawer') && !e.target.closest('.clink') && !e.target.closest('#postlist') && !e.target.closest('.mapwrap') && !e.target.closest('.search')) drawer.classList.remove('on'); });
+    if (drawer.classList.contains('on') && !e.target.closest('#drawer') && !e.target.closest('.clink') && !e.target.closest('#postlist') && !e.target.closest('#plan') && !e.target.closest('.mapwrap') && !e.target.closest('.search')) drawer.classList.remove('on'); });
   function feedTimeline(id) {
     const f = SIM.LIVE.data, c = f && (f.cases || []).find((x) => x.id === id); if (!c) return null;
     const now = Date.now() / 1000, ev = [];
@@ -341,7 +468,7 @@
   function openPost(id) {
     const p = SIM.POSTS.find((x) => x.id === id), S = SIM.last(), st = S.per[SIM.POSTS.indexOf(p)], ps = SIM.postState(st);
     let cs = cloudCases().filter((c) => c.post === id && c.open);
-    if (st.live && st.liveOk && SIM.LIVE.data) cs = (SIM.LIVE.data.cases || []).filter((c) => c.state !== 'closed').map((c) => ({ id: c.id, post: id, priority: c.priority, needs_human: c.needs_human, still_min: 0, body_state: null, live: true }));
+    if (st.live && st.liveOk && SIM.LIVE.data) cs = SIM.liveDerived(SIM.LIVE.data).open.map((c) => ({ id: c.id, post: id, priority: c.priority, needs_human: c.needs_human, still_min: 0, body_state: null, live: true }));
     cs.sort((a, b) => a.priority - b.priority || (b.still_min || 0) - (a.still_min || 0));
     drawer.innerHTML = '<h3>Post ' + esc(p.name) + (st.sim ? ' <span class="simtag">Simulated</span>' : st.live ? ' <span class="livetag">LIVE</span>' : '') + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
       '<p class="facts">' + esc(ps.text) + ' · ' + st.p1 + ' life-threatening · ' + cs.length + ' open · free teams ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + '</p>' +
@@ -388,6 +515,52 @@
   qres.addEventListener('click', (e) => { const d = e.target.closest('[data-i]'); if (d) { rs[+d.dataset.i].go(); qres.classList.remove('on'); } });
   document.addEventListener('click', (e) => { if (!e.target.closest('.search')) qres.classList.remove('on'); });
 
-  window.CAIRN_HQ = { drawZones, panel, drawProposals, openPost, openCase };
+  // ---------- the live case: one real case traced watch → phone → Sinzig command post → HQ ----------
+  const CC_BASE = (window.CAIRN_LIVE_FEED_URL || 'http://localhost:8001/api/hq_feed').replace(/\/api\/hq_feed$/, '');
+  function liveCase() {
+    const f = SIM.LIVE.raw; if (!f) return null;
+    const cs = (f.cases || []).filter((c) => c.channel !== 'sim' && !c.simulated);
+    // the demo case is the real watch case; judge devices (virtual) only if there is no watch case
+    return cs.sort((a, b) => (a.state === 'closed') - (b.state === 'closed') || (a.channel !== 'watch') - (b.channel !== 'watch') || a.priority - b.priority)[0] || null;
+  }
+  const STATE = { open: 'open', assigned: 'team assigned', reached: 'reached by a team', closed: 'closed' };
+  function liveBar() {
+    let el = $('livecase'); if (!el) return;
+    const c = liveCase();
+    if (!c) { setH(el, ''); el.style.display = 'none'; return; }
+    el.style.display = '';
+    const link = SIM.LIVE.link === 'on' ? 'Sinzig link on' : 'Sinzig link off · HQ shows the last data it received';
+    setH(el, '<b>LIVE ' + esc((c.label || ('Case ' + c.id + ' · Sinzig')).toUpperCase()) + '</b> · ' + prTag(c.priority) + ' ' + esc(PRL[c.priority]) + ' · ' + esc(STATE[c.state] || c.state) +
+      (c.needs_human ? ' · awaiting a decision at Sinzig' : '') + ' · last signal ' + (c.last_seen_s != null ? c.last_seen_s + ' s ago' : '–') + ' · <span class="muted">' + esc(link) + '</span>' +
+      ' <button class="btn pri" type="button" data-journey="' + esc(c.id) + '">Case journey ▸</button>' +
+      ((SIM.LIVE.raw.cases || []).filter((x) => x.channel !== 'sim' && !x.simulated && x.id !== c.id && x.state !== 'closed')
+        .map((x) => ' <button class="btn" type="button" data-journey="' + esc(x.id) + '">' + esc(x.id) + (x.channel === 'virtual' ? ' (judge device)' : '') + ' ▸</button>').join('')));
+  }
+  setInterval(liveBar, 2000);
+  const LANE = (by) => /watch/i.test(by || '') ? 'Watch' : /phone|street|rescuer|team/i.test(by || '') ? 'Rescuer phone / team' : /HQ/.test(by || '') ? 'HQ' : 'Sinzig command post';
+  async function openJourney(id) {
+    const drawer = drawerEl();
+    drawer.innerHTML = '<h3>Case journey · ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">Loading…</p>'; drawer.classList.add('on');
+    let cc = null, hq = { hops: [] };
+    try { const r = await fetch(CC_BASE + '/api/hq_case/' + encodeURIComponent(id), { cache: 'no-store' }); if (r.ok) cc = await r.json(); } catch (e) { /* CC unreachable */ }
+    try { hq = await (await fetch(API + '/api/live_case/' + encodeURIComponent(id), { cache: 'no-store' })).json(); } catch (e) { /* ignore */ }
+    // the command centre's journey travels in its feed (journey:[{step,ts,by}]); a separate endpoint is used if present
+    const fc = ((SIM.LIVE.raw || {}).cases || []).find((c) => c.id === id);
+    const STEP = { found: 'Found', triaged: 'Triaged by the local AI', escalated: 'Escalated to a human', hq_request: 'HQ request received at Sinzig',
+      decision: 'Sinzig operator decided', task: 'Team assigned', accepted: 'Team accepted · on the way', declined: 'Declined', done: 'Reached by the team · done', sos: 'SOS pressed on the watch' };
+    const ccHops = cc && cc.hops ? cc.hops : (fc && fc.journey ? fc.journey.map((j) => ({ t: j.ts, hop: j.step, by: j.by || '', text: (STEP[j.step] || j.step) + (j.text ? ': ' + j.text : '') + (j.by ? ' · ' + j.by : '') })) : []);
+    if (ccHops.length) cc = cc || { hops: ccHops };
+    const hops = ccHops.concat(hq.hops || []).sort((a, b) => (a.t || 0) - (b.t || 0));
+    const fb = !ccHops.length ? feedTimeline(id) : null;
+    const rows = hops.length ? hops.map((h) => '<li class="' + esc(h.hop || '') + '"><b>' + (h.t ? hm(h.t) : '') + '</b><span class="lane">' + esc(LANE(h.by)) + '</span>' + esc(h.text) + '</li>').join('') : '';
+    drawer.innerHTML = '<h3>Case journey · ' + esc(id) + ' <span class="livetag">LIVE</span><button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
+      '<p class="facts">One real case, traced from the victim\u2019s watch to the rescuer\u2019s phone, the Sinzig command post and HQ. Real local time.</p>' +
+      '<ol class="journey">' + rows + (fb ? fb.timeline.map((e) => '<li class="' + esc(e.kind) + '"><b>' + (e.t ? hm(e.t) : '') + '</b><span class="lane">Sinzig command post</span>' + esc(e.text) + '</li>').join('') : '') + '</ol>' +
+      (!cc ? '<p class="muted" style="font-size:12px">The command post\u2019s detailed hops appear here once its case-journey endpoint answers.</p>' : '') +
+      '<p class="muted" style="font-size:12px">Structured facts only: no names, voice or transcripts leave the post.</p>';
+  }
+  document.addEventListener('click', (e) => { const j = e.target.closest('[data-journey]'); if (j) openJourney(j.dataset.journey); });
+
+  window.CAIRN_HQ = { drawZones, panel, drawProposals, openPost, openCase, openJourney, liveCase };
   panel(SIM.getSim());
 })();

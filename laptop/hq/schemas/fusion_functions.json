@@ -71,9 +71,57 @@
     "type": "object",
     "properties": {}
    }
+  },
+  {
+   "name": "search_official_sources",
+   "description": "Search official German civil-protection and weather sources (DWD, NINA/BBK, Kreis Ahrweiler, Rhineland-Palatinate flood service, Copernicus EMS) for current warnings, gauge levels, road closures or shelters. Use only when the attached sources are not enough. Returns new source ids you can cite, with title, publisher, date if known and an excerpt. Max 3 searches per assessment.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Focused search, German works best, e.g. 'Pegel Altenahr aktuell' or 'Notunterkunft Bad Neuenahr'"
+     },
+     "why": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "What you need it for (shown to the operator)"
+     }
+    },
+    "required": [
+     "query",
+     "why"
+    ]
+   }
   }
  ],
  "output_functions": [
+  {
+   "name": "finding",
+   "description": "State one key finding about the valley BEFORE proposing (2-4 per assessment). Each finding cites the numbers or source ids it rests on. Returns a finding id (f1, f2...) that proposals reference in 'because'.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "ONE line, lead with the key number, e.g. '53 P1 · 0 free teams in 4 simulated posts'. No coordinates."
+     },
+     "based_on": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "source ids (s1...) and/or tool names (posts_overview, cases_in_area, trend, team_status, data_age, search_official_sources)"
+     }
+    },
+    "required": [
+     "text",
+     "based_on"
+    ]
+   }
+  },
   {
    "name": "risk_zone",
    "description": "Propose a danger area to show on the HQ map and act on (a human approves).",
@@ -139,6 +187,13 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -179,6 +234,13 @@
      "zone_id": {
       "type": "string",
       "description": "optional id of a risk zone"
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -224,6 +286,13 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -266,6 +335,13 @@
      "suggestion": {
       "type": "string",
       "maxLength": 120
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -283,6 +359,11 @@
      "text": {
       "type": "string",
       "maxLength": 400
+     },
+     "headline": {
+      "type": "string",
+      "maxLength": 140,
+      "description": "ONE sentence, max 20 words, the key numbers first, e.g. 'Valley overloaded: 53 life-threatening, 0 free teams outside Sinzig. Dernau silent 20 min.'"
      }
     },
     "required": [

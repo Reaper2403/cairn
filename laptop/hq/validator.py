@@ -9,7 +9,7 @@ HAZARDS = {"water", "structural", "fire", "gas", "electrical", "access", "other"
 LEVELS, OUTLOOKS = {"low", "medium", "high"}, {"now", "next_hour", "next_6h"}
 RESOURCES = {"rescue_team", "boat", "medic", "satellite_terminal", "generator", "other"}
 NEEDS_SOURCE = {"water", "fire", "gas"}
-OUTPUTS = {"risk_zone", "reprioritise", "preposition", "blind_spot", "situation_summary"}
+OUTPUTS = {"finding", "risk_zone", "reprioritise", "preposition", "blind_spot", "situation_summary"}
 # Nothing may promise a rescue/arrival time (victims or posts). Hazard outlooks ('next hour') are fine.
 PROMISE = [re.compile(p, re.I) for p in (r"\beta\b", r"\barriv\w*\s+(in|within)\s+\d", r"\b(rescue[sd]?|reach(ed)?|extract(ed)?|evacuat\w*)\s+(with)?in\s+\d+\s*(min|h\b|hour)",
                                          r"\bwill be (rescued|reached|there)\b", r"\bgleich da\b", r"\bin \d+\s*minuten\b")]
@@ -66,7 +66,19 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
     a = dict(a)
     posts, stale = ctx["posts"], ctx["stale"]
     text = ""
-    if name == "risk_zone":
+    if name != "finding" and a.get("because") is not None:
+        if not isinstance(a["because"], list) or any(f not in ctx.get("findings", {}) for f in a["because"]):
+            return "rejected:because:unknown_finding", a
+    if name == "finding":
+        e = _str(a, "text", 160)
+        if e:
+            return "rejected:" + e, a
+        based = a.get("based_on")
+        tools = {"posts_overview", "cases_in_area", "trend", "team_status", "data_age", "search_official_sources"}
+        if not isinstance(based, list) or not based or any(b not in ctx["sources"] and b not in tools for b in based):
+            return "rejected:based_on:unknown", a
+        text = a["text"]
+    elif name == "risk_zone":
         for k, allowed in (("hazard", HAZARDS), ("level", LEVELS), ("outlook", OUTLOOKS)):
             if a.get(k) not in allowed:
                 return f"rejected:{k}:enum", a
@@ -112,6 +124,19 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
         text = a["reason"] + " " + a["expected_effect"]
         if not CITES.search(a["reason"]):
             return "rejected:no_citation", a
+        give = posts.get(a["from_post"]) or {}
+        if give.get("live_feed") and a["resource"] != "rescue_team":
+            return "rejected:resource_not_at_post", a          # the live post only has its teams
+        if give.get("live_feed") and (give.get("teams_free") or 0) == 0:
+            return "rejected:no_free_team_to_send", a
+        if (give.get("p1_waiting_no_team") or 0) > 0:
+            return "rejected:giving_post_has_p1_waiting", a
+        if a["resource"] == "rescue_team" and (give.get("p1_open") or 0) > 0 and (give.get("teams_free") or 0) <= 1:
+            # the giving post is left with no free team for its own life-threatening cases: the cost must be stated
+            name = config.POSTS.get(a["from_post"], {}).get("name", a["from_post"]).split("-")[0].split()[-1]
+            names_giver = re.search(re.escape(a["from_post"]) + "|" + re.escape(name), text, re.I)
+            if not (names_giver and re.search(r"\b(leav\w*|keep\w*|cost|without|left with|trade-?off|at the expense)\b", text, re.I)):
+                return "rejected:cost_to_giving_post_not_stated", a
     elif name == "blind_spot":
         if a.get("post") is None and a.get("area") is None:
             return "rejected:post_or_area_required", a
@@ -128,7 +153,7 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
         if not CITES.search(a["reason"]):
             return "rejected:no_citation", a
     elif name == "situation_summary":
-        e = _str(a, "text", 400)
+        e = _str(a, "text", 400) or _str(a, "headline", 140, req=False)
         if e:
             return "rejected:" + e, a
         text = a["text"]

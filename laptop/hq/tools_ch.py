@@ -79,28 +79,47 @@ def _live_feed():
         return None
 
 
+_LAST_UP = {"feed": None, "ts": None}
+
+
 def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
-    """The live post answers on the local network right now: use its feed (aggregates + case summaries) for LIVE_SITE."""
+    """The live post's feed (aggregates + case summaries) for LIVE_SITE. Offline-first: HQ only takes data the post sends
+    while its HQ link (uplink) is on; with the link off HQ keeps the last copy and marks it with its age."""
     f = _live_feed()
+    if f and f.get("uplink"):
+        _LAST_UP.update(feed=f, ts=now)
+        from . import db
+        for c in f.get("cases") or []:   # remember when each live case first reached HQ (a journey hop)
+            if c.get("channel") != "sim" and not db.kv_get(f"first_seen:{c['id']}"):
+                db.kv_set(f"first_seen:{c['id']}", now)
+    link_on = bool(f and f.get("uplink"))
+    f = f if link_on else _LAST_UP["feed"]
     if not f:
+        if config.LIVE_SITE in posts:
+            posts[config.LIVE_SITE]["link"] = "off"
         return
     site = config.LIVE_SITE
     cases[:] = [c for c in cases if c["post"] != site]
     for c in f.get("cases") or []:
         lat, lng = approx_pos(site, c["id"], "sim" if c.get("channel") == "sim" else "P1")
-        op = c.get("state") != "closed"
+        op = c.get("state") not in ("closed", "reached")   # same rule as the dashboard (sim.js liveOpen)
         cases.append({"id": c["id"], "post": site, "channel": c.get("channel"), "priority": c.get("priority") or 3, "state": c.get("state"), "open": op,
                       "needs_human": bool(c.get("needs_human")), "body_state": None, "still_min": 0, "trapped": "unknown", "injury": [], "hazards": [],
                       "first_ts": now - (c.get("last_seen_s") or 0), "last_ts": now, "contact_min": round(c["first_contact_s"] / 60, 1) if c.get("first_contact_s") else None,
-                      "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim", "live_feed": True})
+                      "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim" or bool(c.get("simulated")), "live_feed": True})
     oc = [c for c in cases if c["post"] == site and c["open"]]
     teams = f.get("teams") or []
-    posts[site].update({"has_data": True, "live_feed": True, "connected": True, "last_sync_age_min": 0.0, "located_total": len([c for c in cases if c["post"] == site]),
+    age = 0.0 if link_on else round((now - (_LAST_UP["ts"] or now)) / 60, 1)
+    posts[site].update({"has_data": True, "live_feed": True, "connected": link_on, "link": "on" if link_on else "off", "last_sync_age_min": age,
+                        "p1_waiting_no_team": f.get("p1_waiting_no_team", (f.get("kpis") or {}).get("p1_waiting_no_team")), "located_total": len([c for c in cases if c["post"] == site]),
                         "open_by_priority": {str(k): sum(1 for c in oc if c["priority"] == k) for k in (1, 2, 3)},
                         "p1_open": sum(1 for c in oc if c["priority"] == 1), "needs_human": sum(1 for c in oc if c["needs_human"]),
                         "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
                         "teams_free": sum(1 for t in teams if t.get("status") == "free"), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
                         "events_per_min": f.get("events_per_min", 0)})
+    nh = f.get("needs_human", (f.get("kpis") or {}).get("needs_human"))
+    if nh is not None:
+        posts[site]["needs_human"] = nh
 
 
 def _j(s, default):
@@ -158,7 +177,7 @@ def valley(table: str = TABLE, fresh: bool = False) -> dict:
         teams = (teams_by_site.get(site) or (0, []))[1] or []
         last_sync = pr_["last_sync_ts"] if pr_ and pr_["last_sync_ts"] and pr_["last_sync_ts"] > 0 else None
         posts[site] = {"post": site, "name": p["name"], "lat": p["lat"], "lng": p["lng"], "simulated": bool(pr_["simulated"]) if pr_ else p["simulated"],
-                       "has_data": bool(pr_), "rows": pr_["rows"] if pr_ else 0, "live_feed": False,
+                       "has_data": bool(pr_), "rows": pr_["rows"] if pr_ else 0, "live_feed": False, "link": None, "p1_waiting_no_team": None,
                        "open_by_priority": {str(k): sum(1 for c in oc if c["priority"] == k) for k in (1, 2, 3)},
                        "p1_open": sum(1 for c in oc if c["priority"] == 1), "needs_human": sum(1 for c in oc if c["needs_human"]),
                        "located_total": sum(1 for c in cases if c["post"] == site),
@@ -176,7 +195,7 @@ def valley(table: str = TABLE, fresh: bool = False) -> dict:
 # ---------------------------------------------------------------- the five tools Neon may call (GLOBAL §4)
 def posts_overview(table: str = TABLE) -> dict:
     v = valley(table)
-    keys = ("post", "name", "simulated", "live_feed", "open_by_priority", "p1_open", "needs_human", "teams_free", "teams_busy", "last_sync_age_min", "events_per_min", "located_total")
+    keys = ("post", "name", "simulated", "live_feed", "link", "p1_waiting_no_team", "open_by_priority", "p1_open", "needs_human", "teams_free", "teams_busy", "last_sync_age_min", "events_per_min", "located_total")
     return {"posts": [{k: p[k] for k in keys} for p in v["posts"].values()], "as_of": int(v["ts"])}
 
 
@@ -215,7 +234,7 @@ def data_age(table: str = TABLE) -> dict:
     for s, p in v["posts"].items():
         age = p["last_sync_age_min"]
         out.append({"post": s, "last_sync_age_min": age, "stale": age is None or age > config.STALE_MIN, "never_synced": not p["has_data"],
-                    "connection": "connected (live feed)" if p.get("live_feed") else "connected" if age is not None and age < 5 else "no contact"})
+                    "connection": ("connected" if p.get("connected") else f"link off, data {age} min old") if p.get("live_feed") else "link off, no data yet" if p.get("link") == "off" else "connected" if age is not None and age < 5 else "no contact"})
     return {"posts": out, "stale_threshold_min": config.STALE_MIN}
 
 
