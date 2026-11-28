@@ -13,7 +13,8 @@ import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from . import audit, config, db, neon, sources, tools_ch
 
@@ -47,6 +48,16 @@ def hq_state() -> dict:
             # additive, read-only extras for the dashboard (not part of the frozen core keys)
             "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"] if neon.STATUS["available"] is not None else (last.get("ok") if last else None), "running": neon.STATUS["running"],
                       "last_error": neon.STATUS["last_error"], "last_assessed_ts": summ.get("ts") or last.get("ts"), "last_run": last}}
+
+
+DASHBOARD = config.REPO / "diagrams" / "global_view"
+if DASHBOARD.is_dir():   # the HQ dashboard is also served here, so http://localhost:8010/ shows it
+    app.mount("/hq", StaticFiles(directory=DASHBOARD, html=True), name="hq")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/hq/")
 
 
 @app.get("/api/hq_state")
