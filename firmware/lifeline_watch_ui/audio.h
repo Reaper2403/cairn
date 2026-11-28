@@ -103,15 +103,16 @@ static void finishItem() {
   playing = false;
 }
 static bool startItem() {
+  playing = true;   // before pqCount-- so audioBusy() never reads idle between items (loop() runs on the other core)
   cur = pq[pqHead]; pqHead = (pqHead + 1) % PQ_N; pqCount--;
   if (cur.type == IT_FILE) {
     curFile = FFat.open(cur.path, "r");
     int32_t sz = curFile ? wavOpen(curFile) : -1;
-    if (sz < 0) { if (curFile) curFile.close(); if (cur.evtId.length()) audioEvt("error,bad_wav"); return false; }
+    if (sz < 0) { if (curFile) curFile.close(); if (cur.evtId.length()) audioEvt("error,bad_wav"); playing = false; return false; }
     curRemain = sz;
   } else if (cur.type == IT_TONE) { toneSample = 0; toneTotal = toneLen(cur.tone); tonePhase = 0; }
   else bufPos = 0;
-  playing = true; playStartedAt = millis(); paEnable();
+  playStartedAt = millis(); paEnable();
   return true;
 }
 static bool audioStep() {   // one 16 ms chunk; i2s.write blocks while the DMA is full, which paces the task
