@@ -247,6 +247,10 @@ class Hub:
             c[k] = None
         c["q_times"], c["questions_10min"], c["q_since_checkin"], c["history"] = [], 0, False, []  # model input starts clean
         executor.add_history(c, f"reopened: {why}")
+        if c.get("journey"):  # earlier incident: kept, but HQ and the case file show only the current one
+            c.setdefault("previous_journeys", []).append({"closed_ts": c.get("closed_ts"), "journey": c["journey"]})
+            del c["previous_journeys"][:-5]
+        c["journey"] = []
         executor.journey(c, "found", "watch", f"reopened: {why}")
         self.note(f"{c['case_id']} reopened: {why}")
         self.dash_dirty()
@@ -497,7 +501,7 @@ class Hub:
     def close_case(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
         if c:
-            c["state"], c["closed_by"] = "closed", by
+            c["state"], c["closed_by"], c["closed_ts"] = "closed", by, int(time.time())
             self._release_team(c, "case closed")
             self.store.save_case(c)
             for a in self.store.all("alert"):
@@ -625,6 +629,7 @@ class Hub:
                               "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript"),
                               "answers": c.get("answers") or {}, "place": self._place(c),
                               "label": self.label(c), "taken_s": int(time.time() - c["taken_ts"]) if c.get("taken_ts") and not c.get("autopilot", True) else None, "journey": c.get("journey") or [],
+                              "previous_journeys": [{"closed_ts": p.get("closed_ts"), "hops": len(p.get("journey") or [])} for p in c.get("previous_journeys") or []],
                               "last_contact_s": int(time.time() - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
                               "age_s": int(time.time() - (c.get("created_ts") or time.time())),
                               "team": (self.store.get("task", c["has_task"]) or {}).get("team_id") if c.get("has_task") else None})

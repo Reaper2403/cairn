@@ -298,7 +298,7 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
     sec("tl","Conversation &amp; events",lines.length,tl,lines.slice(0,3).map(l=>pvl(esc(l.slice(0,5)),esc(l.slice(6))))),
     sec("rec","Recordings &amp; transcripts",rec.length,rec.map(r=>r.h).join("")||'<div class="muted tr">None yet. The rescuer phone sends voice clips and transcripts here.</div>',rec.slice(0,1).map(r=>pvl(r.ts?hm(r.ts):"",`“${esc(r.txt)}”`))),
     sec("ai","AI decisions on this case",myAI.length,`<div class="rows">${myAI.map(rowHtml).join("")||'<div class="muted tr">None yet.</div>'}</div>`,myAI.slice(0,2).map(r=>pvl(hm(r.ts),esc(rowText(r))))),
-    sec("jr","Journey · phone → post → HQ",J.length,jr,J.slice(0,1).map(j=>pvl(hm(j.ts),`${esc(STEP[j.step]||j.step)} · ${esc(j.by)}`)))];
+    sec("jr","Journey · phone → post → HQ",J.length,jr+(c.previous_journeys||[]).map(p=>`<div class="muted" style="font-size:12px;padding:2px 0">Earlier incident · closed ${hm(p.closed_ts)} · ${p.hops} steps</div>`).join(""),J.slice(0,1).map(j=>pvl(hm(j.ts),`${esc(STEP[j.step]||j.step)} · ${esc(j.by)}`)))];
   secs.sort((a,b)=>(!a.n)-(!b.n));
   const html=`<h2><span>Case file</span><button class="no" data-act="close" title="Only when the victim is safe">Close case…</button></h2><div class="scroll" style="padding:0">${head}${secs.map(s=>s.h).join("")}</div>${talk}`;
   set('detail',html);}

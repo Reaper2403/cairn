@@ -261,6 +261,7 @@ def test_closed_case_reopens_on_new_sos(server):
         c = server.hub.store.case("4DD0")
         assert c["state"] == "open" and c["autopilot"] is True and c["owner"] is None and not c.get("closed_by")
         assert any("reopened" in h for h in c["history"]) and any("reopened" in (j.get("text") or "") for j in c["journey"])
+        assert "reopened" in c["journey"][0]["text"] and len(c["previous_journeys"]) == 1  # HQ sees only the current incident
         assert "4DD0" in [x["case_id"] for x in server.hub.store.cases()]
         assert len(server.hub.store.all("decision")) > n
         await ph.close()
