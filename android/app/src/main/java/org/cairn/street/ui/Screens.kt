@@ -213,6 +213,8 @@ fun NearMeScreen(node: Node, nav: NavController) {
                 TextButton({ menuFor = null; nav.navigate("finder/$id") }) { Text("Find") }
                 TextButton({ menuFor = null; node.ask(id, "ARE_YOU_OK") }) { Text("Ask: Are you okay?") }
                 TextButton({ menuFor = null; node.mute(id) }) { Text("Mute 5 min") }
+                TextButton({ menuFor = null; if (!node.syncPhrases(id)) node.toast("Needs Wi-Fi link") }) { Text("Sync phrases (setup)") }
+                TextButton({ menuFor = null; if (!node.requestHistory(id)) node.toast("Not linked") }) { Text("Get history (60 s)") }
                 TextButton({ confirmDisarm = true }) { Text("Disarm watch (debug)", color = C.dim) }
             }
         })

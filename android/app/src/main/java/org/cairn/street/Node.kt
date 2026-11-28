@@ -69,6 +69,7 @@ class Node(private val ctx: Context) {
     private val lastBeaconUp = ConcurrentHashMap<String, Pair<Long, List<Any>>>()
     private val lastProxSent = ConcurrentHashMap<String, Pair<Long, String>>()
     private val lastAdvMs = ConcurrentHashMap<String, Long>()
+    private val joinRetries = ConcurrentHashMap<String, Int>()
     private val dedup = LineDedup()
     private var clockOffsetS = 0L
     private var reportN = 0
@@ -301,7 +302,7 @@ class Node(private val ctx: Context) {
             }
             is WatchLine.Evt -> {
                 if (!dedup.eventIsNew(id4, p.line, now)) return
-                L.i("$id4 < ${p.line}")
+                L.i("$id4 < ${if (p.name == "join_request") "EVT,join_request,<ssid>" else p.line}")
                 cmd.send("watch_event", buildJsonObject {
                     put("watch", id4); put("line", p.line); put("name", p.name); putJsonArray("args") { p.args.forEach { add(it) } }
                 })
@@ -326,10 +327,15 @@ class Node(private val ctx: Context) {
                 if (!cmd.state.value.connected) runLocal(id4, CoordEvent.Answer(qid, ans, mode))
             }
             "wifi_ip" -> {
+                joinRetries.remove(id4)
                 store.mutate(id4) { it.copy(wifiIp = a.getOrNull(0)).withEvent("System", "Watch joined Wi-Fi ${a.getOrNull(0)}", "radio") }
                 status.update { st -> if (st.linkProgress?.id4 == id4) st.copy(linkProgress = LinkProgress(id4, 3)) else st }
             }
-            "wifi_fail" -> status.update { st -> if (st.linkProgress?.id4 == id4) st.copy(linkProgress = st.linkProgress.copy(failed = true, note = "Wi-Fi join failed (${a.joinToString()}) — 5 GHz/WPA3? use fallback hotspot")) else st }
+            "wifi_fail" -> {
+                val n = joinRetries.merge(id4, 1, Int::plus) ?: 1
+                if (n <= 2 && gatt[id4]?.state == "linked") scope.launch { delay(3000); L.i("JOIN retry $n for $id4"); sendJoin(id4) }
+                status.update { st -> if (st.linkProgress?.id4 == id4) st.copy(linkProgress = st.linkProgress.copy(failed = true, note = "Wi-Fi join failed (${a.joinToString()}) — 5 GHz/WPA3? use fallback hotspot")) else st }
+            }
             "mode" -> {
                 store.mutate(id4) { it.withEvent("System", "mode ${a.joinToString(" ")}", "radio") }
                 if (a.getOrNull(0) == "LINKED") status.update { st -> val lp = st.linkProgress; if (lp?.id4 == id4 && lp.step >= 1 && hotspot.state.value.on.not()) st.copy(linkProgress = LinkProgress(id4, 3)) else st }
@@ -533,12 +539,15 @@ class Node(private val ctx: Context) {
         if (!stopped) alerted.remove("stopped|$id4")
         if (c.band == "very_close") {
             val since = c.veryCloseSinceMs ?: now.also { t -> store.mutate(id4) { it.copy(veryCloseSinceMs = t) } }
-            if (now - since >= 5000 && alerted.putIfAbsent("close|$id4", now) == null) {
+            val last = alerted["close|$id4"] ?: 0L
+            // once per 5 min per watch, and only while the case is still on autopilot (not taken over)
+            if (now - since >= 5000 && c.autopilot && now - last >= 5 * 60_000) {
+                alerted["close|$id4"] = now
                 if (c.linked(now)) play(id4, "RESCUERS_CLOSE", source = "rule")
                 raise(Alert("very_close", id4, "Autopilot paused for this victim"))
                 store.mutate(id4) { it.copy(autopilot = false) }
             }
-        } else if (c.veryCloseSinceMs != null) { store.mutate(id4) { it.copy(veryCloseSinceMs = null) }; alerted.remove("close|$id4") }
+        } else if (c.veryCloseSinceMs != null) store.mutate(id4) { it.copy(veryCloseSinceMs = null) }
     }
 
     private fun raise(a: Alert) {
@@ -608,6 +617,14 @@ class Node(private val ctx: Context) {
         store.mutate(id4) { it.withEvent("You", "voice clip ${"%.1f".format(Wav.durationS(f))} s", "rule") }
         return ok
     }
+
+    /** Setup/bench: watch downloads every phrase for its lang from this phone (WATCH §8.4). */
+    fun syncPhrases(id4: String): Boolean {
+        val c = store.get(id4) ?: return false
+        val ip = Hotspot.localIp(c.wifiIp ?: c.udpIp) ?: return false
+        return sendToWatch(id4, Cmd.syncPhrases("http://$ip:8000")).also { if (it) store.mutate(id4) { x -> x.withEvent("You", "sync phrases", "rule") } }
+    }
+    fun requestHistory(id4: String, sinceS: Int = 60) = sendToWatch(id4, Cmd.history(sinceS))
 
     fun wifiCapable(id4: String) = store.get(id4)?.let { it.udpLinked() || it.wifiIp != null } ?: false
 

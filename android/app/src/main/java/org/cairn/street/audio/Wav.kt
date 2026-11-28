@@ -45,10 +45,13 @@ class Recorder {
                     pcm.write(bb.array()); level = peak / 32768f; elapsedMs = System.currentTimeMillis() - t0
                 }
             } finally {
-                runCatching { r.stop(); r.release() }
-                val data = pcm.toByteArray()
-                if (cancelled || data.isEmpty()) withContext(Dispatchers.Main) { onDone(null) }
-                else { out.writeBytes(Wav.header(data.size) + data); withContext(Dispatchers.Main) { onDone(out) } }
+                // stop() cancels this job: hand the result over in a non-cancellable block or onDone never runs
+                withContext(NonCancellable) {
+                    runCatching { r.stop(); r.release() }
+                    val data = pcm.toByteArray()
+                    if (cancelled || data.isEmpty()) withContext(Dispatchers.Main) { onDone(null) }
+                    else { out.writeBytes(Wav.header(data.size) + data); withContext(Dispatchers.Main) { onDone(out) } }
+                }
             }
         }
     }

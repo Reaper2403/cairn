@@ -67,8 +67,13 @@ class Hotspot(private val ctx: Context) {
                     L.i("hotspot started band=$band security=$sec channels=$ch")
                     state.value = HotspotState(true, c.wifiSsid?.toString()?.trim('"') ?: c.ssid, c.passphrase, band, sec, generation = state.value.generation + 1)
                 }
-                override fun onStopped() { L.i("hotspot stopped"); reservation = null; state.value = state.value.copy(on = false) }
-                override fun onFailed(reason: Int) { L.w("hotspot failed $reason"); state.value = HotspotState(error = "failed ($reason)") }
+                override fun onStopped() { L.i("hotspot stopped; restarting"); reservation = null; state.value = state.value.copy(on = false)
+                    Handler(Looper.getMainLooper()).postDelayed({ if (reservation == null && !fallbackOn) start() }, 3_000) }
+                override fun onFailed(reason: Int) {
+                    L.w("hotspot failed $reason (3 = another hotspot/tethering is on); retry in 10 s")
+                    state.value = HotspotState(error = if (reason == 3) "turn off normal hotspot" else "failed ($reason)")
+                    Handler(Looper.getMainLooper()).postDelayed({ if (reservation == null && !fallbackOn) start() }, 10_000)
+                }
             }, Handler(Looper.getMainLooper()))
         } catch (e: SecurityException) {
             L.w("hotspot security exception", e); state.value = HotspotState(error = "needs location permission")
