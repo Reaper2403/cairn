@@ -68,6 +68,7 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
             }
             override fun onMessage(w: WebSocket, text: String) {
                 val e = Envelope.parse(text) ?: return L.w("cmd bad msg ${text.take(80)}")
+                if (e.type != "ack") L.i("cmd wire < ${e.type} seq=${e.seq} id=${e.id.take(8)}")
                 if (e.type == "ack") {
                     val id = e.payload["id"]?.jsonPrimitive?.contentOrNull ?: return
                     inflight.remove(id); scope.launch(Dispatchers.IO) { dao.delete(id); refreshCount() }

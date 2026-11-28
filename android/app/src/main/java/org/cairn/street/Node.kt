@@ -49,6 +49,8 @@ data class AppStatus(
     val modelState: String = "rule-v1 (no model file)",
 )
 
+const val DEFAULT_CC = "127.0.0.1:8001"
+
 /** The street node. One instance per process (CairnApp). Radio callbacks only post into here. */
 class Node(private val ctx: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -56,8 +58,8 @@ class Node(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("cairn", Context.MODE_PRIVATE)
     val db = CairnDb.open(ctx)
     val store = CaseStore()
-    val status = MutableStateFlow(AppStatus(ccHost = prefs.getString("cc_host", "") ?: "",
-        ttsOn = prefs.getBoolean("tts_on", true), showSourceDots = prefs.getBoolean("dots", true)))
+    val status = MutableStateFlow(AppStatus(ccHost = prefs.getString("cc_host", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_CC,
+        ttsOn = prefs.getBoolean("tts_on", true), shiftStarted = prefs.getBoolean("shift", false), showSourceDots = prefs.getBoolean("dots", true)))
     val hotspot = Hotspot(ctx)
     val speech: Speech by lazy { Speech(ctx) }
     var interpreter: Interpreter = RuleInterpreter
@@ -105,8 +107,8 @@ class Node(private val ctx: Context) {
 
     fun setForeground(fg: Boolean) = scanner.start(fg)
 
-    fun startShift() = status.update { it.copy(shiftStarted = true) }
-    fun setCcHost(h: String) { prefs.edit().putString("cc_host", h).apply(); status.update { it.copy(ccHost = h) }; cmd.start(h) }
+    fun startShift() { prefs.edit().putBoolean("shift", true).apply(); status.update { it.copy(shiftStarted = true) } }
+    fun setCcHost(h0: String) { val h = h0.trim().ifBlank { DEFAULT_CC }; prefs.edit().putString("cc_host", h).commit(); status.update { it.copy(ccHost = h) }; cmd.start(h) }
     fun setTts(on: Boolean) { prefs.edit().putBoolean("tts_on", on).apply(); status.update { it.copy(ttsOn = on) } }
     fun setDots(on: Boolean) { prefs.edit().putBoolean("dots", on).apply(); status.update { it.copy(showSourceDots = on) } }
     fun toggleAttribution() = status.update { it.copy(attribution = !it.attribution) }
@@ -516,6 +518,8 @@ class Node(private val ctx: Context) {
                 val cases = p["cases"]?.jsonArray ?: return
                 store.caseViewMs = System.currentTimeMillis()
                 store.caseViewOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
+                val closed = cases.mapNotNull { el -> el.jsonObject.takeIf { o -> (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in setOf("closed", "resolved", "rescued") }?.get("watch")?.jsonPrimitive?.contentOrNull }.toSet()
+                status.update { st -> st.copy(alerts = st.alerts.filter { a -> a.id4 !in closed }) }
                 cases.forEach { el ->
                     val o = el.jsonObject; val w = o["watch"]?.jsonPrimitive?.contentOrNull ?: return@forEach
                     val nh = o["needs_human"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -554,6 +558,7 @@ class Node(private val ctx: Context) {
 
     // ---------------------------------------------------------------- tasks (S7 screen)
     private fun showTask(t: Task) {
+        L.i("task shown ${t.taskId} team=${t.team} watch=${t.watch}")
         status.update { it.copy(task = t) }
         if (status.value.ttsOn) main.post { speech.speak("New task. ${t.brief}") }
         alertSound(); notify("NEW TASK", t.brief)
@@ -563,6 +568,7 @@ class Node(private val ctx: Context) {
         val t = status.value.task ?: return
         if (!t.taskId.startsWith("local-")) cmd.send("task_ack", buildJsonObject { put("task_id", t.taskId); put("status", st); put("note", note) })
         status.update { it.copy(task = if (st == "accepted") t.copy(state = "accepted") else null) }
+        if (st == "accepted") dismissAlertsFor(t.watch)
     }
 
     // ---------------------------------------------------------------- updates rebroadcast (S14)
@@ -602,20 +608,21 @@ class Node(private val ctx: Context) {
             if (now - since >= 5000 && c.autopilot && now - last >= 5 * 60_000) {
                 alerted["close|$id4"] = now
                 if (c.linked(now)) play(id4, "RESCUERS_CLOSE", source = "rule")
-                raise(Alert("very_close", id4, "Autopilot paused for this victim"))
-                store.mutate(id4) { it.copy(autopilot = false) }
+                raise(Alert("very_close", id4, ""))   // autopilot line is derived live from the latest case_view in the UI
             }
         } else if (c.veryCloseSinceMs != null) store.mutate(id4) { it.copy(veryCloseSinceMs = null) }
     }
 
     private fun raise(a: Alert) {
         if (status.value.task?.state == "accepted" && a.kind != "stopped" && a.kind != "very_close") return
+        if (status.value.alerts.any { it.kind == a.kind && it.id4 == a.id4 }) return
         status.update { it.copy(alerts = it.alerts + a) }
         alertSound()
         if (status.value.ttsOn) main.post { speech.speak(if (a.kind == "stopped") "Alert. Victim ${a.id4} stopped responding." else "Very close to ${a.id4}. Call out and listen.") }
     }
 
     fun dismissAlert() = status.update { it.copy(alerts = it.alerts.drop(1)) }
+    fun dismissAlertsFor(id4: String?) = status.update { it.copy(alerts = if (id4 == null) it.alerts else it.alerts.filter { a -> a.id4 != id4 }) }
     fun takeOver(id4: String) {
         store.mutate(id4) { it.copy(autopilot = false, needsHuman = false).withEvent("You", "took over", "rule") }
         cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,screen,TALK"); put("name", "screen"); putJsonArray("args") { add("TALK") } })
