@@ -300,3 +300,17 @@ def test_close_case_releases_team(server):
         assert hub.store.all("task")[-1]["status"] == "cancelled"
         await ph.close()
     asyncio.run(go())
+
+
+def test_close_with_latched_sos_stays_closed(server):
+    """Closing a case whose watch still reports SOS (latched) must stick; only a new SOS (off → on) reopens it."""
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.3)
+        assert server.hub.store.case("4DD0")["state"] == "closed"
+        await ph.close()
+    asyncio.run(go())

@@ -256,7 +256,8 @@ class Hub:
         now = time.time()
         c["last_seen_ts"], c["lost"] = int(now), False
         after = watch_state(c)
-        if c.get("state") == "closed" and (after["sos_active"] or (after.get("fall_recent") and not before.get("fall_recent"))):
+        if c.get("state") == "closed" and ((after["sos_active"] and not before.get("sos_active"))
+                                           or (after.get("fall_recent") and not before.get("fall_recent"))):  # a NEW SOS/fall, not one still latched
             self.reopen(c, "new SOS from the watch" if after["sos_active"] else "new fall from the watch")
             before = {}  # triage from scratch
         if after["sos_active"] and not before.get("sos_active"):
