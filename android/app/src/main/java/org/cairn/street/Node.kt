@@ -551,7 +551,11 @@ class Node(private val ctx: Context) {
             "task_cancel", "task_cancelled", "task_update" -> {
                 fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
                 val st = str("status")?.lowercase()
-                if (e.type != "task_update" || st in CLOSED_STATES) cancelTask(str("task_id"), str("watch") ?: str("case_id"))
+                if (e.type != "task_update" || st in CLOSED_STATES) {
+                    cancelTask(str("task_id"), str("watch") ?: str("case_id"))
+                    toast("Task cancelled" + (str("reason")?.let { ": $it" } ?: ""))
+                    scope.launch { delay(5000); toast(null) }
+                }
             }
             "task" -> {
                 fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull

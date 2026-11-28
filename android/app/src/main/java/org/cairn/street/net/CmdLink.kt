@@ -75,6 +75,8 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
                 if (e.type == "ack") {
                     val id = e.payload["id"]?.jsonPrimitive?.contentOrNull ?: return
                     inflight.remove(id); scope.launch(Dispatchers.IO) { dao.delete(id); refreshCount() }
+                    // the CC numbers its acks too: let them fill their seq slot so later frames don't wait for the gap timeout
+                    if (e.seq != null) reorder.offer(e, System.currentTimeMillis()).forEach(::dispatch)
                     return
                 }
                 sendRaw(Envelope.ack(e.id))
@@ -91,7 +93,7 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
         state.value = state.value.copy(connected = false, lastError = why)
     }
 
-    private fun dispatch(e: Envelope) = runCatching { onMessage(e) }.onFailure { L.w("cmd dispatch ${e.type}", it) }
+    private fun dispatch(e: Envelope) = if (e.type == "ack") Unit else runCatching { onMessage(e) }.onFailure { L.w("cmd dispatch ${e.type}", it) }
 
     private fun sendRaw(e: Envelope): Boolean = synchronized(sendLock) {
         val w = ws ?: return false
