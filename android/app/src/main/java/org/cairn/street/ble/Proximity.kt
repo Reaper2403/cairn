@@ -30,7 +30,8 @@ class ProximityTracker(var txPower1m: Int = -59) {
             if (d > 3) 1 else if (d < -3) -1 else 0
         }
         val target = rawBand(med)
-        if (band == "unknown") { band = target; candidate = null; return }
+        // first reading: never jump straight to very_close (WATCH §6.5 safety: needs 5 s hold)
+        if (band == "unknown") { band = if (target == "very_close") "near" else target; candidate = if (target == "very_close") target else null; candidateSince = nowMs; return }
         if (target == band) { candidate = null; return }
         if (candidate != target) { candidate = target; candidateSince = nowMs }
         if (nowMs - candidateSince >= 5_000) { band = target; candidate = null }

@@ -68,6 +68,7 @@ class Node(private val ctx: Context) {
     private val ipToId = ConcurrentHashMap<String, String>()
     private val lastBeaconUp = ConcurrentHashMap<String, Pair<Long, List<Any>>>()
     private val lastProxSent = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val lastAdvMs = ConcurrentHashMap<String, Long>()
     private val dedup = LineDedup()
     private var clockOffsetS = 0L
     private var reportN = 0
@@ -142,7 +143,7 @@ class Node(private val ctx: Context) {
         when (a) {
             is Advert.V1 -> {
                 val b = a.beacon; val id = b.id4
-                addresses[id] = address
+                addresses[id] = address; lastAdvMs[id] = now
                 val t = trackers.getOrPut(id) { ProximityTracker() }; t.txPower1m = b.txPower1m; t.add(rssi, now)
                 val prev = store.get(id)
                 store.mutate(id) { it.copy(kind = WatchKind.V1, beacon = b, rssi = t.smoothedRssi, bars = t.bars(), band = t.band, trend = t.trend, lastSeenMs = now, lost = false) }
@@ -154,14 +155,7 @@ class Node(private val ctx: Context) {
                     cmd.send("beacon", b.toJson(rssi, now / 1000), latestKey = id)
                     if (last?.second != sig && !cmd.state.value.connected) runLocal(id, CoordEvent.Beacon)
                 }
-                // PROX to a GATT-linked watch when our band changes (≤ every 5 s)
-                if (gatt[id]?.state == "linked" && t.band != "unknown") {
-                    val lp = lastProxSent[id]
-                    if ((lp == null || lp.second != t.band) && (lp == null || now - lp.first >= 5000)) {
-                        lastProxSent[id] = now to t.band
-                        scope.launch { gatt[id]?.send(Cmd.prox(t.band)) }
-                    }
-                }
+                maybeProx(id, t, now)
                 if (prev?.band != t.band) L.i("$id band ${prev?.band} → ${t.band}")
             }
             is Advert.Dormant -> {
@@ -177,6 +171,24 @@ class Node(private val ctx: Context) {
                     reason = if (it.reason.isEmpty()) "legacy watch (fields unknown)" else it.reason) }
             }
             is Advert.OtherCairn -> {}
+        }
+    }
+
+    /** GATT link RSSI while connected (watch may stop advertising). Beacons still win when heard. */
+    private fun onLinkRssi(id: String, r: Int) {
+        val now = System.currentTimeMillis()
+        if (now - (lastAdvMs[id] ?: 0) < 3000 || store.get(id) == null) return
+        val t = trackers.getOrPut(id) { ProximityTracker() }; t.add(r, now)
+        store.mutate(id) { it.copy(rssi = t.smoothedRssi, bars = t.bars(), band = t.band, trend = t.trend, lastSeenMs = now, lost = false) }
+        maybeProx(id, t, now)
+    }
+
+    private fun maybeProx(id: String, t: ProximityTracker, now: Long) {
+        if (gatt[id]?.state != "linked" || t.band == "unknown") return
+        val lp = lastProxSent[id]
+        if ((lp == null || lp.second != t.band) && (lp == null || now - lp.first >= 5000)) {
+            lastProxSent[id] = now to t.band
+            scope.launch { gatt[id]?.send(Cmd.prox(t.band)) }
         }
     }
 
@@ -222,6 +234,7 @@ class Node(private val ctx: Context) {
                 if (s == "idle" || s == "failed") { gatt.remove(id); pendingLinks.removeFirstOrNull()?.let { link(it) } }
             },
             onInfo = { id, info -> store.mutate(id) { it.copy(info = info) }; L.i("info $id $info") })
+        g.onRssi = { id, r -> onLinkRssi(id, r) }
         g.onReady = {
             scope.launch {
                 g.send(Cmd.hello()); g.send(Cmd.time(nowS()))

@@ -33,6 +33,8 @@ class GattLink(
     private var worker: Job? = null
     var onReady: (() -> Unit)? = null
     var rssi: Int? = null; private set
+    /** A connected watch may stop advertising: feed the link RSSI into the band tracker. */
+    var onRssi: ((String, Int) -> Unit)? = null
 
     private fun set(s: String) { state = s; onState(id4, s) }
 
@@ -68,7 +70,7 @@ class GattLink(
                 }
                 if (info != null) await { g.readCharacteristic(info) }
                 set("linked")
-                pingJob = scope.launch { while (isActive) { delay(5_000); writeNow("PING"); g.readRemoteRssi() } }
+                pingJob = scope.launch { var n = 0; while (isActive) { delay(1_000); g.readRemoteRssi(); if (++n % 5 == 0) writeNow("PING") } }
                 onReady?.invoke()
             }
         }
@@ -81,7 +83,7 @@ class GattLink(
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
             String(value).split('\n').filter { it.isNotBlank() }.forEach { l -> parts.feed(l)?.let { onLine(id4, it) } }
         }
-        override fun onReadRemoteRssi(g: BluetoothGatt, r: Int, status: Int) { if (status == 0) rssi = r }
+        override fun onReadRemoteRssi(g: BluetoothGatt, r: Int, status: Int) { if (status == 0) { rssi = r; onRssi?.invoke(id4, r) } }
     }
 
     private suspend fun writeNow(text: String): Boolean {

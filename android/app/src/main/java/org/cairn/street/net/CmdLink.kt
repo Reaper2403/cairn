@@ -92,6 +92,7 @@ class CmdLink(private val scope: CoroutineScope, private val dao: OutboxDao, pri
     private fun sendRaw(e: Envelope): Boolean = synchronized(sendLock) {
         val w = ws ?: return false
         if (!open) return false
+        if (e.type == "ack") return w.send(e.toJson())   // acks carry no seq: they are not processed in order
         seq++
         w.send(e.copy(seq = seq).toJson())
     }

@@ -61,6 +61,9 @@ class Conn:
 async def handler(ws, args, script):
     global dups
     path = ws.request.path if hasattr(ws, "request") else ws.path
+    if "/ws/street/" not in path:
+        await ws.close(1008, "mock_cc only serves /ws/street/<node>")
+        return
     node = path.rstrip("/").split("/")[-1]
     c = Conn(ws, node)
     conns[node] = c

@@ -82,6 +82,10 @@ class ProtocolTest {
         assertEquals(1, ProximityTracker().also { var tt = 0L; repeat(6) { _ -> it.add(-85, tt); tt += 1000 }; repeat(6) { _ -> it.add(-65, tt); tt += 1000 } }.trend)
         // weaker transmitter shifts thresholds down
         assertEquals("near", ProximityTracker(-69).rawBand(-80))
+        val first = ProximityTracker(); first.add(-40, 0)
+        assertEquals("near", first.band) // never very_close on the first reading
+        first.add(-40, 2000); assertEquals("near", first.band)
+        first.add(-40, 5000); assertEquals("very_close", first.band)
         p.tick(t + 11_000); assertEquals("unknown", p.band)
     }
 }
