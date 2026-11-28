@@ -176,4 +176,28 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
         return "rejected:eta"
     if n == "brief_team" and any(p.search(a["text"]) for p in BRIEF_ETA):
         return "rejected:eta"
+    if n == "brief_team" and unsupported_fact(a["text"], case):
+        return "rejected:unsupported_fact"  # the brief may only state what the victim or a rescuer reported
     return "ok"
+
+
+# brief_team grounding: a fact word in the brief needs a known value in case.facts or the victim's answers (any value,
+# so "not trapped" is fine once known). Keeps the model from inventing a condition the team then acts on.
+BRIEF_FACTS = [
+    (re.compile(r"\btrapped\b|\bstuck\b", re.I), ("trapped",), "ARE_YOU_TRAPPED"),
+    (re.compile(r"\bbreath", re.I), (), "BREATHING_OK"),
+    (re.compile(r"\balone\b|\bothers?\b|\bpeople with\b", re.I), ("others_present", "people"), "ANYONE_WITH_YOU"),
+    (re.compile(r"\bunconscious\b|\bconscious\b", re.I), ("conscious",), None),
+    (re.compile(r"\binjur|\bhurt\b|\bbleed", re.I), ("injury",), "ARE_YOU_HURT"),
+]
+
+
+def unsupported_fact(text: str, case: dict) -> bool:
+    f, ans = case.get("facts") or {}, case.get("answers") or {}
+    for rx, keys, qid in BRIEF_FACTS:
+        if not rx.search(text or ""):
+            continue
+        known = any(f.get(k) not in (None, "", "unknown", []) for k in keys) or (qid and ans.get(qid) in ("yes", "no"))
+        if not known:
+            return True
+    return False

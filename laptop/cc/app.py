@@ -230,6 +230,7 @@ class Hub:
         if c.get("state") != "closed":
             return
         c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
+        c["facts"], c["answers"], c["reason"], c["priority"] = {}, {}, None, 3  # a new emergency: nothing from before is assumed
         c["has_task"], c["needs_human"] = None, False
         c["missed_checkins"], c["unanswered_q"], c["open_question"] = 0, 0, None
         executor.add_history(c, f"reopened: {why}")
@@ -294,6 +295,8 @@ class Hub:
             c.setdefault("answers", {})[qid] = ans
             if ans in ("yes", "no"):
                 c["last_answer_ts"] = now
+                if (c.get("reason") or "").startswith("SOS, not yet contacted"):
+                    c["reason"] = "SOS, answering"
                 if not c.get("first_contact_ts"):
                     c["first_contact_ts"] = now
                 c["unanswered_q"], c["missed_checkins"], c["q_since_checkin"] = 0, 0, False

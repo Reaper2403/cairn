@@ -76,7 +76,12 @@ def test_quiet_window():
 
 
 def test_safety_eta_and_honest_brief():
-    assert v([call("brief_team", team="2", text="4DD0 trapped 3 h, leg injury. Linden 4: 2 people. Bring cutting tools.", priority=1, id="4DD0")]) == ["ok"]
+    known = case(facts={"trapped": "yes", "injury": ["leg"], "people": 2})
+    assert v([call("brief_team", team="2", text="4DD0 trapped 3 h, leg injury. Linden 4: 2 people. Bring cutting tools.", priority=1, id="4DD0")], known) == ["ok"]
+    # the brief may not state a condition nobody reported (2B invented "trapped, breathing problem" before any answer)
+    assert v([call("brief_team", team="2", text="4DD0: trapped, breathing problem, SOS active", priority=1, id="4DD0")]) == ["rejected:unsupported_fact"]
+    assert v([call("brief_team", team="2", text="4DD0: SOS active, not yet contacted", priority=1, id="4DD0")]) == ["ok"]
+    assert v([call("brief_team", team="2", text="4DD0 trapped", priority=1, id="4DD0")], case(answers={"ARE_YOU_TRAPPED": "yes"})) == ["ok"]
     assert v([call("brief_team", team="2", text="ETA 5 min, go to 4DD0", priority=1)]) == ["rejected:eta"]
     assert v([call("brief_team", team="2", text="team arriving in 5 minutes", priority=1)]) == ["rejected:eta"]
     released = case(autopilot=False, owner=None)
