@@ -100,3 +100,11 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 ## 2026-11-28: top-up 1 ($1.14) → training 2
 - `5ae753ba`: +567 rows (2078 total). Arabic victim rows 66 → 155; ~300 more hard victim replies. QC 5% flagged (same kinds as before). Clean: 8 lang_hint repaired, 2 dropped → **2076 rows**, dataset `ff79e7cd-21da-4bd8-afa5-aa11d5d26025`.
 - Training 2 (Qwen3.5-0.8B, same settings, $0.05): `4e2e38b3-2eb4-4364-b851-46f3391176e8`, running.
+
+## Where the data lives (canonical, committed)
+- `train.jsonl` = the **6 seed rows** only (root input; by design, not the training set).
+- `test.jsonl` = frozen dev test set (177), hash in `FROZEN.sha256`.
+- `data/train-v1-1511.jsonl` = cleaned full generation 1 → platform dataset `f09e549c-0f0a-4eae-bae6-124485b4c568` → students `3b2fad72` (0.8B), `c8ed43b5` (1.7B).
+- `data/train-v2-2076.jsonl` = v1 + top-up 1, cleaned → dataset `ff79e7cd-21da-4bd8-afa5-aa11d5d26025` → student `4e2e38b3` (0.8B).
+- `data/SHA256` hashes both. Raw platform downloads stay in `runs/` (git-ignored).
+- `sealed/sealed_draft.jsonl` = sealed set draft (60), not yet labelled by the user.
