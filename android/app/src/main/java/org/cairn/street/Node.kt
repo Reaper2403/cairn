@@ -142,7 +142,10 @@ class Node(private val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- on-device Interpreter (S12)
-    val modelFile: File get() = File(ctx.getExternalFilesDir("models"), "interp.gguf")
+    /** Newest Interpreter wins; older files stay as fallback. (file name, model_version) */
+    private val modelCandidates = listOf("interp-s3.gguf" to "interp-s3", "interp.gguf" to "interp-s2-q8_0")
+    private val modelChoice get() = modelCandidates.map { (n, v) -> File(ctx.getExternalFilesDir("models"), n) to v }.firstOrNull { it.first.exists() }
+    val modelFile: File get() = modelChoice?.first ?: File(ctx.getExternalFilesDir("models"), "interp.gguf")
     private var modelHandle = 0L
 
     /** Loads models/interp.gguf (pushed with adb) into llama.cpp; keeps rule-v1 if absent or failing. */
@@ -156,10 +159,11 @@ class Node(private val ctx: Context) {
         val h = runCatching { LlamaBridge.nativeLoad(f.absolutePath, QwenChat.prefix(sys), 4096, 4) }.getOrElse { L.w("model load", it); 0L }
         if (h == 0L) { status.update { it.copy(modelState = "rule-v1 (model load failed)") }; return@launch }
         modelHandle = h
-        interpreter = ModelInterpreter(h, "interp-s2-q8_0")
+        val ver = modelChoice?.second ?: "interp"
+        interpreter = ModelInterpreter(h, ver)
         val ms = System.currentTimeMillis() - t0
-        L.i("model loaded in $ms ms")
-        status.update { it.copy(modelState = "interp-s2 loaded (${ms / 1000} s)") }
+        L.i("model $ver loaded in $ms ms")
+        status.update { it.copy(modelState = "$ver loaded (${ms / 1000} s)") }
     }
 
     /** Runs the S9 cases (assets/interpreter_cases.json) through the current interpreter; logs pass/fail + latency. */
