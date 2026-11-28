@@ -84,3 +84,19 @@ def test_outbox_v2_shape_and_hq_case(server):
     hub.store.save_case(c)
     d = json.loads(urllib.request.urlopen(f"{server.http}/api/hq_case/4DD0").read())
     assert d["hops"][0]["hop"] == "found" and d["label"] == "Case 4DD0 · Sinzig"
+
+
+def test_replan_does_not_stack_brief_cards(server):
+    """At most one pending brief_team per (case, team); re-plans update it; a task for the case expires the rest."""
+    from cc import executor
+    hub = server.hub
+    c = hub.store.new_case("S01", "sim", "SIM")
+    c.update(priority=1, reason="SOS, not yet contacted")
+    hub.store.save_case(c)
+    for _ in range(3):
+        server.call(hub.coordinator.run_once, "S01", {"type": "team_free", "detail": {"team": "1"}})
+    pend = [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "S01" and a["call"]["name"] == "brief_team"]
+    assert len(pend) == 1
+    hub.store.get("team", "2").update(status="free")
+    server.call(executor.create_task, hub, hub.store.case("S01"), "2", "x", 1)
+    assert not [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "S01"]

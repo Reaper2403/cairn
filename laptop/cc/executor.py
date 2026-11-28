@@ -105,8 +105,10 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
         call = v["call"]
         if v["autonomy"] == "A2":
             dup = next((x for x in hub.store.all("approval") if x["status"] == "pending" and x["case_id"] == case["case_id"]
-                        and x["call"]["name"] == call["name"] and x["call"]["arguments"].get("team") == call["arguments"].get("team")), None)
-            if dup:  # same proposal already waiting: don't stack cards
+                        and x["call"]["name"] == call["name"] and str(x["call"]["arguments"].get("team")) == str(call["arguments"].get("team"))), None)
+            if dup:  # same proposal already waiting: update that card instead of stacking a new one
+                dup["call"], dup["ts"] = call, int(now)
+                hub.store.put("approval", dup)
                 executed.append({"index": i, "name": call["name"], "status": "approval", "approval_id": dup["approval_id"]})
                 continue
             ap = {"approval_id": new_id("ap-"), "decision_id": decision["decision_id"], "case_id": case["case_id"], "call": call,
@@ -212,7 +214,7 @@ def create_task(hub, case: dict, team_id: str, brief: str, priority: int):
         # other pending briefs for this team are now stale: expire them (re-planned on team_free)
         for other in hub.store.all("approval"):
             oc = other["call"]
-            if other["status"] == "pending" and oc["name"] == "brief_team" and str(oc["arguments"].get("team")) == team_id:
+            if other["status"] == "pending" and oc["name"] == "brief_team" and (str(oc["arguments"].get("team")) == team_id or other["case_id"] == case["case_id"]):
                 other.update(status="expired", by="team busy", decided_ts=int(time.time()))
                 hub.store.put("approval", other)
     hub.log.log("task", task, case_id=case["case_id"], node=(team or {}).get("node") or "")
