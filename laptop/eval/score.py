@@ -61,13 +61,16 @@ def effective_priority(inp: dict, calls: list[dict]) -> int:
 def case_from_input(inp: dict, now: float) -> tuple[dict, list[dict], set[str]]:
     c = inp["case"]
     w = c.get("watch") or {}
-    case = {"case_id": c["id"], "channel": c["channel"], "priority": c["priority"], "autopilot": c["autopilot"], "owner": c.get("owner"),
+    case = {"case_id": c["id"], "channel": c["channel"], "priority": c["priority"], "autopilot": c["autopilot"], "owner": c.get("owner"), "facts": c.get("facts") or {},
             "watch": {"interaction": {"lang": w.get("lang"), "sos_active": w.get("sos_active")}} if w else None,
             "open_question": {"qid": c["open_question"], "sent_ts": now} if c.get("open_question") else None,
             "q_times": [now - 1] * int(c.get("questions_10min") or 0), "last_phrase_ts": 0,
             "quiet_until_ts": now + 60 if c.get("quiet") else 0}
     teams = [{"team_id": t["id"], "status": t.get("status")} for t in inp.get("teams", [])]
-    ids = {c["id"]} | set((inp["event"].get("detail") or {}).get("near_watches") or []) | set((c.get("facts") or {}).get("near_watches") or [])
+    ev = inp.get("event") if isinstance(inp.get("event"), dict) else {}
+    det = ev.get("detail") if isinstance(ev.get("detail"), dict) else {}
+    facts = c.get("facts") if isinstance(c.get("facts"), dict) else {}
+    ids = {c["id"]} | set(det.get("near_watches") or []) | set(facts.get("near_watches") or [])
     return case, teams, ids
 
 

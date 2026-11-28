@@ -7,7 +7,7 @@ import time
 from functools import lru_cache
 
 from . import config
-from .rules import watch_state
+from .rules import victim_lang
 
 VICTIM_TOOLS = {"play_phrase", "ask_victim", "set_checkin"}
 QUIET_OK = {"update_case", "request_human"}
@@ -101,9 +101,7 @@ def validate(calls: list[dict], case: dict, teams: list[dict], case_ids: set[str
     schemas = tools_schema()
     cid = case["case_id"]
     team_ids = {str(t["team_id"]) for t in teams}
-    lang = watch_state(case)["lang"] or "en"
-    if lang not in ("en", "de", "ar"):
-        lang = "en"
+    lang = victim_lang(case)
     last_phrase = case.get("last_phrase_ts") or 0
     oq = case.get("open_question")
     q_recent = [t for t in (case.get("q_times") or []) if now - t < 600]

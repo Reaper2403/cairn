@@ -48,7 +48,15 @@ def watch_state(case: dict) -> dict:
     return {"mode": mode, "body_state": body, "hr_bpm": hr, "hr_trend": trend,
             "still_min": (still_s // 60 if isinstance(still_s, (int, float)) else b.get("still_min")),
             "sos_active": bool(sos), "needs_attention": bool(fl.get("needs_attention")), "fall_recent": bool(fall),
-            "proximity": band, "battery": batt, "lang": g(s, "interaction", "lang") or (case.get("facts") or {}).get("lang_watch")}
+            "proximity": band, "battery": batt, "lang": g(s, "interaction", "lang")}
+
+
+def victim_lang(case: dict) -> str:
+    """Phrase language: watch.lang, else facts.lang, else en (COMMAND §9 grounding, clarified with the reviewer)."""
+    for l in (watch_state(case)["lang"], (case.get("facts") or {}).get("lang")):
+        if l in ("en", "de", "ar"):
+            return l
+    return "en"
 
 
 def _dig(d, ks):
@@ -123,7 +131,7 @@ def rule_calls(event: dict, case: dict, teams: list[dict]) -> list[dict]:
     """Union of matching rows in table order; first call per tool; most urgent priority wins."""
     cid, et, det = case["case_id"], event.get("type"), event.get("detail") or {}
     w = watch_state(case)
-    lang = w["lang"] if w["lang"] in ("en", "de", "ar") else "en"
+    lang = victim_lang(case)
     victim = case.get("channel") != "report"
     rows: list[list[tuple]] = []
     f = case.get("facts") or {}

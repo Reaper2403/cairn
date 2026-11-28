@@ -104,3 +104,11 @@ def test_autonomy_levels():
     assert autonomy(call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), c) == "A0"
     # lowering passes the validator because it is routed to A2
     assert v([call("update_case", id="4DD0", priority=3)], c) == ["ok"]
+
+
+def test_lang_falls_back_to_facts_then_en():
+    pp = lambda lang: call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang=lang)
+    c = case(watch=None, facts={"lang": "de"})
+    assert v([pp("de")], c) == ["ok"] and v([pp("en")], c) == ["rejected:wrong_lang"]
+    assert v([pp("de")], case(facts={"lang": "ar"})) == ["ok"]  # watch.lang wins
+    assert v([pp("en")], case(watch=None, facts={"lang": "other"})) == ["ok"]
