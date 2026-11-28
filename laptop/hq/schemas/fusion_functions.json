@@ -106,7 +106,7 @@
      "text": {
       "type": "string",
       "maxLength": 160,
-      "description": "Plain words, e.g. 'Sinzig stretched: 4 life-threatening, 1 free team'"
+      "description": "ONE line, lead with the key number, e.g. '53 P1 · 0 free teams in 4 simulated posts'. No coordinates."
      },
      "based_on": {
       "type": "array",
@@ -359,6 +359,11 @@
      "text": {
       "type": "string",
       "maxLength": 400
+     },
+     "headline": {
+      "type": "string",
+      "maxLength": 140,
+      "description": "ONE sentence, max 20 words, the key numbers first, e.g. 'Valley overloaded: 53 life-threatening, 0 free teams outside Sinzig. Dernau silent 20 min.'"
      }
     },
     "required": [

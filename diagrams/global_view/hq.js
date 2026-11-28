@@ -141,7 +141,7 @@
     const p1 = S.per.reduce((a, x) => a + x.p1, 0);
     const summary = 'Replay time ' + SIM.fmtClock(S.t) + ' (simulated) · ' + S.seen.length + ' located, ' + p1 + ' P1 open. Rising water upstream of Dernau in the next hour; B267 cut at Mayschoß.' +
       (liveP.on ? ' cc-5 care home: ' + liveP.p1 + ' P1 (live).' : '') + (stale ? ' ' + stale.p.id + ' stale ' + stale.ago + ' min.' : '');
-    out.forEach((it, k) => { it.id = 'sim-' + it.type + '-' + k; it.post = it.post || (it.type === 'reprioritise' ? 'cc-3' : it.type === 'preposition' ? need.p.id : stale ? stale.p.id : null);
+    out.forEach((it, k) => { it.rawType = it.type; it.actH = esc(it.act); it.id = 'sim-' + it.type + '-' + k; it.post = it.post || (it.type === 'reprioritise' ? 'cc-3' : it.type === 'preposition' ? need.p.id : stale ? stale.p.id : null);
       const st = SIMST[it.id]; if (st) { it.status = st.status; it.decided = st.t; it.relayText = 'Approved (simulated) · sent to Post ' + PLACE(it.post || 'cc-3'); } });
     return { summary, items: out.filter((it) => it.status !== 'dismissed') };
   }
@@ -176,8 +176,10 @@
     const d = HQ.data, items = (d.proposals || []).slice(0, 5).map((p) => {
       const a = p.args || {};
       const why = p.type === 'preposition' ? (costLine(p) ? costLine(p) + ' · ' : '') + a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
-      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p),
-        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null, relayText: p.relay ? p.relay.text : '', because: a.because || [] };
+      const act = plain(actText(p)), ids = p.type === 'reprioritise' ? (a.case_ids || []) : null;
+      const actH = ids && ids.length ? esc(act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(targetPost(p)) + '" data-ids="' + esc(ids.join(',')) + '">$1</span>') : esc(act);
+      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, rawType: p.type, act, actH, why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, created: p.created_ts, post: targetPost(p),
+        ids, relayText: p.relay ? p.relay.text : '', because: a.because || [] };
     });
     return { summary: plain(d.summary || '', fn), items };
   }
@@ -189,68 +191,91 @@
       '<button class="btn" data-hq="demomap" type="button">Add simulated satellite flood map</button><button class="btn" data-hq="tavily" type="button">Pull official updates</button></div></details>' +
       (st || HQ.busy ? '<span class="hqmeta">' + esc([st, HQ.busy].filter(Boolean).join(' · ')) + '</span>' : '') + (d.uplink ? '' : '<span class="hqmeta">no connection to the cloud</span>') + '</div>';
   }
-  // ---------- Neon hero: what it read, what it found, how it got there (only what really happened in the call) ----------
-  const TOOLN = { posts_overview: 'all posts\u2019 synced cases', cases_in_area: 'cases in a map area', trend: 'trend of a post', team_status: 'team status',
+  // ---------- Neon hero (information-dense layout): headline → proposals | findings → provenance behind disclosure ----------
+  // Everything shown comes from the recorded call (summary headline, findings, proposals, tool log, sources) or from live data.
+  const TOOLN = { posts_overview: 'all posts’ synced cases', cases_in_area: 'cases in a map area', trend: 'trend of a post', team_status: 'team status',
     data_age: 'data age per post', search_official_sources: 'official-source search' };
+  const TOOLS_SHORT = { posts_overview: 'posts', cases_in_area: 'area', trend: 'trend', team_status: 'teams', data_age: 'data age', search_official_sources: 'search' };
+  const ICON = { risk_zone: '▧', reprioritise: '▲', preposition: '⇄', blind_spot: '◎' };
   const short = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-  function heroBlock(lv, fn) {
-    const A = lv ? (HQ.data.assessment || {}) : {};
-    if (!lv) { setH($('herometa'), 'simulated replay'); setH($('inputs'), '<span class="ichip">Start the HQ API to see Neon\u2019s real inputs</span>'); setH($('findings'), ''); setH($('howbody'), ''); return; }
-    const age = A.data_ts ? Math.round((Date.now() / 1000 - A.data_ts) / 60) : null;
-    setH($('herometa'), A.ts ? 'Re-assessed ' + hm(A.ts) + ' · ' + (A.new_sources || []).length + ' new source' + ((A.new_sources || []).length === 1 ? '' : 's') + ' · ' +
-      (A.withdrawn || 0) + ' proposal' + (A.withdrawn === 1 ? '' : 's') + ' withdrawn · data from ' + hm(A.data_ts) + (age != null ? ' (' + age + ' min old)' : '') : 'not assessed yet');
-    const chips = [], tools = A.tools || [], areas = tools.filter((t) => t.name === 'cases_in_area').length;
-    tools.forEach((t) => { if (t.name === 'cases_in_area' || t.name === 'search_official_sources') return; chips.push('<span class="ichip"><span class="k">data</span>' + esc(plain(t.brief)) + '</span>'); });
-    if (areas) chips.push('<span class="ichip"><span class="k">data</span>looked into ' + areas + ' map area' + (areas > 1 ? 's' : '') + ' (anonymised cases)</span>');
-    (A.sources_used || []).forEach((x) => chips.push('<span class="ichip src">' + fn(x.id) + ' ' + esc(x.publisher) + ' · ' + esc(short(x.title, 46)) + ' · ' +
-      (x.simulated ? 'simulated' : x.archive ? 'archive ' + x.year : x.year || 'date unknown') + '</span>'));
-    (A.searches || []).forEach((x) => chips.push('<span class="ichip search"><span class="k">searched</span>“' + esc(x.query) + '” → ' + (x.found || []).length + ' official pages</span>'));
-    setH($('inputs'), chips.join('') || '<span class="ichip">no inputs recorded</span>');
-    const F = A.findings || {};
-    setH($('findings'), Object.keys(F).length ? Object.entries(F).map(([id, f]) => '<li><span class="fid">' + esc(id) + '</span>' + plain(esc(f.text), fn) +
-      '<span class="based">based on: ' + (f.based_on || []).map((b) => /^s\d+$/.test(b) ? fn(b).trim() : esc(TOOLN[b] || b)).join(', ') + '</span></li>').join('')
-      : '<li><span class="based">No findings recorded for this assessment (older run).</span></li>');
-    // how: the actual tool calls per round, sources attached, sources filtered out, outputs rejected by the validator
-    const byRound = {}; tools.forEach((t) => { (byRound[t.round] = byRound[t.round] || []).push(t); });
-    setH($('howbody'), '<h5>' + (A.rounds || 0) + ' reasoning rounds with ' + esc(A.model || 'Gemini') + ' (function calling; HQ runs every query, Neon never writes SQL)</h5><ol>' +
-      Object.keys(byRound).map((r) => '<li>Round ' + (+r + 1) + ': ' + byRound[r].map((t) => esc(TOOLN[t.name] || t.name) + (t.name === 'search_official_sources' ? ' “' + esc(t.args.query) + '”' : '') + ' → ' + esc(plain(t.brief))).join(' · ') + '</li>').join('') +
-      '<li>Then: ' + Object.keys(F).length + ' findings, ' + ((HQ.data.proposals || []).filter((p) => p.status === 'pending').length) + ' proposals and a summary, all checked by HQ\u2019s validator</li></ol>' +
-      '<h5>Sources attached (' + (A.sources_used || []).length + ')</h5><ol>' + (A.sources_used || []).map((x) => '<li>' + esc(x.publisher + ' · ' + x.title) + (x.simulated ? ' · simulated' : '') + '</li>').join('') + '</ol>' +
-      ((A.filtered || []).length ? '<h5>Filtered out before Neon saw them (off-topic or outdated): ' + A.filtered.length + '</h5><ol>' + A.filtered.map((x) => '<li>' + esc(x.publisher + ' · ' + x.title) + '</li>').join('') + '</ol>' : '') +
-      ((A.rejected || []).length ? '<h5>Outputs rejected by the validator and retried</h5><ol>' + A.rejected.map((x) => '<li>' + esc(x.name) + ': ' + esc(String(x.verdict).replace('rejected:', '').replace(/_/g, ' ')) + '</li>').join('') + '</ol>' : ''));
+  const noCoords = (t) => String(t || '').replace(/\s*\((?:[^()]*\b(?:lat|lng|lon)\b[^()]*)\)/gi, '').replace(/\b(?:lat|lng|lon)\s*[\d.]+\s*[-–]\s*[\d.]+/gi, '');
+  const boldNums = (h) => h.replace(/(^|[\s(·:,])(\d+(?:\.\d+)?(?:\s?(?:min|m|P1|P2|cases?|teams?|free|%))?)/g, '$1<b>$2</b>');
+  const firstSentence = (t, words) => { const s = String(t || '').split(/(?<=[.!?])\s/)[0]; const w = s.split(/\s+/); return w.length > words ? w.slice(0, words).join(' ') + '…' : s; };
+  function kchips() {
+    const S = SIM.last && SIM.last(); if (!S) return '';
+    const per = S.per.map((x, i) => Object.assign({ p: SIM.POSTS[i] }, x));
+    const worst = per.slice().sort((a, b) => b.p1 - a.p1)[0];
+    const silent = per.filter((x) => !(x.live && x.liveOk) && x.ago != null && x.ago >= 5).sort((a, b) => b.ago - a.ago)[0];
+    const spare = per.slice().sort((a, b) => (b.free || 0) - (a.free || 0))[0];
+    const nm = (x) => x.p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr');
+    return '<span class="kc red" title="Most life-threatening cases open now">Worst: <b>' + esc(nm(worst)) + ' ' + worst.p1 + ' P1</b></span>' +
+      (silent ? '<span class="kc amber" title="Longest time without contact">No contact: <b>' + esc(nm(silent)) + ' ' + silent.ago + ' min</b></span>' : '<span class="kc">All posts in contact</span>') +
+      (spare && spare.free ? '<span class="kc green" title="Most free teams">Spare: <b>' + esc(nm(spare)) + ' ' + spare.free + ' team' + (spare.free > 1 ? 's' : '') + '</b></span>' : '<span class="kc red">No free team anywhere</span>');
   }
+  function srcTag(x) { return x.simulated ? 'simulated' : x.archive ? 'archive ' + x.year : x.year ? String(x.year) : 'undated'; }
+  function srcTitle(x) { const t = x.title || ''; return t.toLowerCase().startsWith((x.publisher || '').toLowerCase()) ? t : (x.publisher + ' · ' + t); }
   function panel(S) {
-    const lv = live(), src = sources();
-    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return ' <span class="fnm">[' + (k + 1) + ']</span>'; };
+    const lv = live(), src = sources(), A = lv ? (HQ.data.assessment || {}) : {};
+    const fnIds = [], fn = (id) => { let k = fnIds.indexOf(id); if (k < 0) { fnIds.push(id); k = fnIds.length - 1; } return '<span class="fnm" title="' + esc(srcTitle(src.find((x) => x.id === id) || { title: id })) + '">[' + (k + 1) + ']</span>'; };
+    (A.sources_used || []).forEach((x) => fn(x.id));   // source numbers follow the order Neon received them
+    // 1 · headline row (Neon's own headline; first sentence of its summary for older runs) + live KPI chips
     const r = lv ? liveProposals(fn) : simProposals(S);
-    setH($('hqmode'), lv ? '' : 'simulated');
-    let bar = $('hqbarwrap'); if (!bar) { bar = document.createElement('div'); bar.id = 'hqbarwrap'; $('situation').before(bar); }
-    setH(bar, lv ? hqBar() : '');
-    let stamp = $('stamp'); if (!stamp) { stamp = document.createElement('p'); stamp.id = 'stamp'; stamp.className = 'stamp'; $('situation').before(stamp); }
-    const as = lv ? (HQ.data.assessment || {}) : {};
-    if (lv && as.data_ts) {
-      const age = Math.round((Date.now() / 1000 - as.data_ts) / 60), fig = as.post_p1 || {};
-      const sr = (as.searches || []).map((x) => '“' + esc(x.query) + '”' + (x.found && x.found.length ? '' : ' (nothing found)')).join(', ');
-      setH(stamp, (sr ? 'The AI looked up: ' + sr + ' · ' : '') + 'AI assessment based on data from ' + hm(as.data_ts) + ' (' + age + ' min old) · life-threatening then: ' +
-        SIM.POSTS.filter((p) => fig[p.id] != null).map((p) => esc(p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr')) + ' ' + fig[p.id]).join(' · ') + (age > 2 ? ' · the table shows current figures' : ''));
-    } else setH(stamp, '');
-    setH($('situation'), lv ? (r.summary || 'No assessment yet. Press Refresh assessment.') : esc(r.summary));
-    heroBlock(lv, fn);
-    // sources: collapsed, numbered like the footnotes in the text
-    const order = fnIds.concat(src.map((x) => x.id).filter((id) => !fnIds.includes(id)));
-    const srcHtml = '<details class="srcs"><summary>' + src.length + ' sources ▸</summary><ol>' + order.map((id) => src.find((x) => x.id === id)).filter(Boolean).map((x) =>
-      '<li>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' : '') + esc(x.publisher + ' · ' + x.title) + (x.url ? '</a>' : '') + ' · ' + esc(x.time) + (x.simulated ? ' · simulated' : '') + (x.byAi ? ' · found by the AI' : '') + '</li>').join('') + '</ol></details>';
-    const wasOpen = $('sources').querySelector('details') && $('sources').querySelector('details').open;
-    setH($('sources'), srcHtml); if (wasOpen) $('sources').querySelector('details').open = true;
-    setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);
-      const actH = it.ids && it.ids.length ? esc(it.act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(it.post) + '" data-ids="' + esc(it.ids.join(',')) + '">$1</span>') : esc(it.act);
-      return '<li class="pcard' + (it.status === 'approved' ? ' done' : '') + '" data-pid="' + esc(it.id || '') + '" tabindex="0" title="Click for the full proposal"><span class="act">' + actH + ((it.because || []).length ? '<span class="because">← ' + esc(it.because.join(', ')) + '</span>' : '') + '</span><span class="btns">' +
-      (it.status === 'approved' ? '<span class="sent' + (/declined/.test(it.relayText || '') ? ' no' : '') + '">' + esc(it.relayText || ('Approved ' + hm(it.decided))) + '</span>' :
-        '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
-      '</span><span class="why" title="' + esc(String(it.why).replace(/<[^>]+>/g, '')) + '">' + esc(it.type) + ' · ' + (lv ? it.why : esc(it.why)) + (cw ? ' · ' + cw : '') + '</span></li>'; }).join('')
-      : '<li><span class="why">No open proposals.</span></li>');
+    const head = lv ? (A.headline ? plain(esc(noCoords(A.headline))) : firstSentence(noCoords(r.summary.replace(/<[^>]+>/g, '')), 20)) : esc(firstSentence(r.summary, 20));
+    setH($('headline'), head || (lv ? 'No assessment yet. Press Refresh.' : ''));
+    setH($('kchips'), kchips());
+    // meta: one line
+    const age = A.data_ts ? Math.round((Date.now() / 1000 - A.data_ts) / 60) : null;
+    setH($('herometa'), lv ? (A.ts ? 'Re-assessed <b>' + hm(A.ts) + '</b> · data ' + (age != null ? age + ' min old' : '–') + ' · ' + (A.sources_used || []).length + ' sources' +
+      ((A.new_sources || []).length ? ' (' + A.new_sources.length + ' new)' : '') + ' · ' + (A.withdrawn || 0) + ' withdrawn' : 'Not assessed yet') : 'Simulated replay · start the HQ API for Neon’s real assessment');
+    let bar = $('hqbarwrap'); setH(bar, lv ? hqBar() : '');
+    setH($('hqmode'), lv ? '' : '<span class="simtag">simulated</span>');
+    // 2 · proposals (open first, compact rows) + handled collapsed
+    const open = r.items.filter((it) => it.status !== 'approved'), done = r.items.filter((it) => it.status === 'approved');
+    const pid = (it) => esc(it.id || '');
+    const row = (it) => { const cw = confWord(it.conf), fl = (it.because || []);
+      const why = boldNums(esc(short(String(it.why).replace(/<[^>]+>/g, '').replace(/\s*\[\d+\]/g, ''), 110)));
+      const srcs = (String(it.why).match(/\[\d+\]/g) || []).filter((v, i, a) => a.indexOf(v) === i).join('');
+      return '<li class="pcard prow t-' + esc(it.rawType || '') + '" data-pid="' + pid(it) + '" data-f="' + esc(fl.join(' ')) + '" tabindex="0" title="Click for the full proposal">' +
+        '<span class="pico">' + (ICON[it.rawType] || '•') + '</span><span class="pmain"><span class="ptitle">' + it.actH + '</span><span class="pwhy">' + why + '</span></span>' +
+        '<span class="ptags">' + fl.map((f) => '<span class="ftag">' + esc(f) + '</span>').join('') + (srcs ? '<span class="stag">' + srcs + '</span>' : '') + '</span>' +
+        '<span class="pill' + (cw ? '' : ' none') + '" title="' + esc(cw || 'Confidence not given') + '">' + esc(cw ? cw.split(' ')[0] : '–') + '</span>' +
+        '<span class="btns"><button class="btn pri" type="button" data-act="approve" data-id="' + pid(it) + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + pid(it) + '">Dismiss</button></span></li>'; };
+    setH($('plan'), open.length ? open.map(row).join('') : '<li class="empty">No open proposals.</li>');
+    setH($('handled'), done.length ? '<details' + ($('handled').querySelector('details[open]') ? ' open' : '') + '><summary>' + done.length + ' handled ▸</summary><ul>' + done.map((it) =>
+      '<li class="pcard" data-pid="' + pid(it) + '"><span>' + esc(it.act) + '</span><span class="ok">' + esc(it.relayText || ('approved ' + hm(it.decided))) + '</span><span class="muted">figures as at ' + hm(it.created || it.decided) + '</span></li>').join('') + '</ul></details>' : '');
+    // 3 · findings: one line each, number first; tooltip has the full text and what it is based on
+    const F = A.findings || {};
+    setH($('findings'), lv && Object.keys(F).length ? Object.entries(F).map(([id, f]) => { const txt = noCoords(plain(esc(f.text), fn).replace(/<span class="fnm"[^>]*>\[\d+\]<\/span>/g, ''));
+      const based = (f.based_on || []).map((b) => /^s\d+$/.test(b) ? fn(b) : '<span class="btag">' + esc(TOOLS_SHORT[b] || b) + '</span>').join('');
+      return '<li data-fid="' + esc(id) + '" title="' + esc(noCoords(f.text)) + ' — based on: ' + esc((f.based_on || []).map((b) => TOOLN[b] || b).join(', ')) + '"><span class="fid">' + esc(id) + '</span><span class="ftxt">' + boldNums(txt) + '</span><span class="fbased">' + based + '</span></li>'; }).join('')
+      : '<li class="empty">' + (lv ? 'No findings in this assessment.' : 'Findings appear with the live HQ.') + '</li>');
+    // 4 · provenance, collapsed: one summary line
+    const tools = A.tools || [], cnt = (n) => tools.filter((t) => t.name === n).length, su = A.sources_used || [];
+    const tg = {}; su.forEach((x) => { const k = srcTag(x).replace(/\s\d+$/, (m) => m); tg[k] = (tg[k] || 0) + 1; });
+    const parts = [cnt('posts_overview') ? 'posts overview' : '', cnt('trend') ? cnt('trend') + ' trends' : '', cnt('cases_in_area') ? cnt('cases_in_area') + ' map areas' : '', cnt('team_status') ? 'teams' : '', cnt('data_age') ? 'data age' : '',
+      su.length ? su.length + ' sources (' + Object.entries(tg).map(([k, v]) => v + ' ' + k).join(', ') + ')' : '', (A.searches || []).length ? (A.searches || []).length + ' own search' + (A.searches.length > 1 ? 'es' : '') : ''].filter(Boolean);
+    setH($('readline'), lv ? '<b>Neon read:</b> ' + esc(parts.join(' · ') || 'nothing recorded') + ' ▸' : 'Neon read ▸');
+    const chips = [];
+    tools.forEach((t) => { if (t.name === 'cases_in_area' || t.name === 'search_official_sources') return; chips.push('<span class="ichip" title="' + esc(TOOLN[t.name] || t.name) + '">' + esc(noCoords(plain(t.brief))) + '</span>'); });
+    su.forEach((x) => chips.push('<span class="ichip src" title="' + esc(srcTitle(x)) + '">' + fn(x.id) + ' ' + esc(short(srcTitle(x), 52)) + ' <span class="tg">' + esc(srcTag(x)) + '</span></span>'));
+    (A.searches || []).forEach((x) => chips.push('<span class="ichip search">searched “' + esc(x.query) + '” → ' + (x.found || []).length + ' pages</span>'));
+    setH($('inputs'), chips.join(''));
+    setH($('sources'), '');
+    // how: real tool calls per round, sources attached / filtered out, validator rejections
+    const byRound = {}; tools.forEach((t) => { (byRound[t.round] = byRound[t.round] || []).push(t); });
+    setH($('howbody'), lv ? '<ol>' + Object.keys(byRound).map((k) => '<li>Round ' + (+k + 1) + ': ' + byRound[k].map((t) => esc(TOOLN[t.name] || t.name) + (t.name === 'search_official_sources' ? ' “' + esc(t.args.query) + '”' : '')).join(', ') + '</li>').join('') +
+      '<li>Then ' + Object.keys(F).length + ' findings, ' + open.length + ' proposals and a summary, checked by HQ’s validator · ' + (A.rounds || 0) + ' rounds with ' + esc(A.model || 'Gemini') + '</li></ol>' +
+      ((A.filtered || []).length ? '<p class="muted">Filtered out before Neon saw them (off-topic or outdated): ' + A.filtered.map((x) => esc(short(x.title, 60))).join(' · ') + '</p>' : '') +
+      ((A.rejected || []).length ? '<p class="muted">Rejected by the validator and retried: ' + A.rejected.map((x) => esc(x.name + ' (' + String(x.verdict).replace('rejected:', '').replace(/_/g, ' ') + ')')).join(' · ') + '</p>' : '') : '');
     health(S);
   }
+  // hover: a finding highlights the proposals that cite it, and vice versa
+  document.addEventListener('mouseover', (e) => {
+    const f = e.target.closest && e.target.closest('#findings li[data-fid]'), p = e.target.closest && e.target.closest('#plan li[data-f]');
+    document.querySelectorAll('.lnk').forEach((x) => x.classList.remove('lnk'));
+    if (f) { f.classList.add('lnk'); document.querySelectorAll('#plan li[data-f]').forEach((x) => { if ((' ' + x.dataset.f + ' ').includes(' ' + f.dataset.fid + ' ')) x.classList.add('lnk'); }); }
+    if (p && p.dataset.f) { p.classList.add('lnk'); p.dataset.f.split(' ').forEach((id) => { const el = document.querySelector('#findings li[data-fid="' + id + '"]'); if (el) el.classList.add('lnk'); }); }
+  });
 
   // ---------- proposal detail drawer ----------
   const drawerEl = () => document.getElementById('drawer');
@@ -305,7 +330,7 @@
     drawer.classList.add('on'); drawer.dataset.pid = pid;
   }
   document.addEventListener('click', (e) => {
-    const card = e.target.closest('#plan li.pcard'); if (card && !e.target.closest('button') && !e.target.closest('.clink')) { openProposal(card.dataset.pid); return; }
+    const card = e.target.closest('#plan li.pcard, #handled li.pcard'); if (card && !e.target.closest('button') && !e.target.closest('.clink')) { openProposal(card.dataset.pid); return; }
     const z = e.target.closest('[data-zone]'); if (z) { const zz = (HQ.data.risk_zones || []).find((x) => x.id === z.dataset.zone); if (zz) { HQ.hl = { id: zz.id, t: performance.now() }; if (window.CAIRN_FIT) CAIRN_FIT(zz.polygon); } }
     const chip = e.target.closest('.chip[data-case]'); if (chip) openCase(chip.dataset.post, chip.dataset.case);
   });

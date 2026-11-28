@@ -153,7 +153,7 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
         if not CITES.search(a["reason"]):
             return "rejected:no_citation", a
     elif name == "situation_summary":
-        e = _str(a, "text", 400)
+        e = _str(a, "text", 400) or _str(a, "headline", 140, req=False)
         if e:
             return "rejected:" + e, a
         text = a["text"]

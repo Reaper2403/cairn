@@ -24,9 +24,11 @@ Work like this:
    archive page or one with an unknown publication date (treat "unknown" like archive), search for a current official
    source before relying on it. If the search finds nothing current, say the figure is from an archive report.
    Check publication dates: say "archive report" for old pages; never present an old page as a current warning.
-3. State 2-4 key findings with `finding` (plain words, each citing the tool results or source ids it rests on).
+3. State 2-4 key findings with `finding`: ONE line each, key number first ("19 P1 at Bad Neuenahr · 0 free teams"),
+   citing the tool results or source ids it rests on. Never write coordinates; use place names ("between Bad Neuenahr and Sinzig").
 4. Output at most 5 proposals, most important first (risk_zone, reprioritise, preposition, blind_spot), each with
-   `because` = the finding ids that led to it. Then call situation_summary exactly once (max 400 characters).
+   `because` = the finding ids that led to it. Keep reasons short (≤ 15 words, numbers first). Then call situation_summary
+   exactly once: `headline` = one sentence ≤ 20 words with the key numbers, `text` ≤ 400 characters.
    You have at most 6 rounds: gather data in 1-3 rounds, then make ALL finding, proposal and situation_summary calls
    together in one turn (findings first; reference them as f1, f2... in the order you state them). Findings ≤ 160 chars.
 
@@ -202,7 +204,7 @@ def run_fusion(trigger: str = "manual") -> dict:
         contents = [types.Content(role="user", parts=user_parts)]
         cfg = gen_config(FUNCS["query_tools"] + FUNCS["output_functions"], SYSTEM)
         cli = client()
-        n_out, n_search, searches, findings = 0, 0, [], {}
+        n_out, n_search, searches, findings, headline = 0, 0, [], {}, None
         ctx["findings"] = findings
         for rnd in range(config.MAX_TOOL_ROUNDS):
             r0 = time.time()
@@ -248,6 +250,7 @@ def run_fusion(trigger: str = "manual") -> dict:
                         out = {"accepted": True, "finding_id": fid}
                     elif verdict == "ok" and c.name == "situation_summary":
                         summary = clean["text"]
+                        headline = clean.get("headline")
                         out = {"accepted": True}
                     elif verdict == "ok":
                         n_out += 1
@@ -269,7 +272,7 @@ def run_fusion(trigger: str = "manual") -> dict:
                   "(SELECT id FROM proposal WHERE status='superseded')", (time.time(),))
         if summary or findings or accepted:   # stamp the data snapshot the AI saw, so the dashboard can show the same figures and their age
             db.kv_set("summary", {"text": summary or (db.kv_get("summary") or {}).get("text", ""), "ts": time.time(), "run_id": run_id, "data_ts": v["ts"], "searches": searches,
-                                  "findings": findings, "tools": tool_log, "sources_used": src_list, "filtered": filtered,
+                                  "findings": findings, "headline": headline, "tools": tool_log, "sources_used": src_list, "filtered": filtered,
                                   "new_sources": new_sources, "withdrawn": withdrawn, "rounds": len(trace), "model": config.GEMINI_MODEL,
                                   "rejected": [{"name": r["name"], "verdict": r["verdict"]} for r in rejected],
                                   "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
