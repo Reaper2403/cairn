@@ -30,7 +30,7 @@ void setup() {
   if (!gfx->begin()) Serial.println("EVT,error,display");
   gfx->fillScreen(BLACK); gfx->flush(); panel->setBrightness(0); wakeAt = millis();
   imuOk = imuInit(); micOk = codecInit(); battInit(); battRead();
-  storeInit(); histInit(); talkInit(); micTaskStart();
+  storeInit(); histInit(); talkInit(); micTaskStart(); audioTaskStart();
   Serial.printf("EVT,sensors,imu=%d,mic=%d,pmu=%d,ffat=%d,psram=%d\n", imuOk, micOk, pmuOk, ffatOk, hist != nullptr);
   char name[16]; snprintf(name, sizeof name, "CAIRN-%s", id4);
   NimBLEDevice::init(name);

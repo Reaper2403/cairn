@@ -15,17 +15,24 @@ enum ItemType { IT_TONE = 0, IT_FILE, IT_BUF };
 struct PlayItem { int type; int tone; String path; String evtId; const int16_t *buf; size_t len; };
 #define PQ_N 8
 static PlayItem pq[PQ_N]; static int pqHead = 0, pqCount = 0;
-static bool playing = false; static PlayItem cur; static File curFile; static uint32_t curRemain = 0; static size_t bufPos = 0;
+static volatile bool playing = false; static PlayItem cur; static File curFile; static uint32_t curRemain = 0; static size_t bufPos = 0;
 static uint32_t toneSample = 0, toneTotal = 0; static float tonePhase = 0;
 static uint32_t paOffAt = 0; static bool paOn = false;
 static float playLevel = 0;   // last chunk RMS (for TALK waveform)
 static uint32_t playStartedAt = 0;
 
 static bool audioBusy() { return playing || pqCount > 0 || recording; }
-static void pqPush(const PlayItem &it) { if (pqCount >= PQ_N) return; pq[(pqHead + pqCount) % PQ_N] = it; pqCount++; }
+// Playback runs in its own task on core 0 (audioTaskStart). Feeding I2S only between UI loop passes underran the DMA
+// and made speech sound jittery. The mutex guards the queue and the current item; events are handed back to loop().
+static SemaphoreHandle_t audioMx = nullptr;
+struct AMx { AMx() { if (audioMx) xSemaphoreTake(audioMx, portMAX_DELAY); } ~AMx() { if (audioMx) xSemaphoreGive(audioMx); } };
+#define AEV_N 6
+static String aev[AEV_N]; static int aevN = 0;
+static void audioEvt(const String &e) { if (aevN < AEV_N) aev[aevN++] = e; }   // called with audioMx held
+static void pqPush(const PlayItem &it) { AMx g; if (pqCount >= PQ_N) return; pq[(pqHead + pqCount) % PQ_N] = it; pqCount++; }
 static void playTone(int t) { PlayItem it; it.type = IT_TONE; it.tone = t; it.buf = nullptr; it.len = 0; pqPush(it); }
 static void playBuf(const int16_t *b, size_t n, const char *evtId) { PlayItem it; it.type = IT_BUF; it.tone = 0; it.buf = b; it.len = n; it.evtId = evtId ? evtId : ""; pqPush(it); }
-static void audioStopAll() { pqCount = 0; if (playing && cur.type == IT_FILE) curFile.close(); playing = false; }
+static void audioStopAll() { AMx g; pqCount = 0; if (playing && cur.type == IT_FILE) curFile.close(); playing = false; }
 
 static String phrasePath(const String &id) { return "/phrases/" + lang + "/" + id + ".wav"; }
 static bool phraseExists(const String &id) { return ffatOk && FFat.exists(phrasePath(id)); }
@@ -92,7 +99,7 @@ static void paEnable() { if (!paOn) { digitalWrite(PA, HIGH); paOn = true; delay
 
 static void finishItem() {
   if (cur.type == IT_FILE) curFile.close();
-  if (cur.evtId.length()) evt("played,%s", cur.evtId.c_str());
+  if (cur.evtId.length()) audioEvt("played," + cur.evtId);
   playing = false;
 }
 static bool startItem() {
@@ -100,19 +107,20 @@ static bool startItem() {
   if (cur.type == IT_FILE) {
     curFile = FFat.open(cur.path, "r");
     int32_t sz = curFile ? wavOpen(curFile) : -1;
-    if (sz < 0) { if (curFile) curFile.close(); if (cur.evtId.length()) evt("error,bad_wav"); return false; }
+    if (sz < 0) { if (curFile) curFile.close(); if (cur.evtId.length()) audioEvt("error,bad_wav"); return false; }
     curRemain = sz;
   } else if (cur.type == IT_TONE) { toneSample = 0; toneTotal = toneLen(cur.tone); tonePhase = 0; }
   else bufPos = 0;
   playing = true; playStartedAt = millis(); paEnable();
   return true;
 }
-static void audioService() {
+static bool audioStep() {   // one 16 ms chunk; i2s.write blocks while the DMA is full, which paces the task
   static int16_t chunk[256];
-  for (int rep = 0; rep < 2; rep++) {
+  AMx g;
+  {
     if (!playing) {
-      if (pqCount == 0) { if (paOn && !paOffAt) paOffAt = millis() + 50; if (paOn && paOffAt && millis() >= paOffAt) { digitalWrite(PA, LOW); paOn = false; paOffAt = 0; } return; }
-      if (!startItem()) continue;
+      if (pqCount == 0) { if (paOn && !paOffAt) paOffAt = millis() + 50; if (paOn && paOffAt && millis() >= paOffAt) { digitalWrite(PA, LOW); paOn = false; paOffAt = 0; } return false; }
+      if (!startItem()) return true;
     }
     size_t n = 0;
     if (cur.type == IT_FILE) {
@@ -136,6 +144,14 @@ static void audioService() {
     bool done = cur.type == IT_FILE ? curRemain == 0 : cur.type == IT_TONE ? toneSample >= toneTotal : bufPos >= cur.len;
     if (done) finishItem();
   }
+  return true;
+}
+static void audioTask(void *) { for (;;) { if (!audioStep()) vTaskDelay(pdMS_TO_TICKS(5)); } }
+static void audioTaskStart() { audioMx = xSemaphoreCreateMutex(); xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 6, nullptr, 0); }
+static void audioService() {   // loop(): emit events produced by the audio task
+  String e[AEV_N]; int n;
+  { AMx g; n = aevN; for (int i = 0; i < n; i++) e[i] = aev[i]; aevN = 0; }
+  for (int i = 0; i < n; i++) evt("%s", e[i].c_str());
 }
 
 // ---------- store (App. D) ----------
