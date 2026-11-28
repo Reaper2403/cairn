@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAIRN command centre</title>
+<style>
+:root{--bg:#0e1116;--panel:#161b22;--line:#2a313c;--fg:#e6edf3;--dim:#8b949e;--p1:#f85149;--p2:#d29922;--p3:#3fb950;--coord:#a371f7;--interp:#3fb950;--blue:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 -apple-system,system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0 8px 0 0;letter-spacing:.06em}
+.pill{padding:2px 8px;border-radius:10px;border:1px solid var(--line);font-size:12px;color:var(--dim)}
+.pill.on{color:#fff;border-color:var(--p3);background:#1f3d27}.pill.off{color:#fff;border-color:var(--p1);background:#3d1f1f}
+button{background:#21262d;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer}
+button:hover{border-color:var(--blue)}button.go{border-color:var(--p3)}button.stop{border-color:var(--p1)}
+main{display:grid;grid-template-columns:minmax(320px,1.1fr) minmax(320px,1fr) minmax(300px,.9fr);gap:10px;padding:10px;height:calc(100vh - 50px)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0}
+section h2{font-size:12px;margin:0;padding:7px 10px;border-bottom:1px solid var(--line);color:var(--dim);letter-spacing:.08em;display:flex;justify-content:space-between;align-items:center}
+.body{overflow:auto;padding:6px;flex:1;min-height:0}
+.col{display:flex;flex-direction:column;gap:10px;min-height:0}
+.case{display:grid;grid-template-columns:34px 1fr auto;gap:6px;align-items:center;padding:6px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+.case:hover,.case.sel{border-color:var(--blue);background:#1c2430}
+.case.lost{opacity:.45}
+.pri{font-weight:800;text-align:center;border-radius:5px;padding:3px 0}
+.P1{background:var(--p1);color:#fff}.P2{background:var(--p2);color:#000}.P3{background:var(--p3);color:#000}
+.badge{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--dim);margin-right:3px}
+.badge.SIM{border-color:var(--p2);color:var(--p2)}.badge.VIRTUAL{border-color:var(--blue);color:var(--blue)}.badge.REPORT{border-color:#db61a2;color:#db61a2}.badge.WATCH{border-color:var(--p3);color:var(--p3)}
+.needs{background:var(--p1);color:#fff;font-size:10px;padding:1px 6px;border-radius:4px;font-weight:700}
+.reason{color:var(--dim)}
+.item{border:1px solid var(--line);border-radius:6px;padding:7px;margin-bottom:6px}
+.item.alert{border-color:var(--p1)}
+.log{border-left:3px solid var(--coord);padding:4px 8px;margin-bottom:6px;background:#11161d}
+.log.rule{border-left-color:var(--dim)}
+.sbs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+.sbs div{background:#0d1117;border-radius:4px;padding:4px;min-height:22px;font-size:12px}
+.rej{color:var(--p1);text-decoration:line-through}.ok{color:var(--fg)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:2px 8px;font-size:12px}
+.kv div:nth-child(odd){color:var(--dim)}
+.gem{color:#79c0ff;font-size:12px}
+.qr{display:flex;gap:10px;flex-wrap:wrap}.qr figure{margin:0;text-align:center;font-size:11px;color:var(--dim)}.qr img{width:110px;height:110px;background:#fff;border-radius:4px}
+small{color:var(--dim)}
+@media(max-width:1000px){main{grid-template-columns:1fr;height:auto}}
+</style></head>
+<body>
+<header>
+  <h1>CAIRN · COMMAND</h1>
+  <span class="pill" id="model">model ?</span>
+  <span class="pill" id="links">phones: –</span>
+  <span>uplink <button id="uplink">off</button></span>
+  <span class="pill" id="sync">sync –</span>
+  <span>sim <button id="sim" class="go">start</button></span>
+  <span><label><input type="checkbox" id="voice"> read briefings aloud</label></span>
+  <span class="pill" id="clock"></span>
+</header>
+<main>
+  <div class="col">
+    <section style="flex:1.4"><h2>RANKED CASES <small id="ncases"></small></h2><div class="body" id="cases"></div></section>
+    <section style="flex:1"><h2>CASE DETAIL <span id="detailbtns"></span></h2><div class="body" id="detail"><small>select a case</small></div></section>
+  </div>
+  <div class="col">
+    <section style="flex:1"><h2>NEEDS YOU <small id="nneeds"></small></h2><div class="body" id="needs"></div></section>
+    <section style="flex:1.3"><h2>BUDDY LOG <small><span class="dot" style="background:var(--coord)"></span>coordinator <span class="dot" style="background:var(--dim)"></span>rule</small></h2><div class="body" id="buddy"></div></section>
+  </div>
+  <div class="col">
+    <section style="flex:.8"><h2>TEAMS</h2><div class="body" id="teams"></div></section>
+    <section style="flex:1"><h2>GLOBAL <small>only while uplink on</small></h2><div class="body" id="global"></div></section>
+    <section style="flex:.9"><h2>JOIN <button id="newjudge">+ judge device</button></h2><div class="body"><div class="qr" id="qrs"></div><div id="notes"></div></div></section>
+  </div>
+</main>
+<script>
+let S=null, sel=null, ws, spoken=new Set();
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const t=ts=>ts?new Date(ts*1000).toTimeString().slice(0,5):"–";
+function op(o){ws.send(JSON.stringify(o));}
+function connect(){ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/dash");
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.t==="state"){S=m;render();(m.events||[]).forEach(onEvent);}};
+  ws.onclose=()=>setTimeout(connect,1500);}
+function beep(){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.15;o.start();o.stop(a.currentTime+.25);}catch(e){}}
+function say(s){if(!$('voice').checked||!window.speechSynthesis)return;speechSynthesis.speak(new SpeechSynthesisUtterance(s));}
+function onEvent(ev){if(ev.t==="alert"){beep();say(`Case ${ev.case_id}: ${ev.reason}`);}}
+function chan(c){return c.channel==="virtual"?"VIRTUAL":(c.channel||"").toUpperCase();}
+function render(){
+  const g=S.global||{};
+  $('model').textContent=S.model.ok?`model ${S.model.version||""}`:(S.model.enabled?"model off → rule fallback":"model disabled (rules)");
+  $('model').className="pill "+(S.model.ok?"on":"");
+  $('links').textContent="phones: "+(S.links.length?S.links.join(", "):"none");$('links').className="pill "+(S.links.length?"on":"");
+  $('uplink').textContent=g.uplink?"ON":"off";$('uplink').className=g.uplink?"go":"";
+  $('sync').textContent=`synced ${g.synced_total||0} events, last ${t(g.last_sync_ts)}`;
+  $('sim').textContent=S.sim.running?"stop":"start";$('sim').className=S.sim.running?"stop":"go";
+  $('clock').textContent=t(S.now);
+  // cases
+  $('ncases').textContent=S.cases.length;
+  $('cases').innerHTML=S.cases.map(c=>`<div class="case ${c.id===sel?"sel":""} ${c.lost?"lost":""}" onclick="sel='${c.id}';render()">
+    <div class="pri P${c.priority}">P${c.priority}</div>
+    <div><b>${esc(c.id)}</b> <span class="badge ${chan(c)}">${c.channel==="sim"?"SIM":c.channel==="virtual"?"JUDGE DEVICE":chan(c)}</span><span class="badge">${esc(c.band)}</span>${c.lost?'<span class="badge">LOST</span>':""}${c.state!=="open"?`<span class="badge">${c.state}</span>`:""}
+      <div class="reason">${esc(c.reason||"(no reason)")}${c.watch&&c.watch.sim_label?"":""}</div>${c.gemini?`<div class="gem">◆ ${esc(c.gemini.text)}</div>`:""}</div>
+    <div style="text-align:right">${c.needs_human?'<span class="needs">NEEDS YOU</span><br>':""}<small>${c.owner?esc(c.owner):(c.autopilot?"autopilot":"")}</small></div></div>`).join("")||"<small>no cases yet</small>";
+  // needs you
+  const items=[...S.approvals.map(a=>({k:"ap",ts:a.ts,a})),...S.alerts.map(a=>({k:"al",ts:a.ts,a}))].sort((x,y)=>y.ts-x.ts);
+  $('nneeds').textContent=items.length;
+  $('needs').innerHTML=items.map(i=>i.k==="ap"?`<div class="item"><b>APPROVE</b> <span class="dot" style="background:var(--coord)"></span>${esc(i.a.call.name)} · case ${esc(i.a.case_id)} <small>${t(i.a.ts)}</small>
+      <div>${fmtArgs(i.a.call)}</div><button class="go" onclick="op({op:'approve',approval_id:'${i.a.approval_id}'})">approve</button> <button class="stop" onclick="op({op:'decline',approval_id:'${i.a.approval_id}'})">decline</button></div>`
+    :`<div class="item alert"><b>ALERT</b> case ${esc(i.a.case_id)} · ${esc(i.a.reason)} <small>${t(i.a.ts)} ${esc(i.a.kind)}</small><br><button onclick="op({op:'ack_alert',alert_id:'${i.a.alert_id}'})">acknowledge</button> <button onclick="sel='${i.a.case_id}';render()">open</button></div>`).join("")||"<small>nothing waiting</small>";
+  // buddy log
+  $('buddy').innerHTML=[...S.buddy].reverse().map(b=>`<div class="log ${b.source==="model"?"":"rule"}"><small>${t(b.ts)}</small> <b>${esc(b.case)}</b> ← ${esc(b.event)} <small>${esc(b.source)}${b.fallback_reason?" ("+esc(b.fallback_reason)+")":""} ${b.latency_ms!=null?b.latency_ms+" ms":""}</small>
+    <div>${(b.calls||[]).map(c=>`<span class="${c.verdict==="ok"||c.verdict==="executed on phone"?"ok":"rej"}" title="${esc(c.verdict)}">${esc(c.name)}${c.autonomy?"·"+c.autonomy:""}</span>${c.verdict!=="ok"&&c.verdict!=="executed on phone"?` <small>${esc(c.verdict)}</small>`:""}`).join(" → ")||"<small>no action</small>"}</div>
+    ${b.victim||b.rescuer?`<div class="sbs"><div><small>victim</small> ${(b.victim||[]).map(fmtArgs).join("<br>")}</div><div><small>rescuer</small> ${(b.rescuer||[]).map(fmtArgs).join("<br>")}</div></div>`:""}</div>`).join("")||"<small>quiet</small>";
+  // teams
+  $('teams').innerHTML=S.teams.map(tm=>`<div class="item"><b>Team ${esc(tm.team_id)}</b> ${tm.simulated?'<span class="badge SIM">SIMULATED</span>':`<span class="badge">phone ${esc(tm.node)}</span>`} <span class="pill ${tm.status==="free"?"on":tm.status==="offline"?"off":""}">${tm.status}</span>
+     ${tm.task?`<div><small>task ${esc(tm.task.status)}:</small> ${esc(tm.task.brief)}</div>`:""}</div>`).join("");
+  // global
+  $('global').innerHTML=`<div class="kv"><div>uplink</div><div>${g.uplink?"ON":"off (fully offline)"}</div><div>cloud sync</div><div>${g.synced_total||0} events · last ${t(g.last_sync_ts)} · v${g.last_synced_version||0}</div>
+    <div>Gemini 2nd opinion</div><div>${g.gemini_enabled?"on":"disabled"} · ${g.gemini_flags||0} flags</div>${g.error?`<div>last error</div><div class="rej" style="text-decoration:none">${esc(g.error)}</div>`:""}</div>
+    <h3 style="font-size:12px;color:var(--dim)">OFFICIAL UPDATES (pending)</h3>`+(S.updates.map(u=>`<div class="item">${esc(u.text)}<br><small>${esc(u.source_url)}</small><br>
+    <button class="go" onclick="op({op:'update_approve',update_id:'${u.update_id}'})">approve → broadcast</button> <button class="stop" onclick="op({op:'update_reject',update_id:'${u.update_id}'})">reject</button></div>`).join("")||"<small>none</small>");
+  // join QRs
+  const base=`http://${location.hostname==="localhost"||location.hostname==="127.0.0.1"?(window.LAN||location.hostname):location.hostname}:${location.port||80}`;
+  $('qrs').innerHTML=`<figure><img src="/api/field_qr.svg" onerror="this.parentNode.innerHTML='<small>field LAN QR: set CAIRN_FIELD_SSID</small>'"><figcaption>field LAN Wi-Fi</figcaption></figure>`+
+    S.judges.map(j=>`<figure><img src="/qr.svg?data=${encodeURIComponent(base+"/v/"+j.code)}"><figcaption>${j.code} → ${j.id4}<br>${esc(base)}/v/${j.code}</figcaption></figure>`).join("");
+  $('notes').innerHTML=S.notes.slice().reverse().map(n=>`<div><small>${esc(n)}</small></div>`).join("");
+  renderDetail();
+  S.buddy.forEach(b=>{const k=b.ts+b.case+b.event;if(spoken.has(k))return;spoken.add(k);(b.rescuer||[]).filter(c=>c.name==="brief_team").forEach(c=>say("Brief proposed: "+c.args.text));});
+}
+function fmtArgs(c){const a=c.args||c.arguments||{};return `<b>${esc(c.name)}</b> `+Object.entries(a).filter(([k])=>k!=="id").map(([k,v])=>`${k}=${esc(typeof v==="object"?JSON.stringify(v):v)}`).join(" ");}
+function renderDetail(){
+  if(document.activeElement&&document.activeElement.id==="msgtxt")return;
+  const c=S.cases.find(x=>x.id===sel);if(!c){$('detail').innerHTML="<small>select a case</small>";$('detailbtns').innerHTML="";return;}
+  $('detailbtns').innerHTML=c.autopilot?`<button onclick="op({op:'take_over',case_id:'${c.id}'})">take over</button>`:`<button onclick="op({op:'release',case_id:'${c.id}'})">release</button>`;
+  $('detailbtns').innerHTML+=` <button class="stop" onclick="if(confirm('Close case ${c.id}?'))op({op:'close',case_id:'${c.id}'})">close</button>`;
+  const w=c.watch||{};
+  $('detail').innerHTML=`<div class="kv"><div>case</div><div><b>${esc(c.id)}</b> ${esc(c.channel)} · node ${esc(c.node||"–")} · ${esc(c.state)}</div>
+   <div>watch</div><div>${esc(w.mode||"–")} · ${esc(w.body_state||"–")} · HR ${w.hr_bpm??"–"} ${w.hr_trend===1?"↑":w.hr_trend===-1?"↓":""} · still ${w.still_min??"–"} min · ${w.sos_active?"<b style='color:var(--p1)'>SOS</b>":""} · ${esc(w.proximity)}</div>
+   <div>facts <span class="dot" style="background:var(--interp)"></span></div><div>${esc(JSON.stringify(c.facts||{}))}</div>
+   ${c.transcript?`<div>transcript</div><div>${esc(c.transcript)}</div>`:""}
+   <div>open question</div><div>${c.open_question?esc(c.open_question.qid):"–"} · missed check-ins ${c.missed_checkins||0}</div></div>
+   <h3 style="font-size:12px;color:var(--dim)">TIMELINE</h3>${(c.history||[]).map(h=>`<div><small>${esc(h)}</small></div>`).join("")}
+   ${(c.clips||[]).length?`<h3 style="font-size:12px;color:var(--dim)">CLIPS</h3>`+c.clips.map(cl=>`<div><small>${esc(cl.dir)} ${cl.duration_s||""}s</small> <audio controls preload="none" src="/api/clip/${encodeURIComponent(cl.clip_id)}.wav"></audio></div>`).join(""):""}
+   ${c.channel==="virtual"||c.channel==="sim"?`<h3 style="font-size:12px;color:var(--dim)">MESSAGE TO VICTIM (typed by a human)</h3><input id="msgtxt" maxlength="120" style="width:70%"> <button onclick="op({op:'show_team',case_id:'${c.id}',text:$('msgtxt').value})">send</button>`:""}`;
+}
+$('uplink').onclick=()=>op({op:"uplink",on:!(S&&S.global.uplink)});
+$('sim').onclick=()=>op({op:S&&S.sim.running?"sim_stop":"sim_start"});
+$('newjudge').onclick=()=>op({op:"new_judge"});
+fetch('/api/lan').then(r=>r.json()).then(d=>{window.LAN=d.ip;});
+connect();
+</script></body></html>

@@ -1,0 +1,160 @@
+import asyncio
+import json
+import time
+from pathlib import Path
+
+from cc import scheduler
+from mock_street import MockPhone
+
+FIX = Path(__file__).resolve().parents[2] / "fixtures" / "snapshot_v1.json"
+
+
+def snap(sos=True, lang="de"):
+    s = json.loads(FIX.read_text())
+    s["interaction"].update(sos_active=sos, lang=lang)
+    return s
+
+
+async def connected(server):
+    ph = MockPhone(server.url, "P1", verbose=False)
+    await ph.connect()
+    await ph.wait_for(lambda x: x["type"] == "case_view")
+    return ph
+
+
+def test_sos_gives_p1_needs_you_and_brief_approval_then_task(server):
+    """C4 + C7: SOS → P1 + needs-you + brief proposal; operator approves → fake phone receives task."""
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
+        await ph.wait_for(lambda x: x["type"] == "tool_calls")
+        await asyncio.sleep(0.3)
+        c = server.hub.store.case("4DD0")
+        assert c["priority"] == 1 and c["needs_human"]
+        d = server.hub.store.all("decision")[0]
+        assert d["source"] == "rule" and d["fallback_reason"]  # llama-server off → rule
+        alerts = [a for a in server.hub.store.all("alert") if not a["acked"]]
+        assert alerts
+        aps = [a for a in server.hub.store.all("approval") if a["status"] == "pending"]
+        assert len(aps) == 1 and aps[0]["call"]["name"] == "brief_team"
+        # brief_team never went down in tool_calls
+        assert all(cl["name"] != "brief_team" for m in ph.of_type("tool_calls") for cl in m["payload"]["calls"])
+        server.call(server.hub.dash_op, {"op": "approve", "approval_id": aps[0]["approval_id"]})
+        t = await ph.wait_for(lambda x: x["type"] == "task")
+        assert t["payload"]["team"] == "2" and t["payload"]["watch"] == "4DD0" and t["payload"]["priority"] == 1
+        await ph.send("task_ack", {"task_id": t["payload"]["task_id"], "status": "done", "note": ""})
+        await asyncio.sleep(0.3)
+        assert server.hub.store.case("4DD0")["state"] == "reached"
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_tool_calls_go_down_once_and_failed_replans_once(server):
+    async def go():
+        ph = await connected(server)
+        ph.tool_results = "failed"
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
+        await asyncio.sleep(1.5)
+        evs = [d["event"]["type"] for d in server.hub.store.all("decision")]
+        assert evs[0] == "snapshot_change" and "tool_failed" in evs
+        first = server.hub.store.all("decision")[0]
+        assert len(first.get("replanned", [])) == len(first["out_calls"])  # at most once per call
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_not_answering_twice_becomes_p1_with_alert(server):
+    """C6: a victim that doesn't answer two questions becomes P1 with an alert."""
+    async def go():
+        ph = await connected(server)
+        s = snap(sos=False)
+        s["body_state"]["label"] = "ok"
+        s["vitals"] = {"hr_bpm": 80, "hr_trend": 0}
+        s["interaction"]["missed_checkins"] = 0
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s})
+        await asyncio.sleep(0.5)
+        hub = server.hub
+        c = hub.store.case("4DD0")
+        assert c["open_question"] and c["priority"] > 1
+        for _ in range(2):  # let two questions expire
+            c = hub.store.case("4DD0")
+            if not c["open_question"]:
+                c["open_question"] = {"qid": "MOVE_IF_HEAR", "sent_ts": int(time.time())}
+            c["open_question"]["sent_ts"] -= 61
+            hub.store.save_case(c)
+            server.call(scheduler.tick, hub)
+            await asyncio.sleep(0.4)
+        c = hub.store.case("4DD0")
+        assert c["priority"] == 1 and c["needs_human"]
+        assert any(a["kind"] == "stopped_responding" for a in hub.store.all("alert"))
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_missed_checkins(server):
+    hub = server.hub
+    c = hub.store.new_case("S09", "sim", None)
+    c["next_checkin_ts"], c["q_since_checkin"], c["missed_checkins"] = int(time.time()) - 1, True, 1
+    hub.store.save_case(c)
+    server.call(scheduler.tick, hub)
+    c = hub.store.case("S09")
+    assert c["missed_checkins"] == 2 and c["priority"] == 1
+
+
+def test_take_over_release_resume(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "take_over", "case_id": "4DD0"})
+        c = server.hub.store.case("4DD0")
+        assert c["autopilot"] is False and c["owner"] == "operator"
+        server.call(server.hub.dash_op, {"op": "release", "case_id": "4DD0"})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        assert c["autopilot"] is True and c["owner"] is None
+        assert server.hub.store.all("decision")[-1]["calls"][0]["name"] == "resume_autopilot"
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_report_creates_case(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("report", {"transcript": "two people basement Linden 4", "people": 2, "location_text": "basement of Linden 4",
+                                 "conscious": ["no", "yes"], "injury": [], "hazards": ["water"], "needs": ["medical"], "urgency": "high",
+                                 "mentions_watch": None, "needs_human": False, "near_watches": ["4DD0"], "source": "rule", "model_version": "rule-v1"})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("R-1")
+        assert c and c["channel"] == "report" and c["priority"] == 1 and c["facts"]["near_watches"] == ["4DD0"]
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_approved_update_reaches_phone_with_expiry(server):
+    """C12 acceptance (without network): an approved official update reaches the fake phone with expires_ts."""
+    async def go():
+        ph = await connected(server)
+        server.hub.store.put("official_update", {"update_id": "u-1", "text": "DWD: Unwetterwarnung Ahrweiler", "source_url": "https://www.dwd.de/x",
+                                                 "fetched_ts": int(time.time()), "status": "pending", "expires_ts": None})
+        server.call(server.hub.dash_op, {"op": "update_approve", "update_id": "u-1"})
+        u = await ph.wait_for(lambda x: x["type"] == "update")
+        assert u["payload"]["expires_ts"] > time.time() + 3600 and u["payload"]["source"] == "dwd.de" and u["payload"]["kind"] == "OFFICIAL"
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_offline_outbox_redelivers_task(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
+        await asyncio.sleep(0.5)
+        await ph.close()
+        await asyncio.sleep(0.3)
+        ap = [a for a in server.hub.store.all("approval") if a["status"] == "pending"][0]
+        server.call(server.hub.dash_op, {"op": "approve", "approval_id": ap["approval_id"]})
+        ph2 = MockPhone(server.url, "P1", verbose=False)
+        await ph2.connect()
+        await ph2.wait_for(lambda x: x["type"] == "task")
+        await ph2.close()
+    asyncio.run(go())

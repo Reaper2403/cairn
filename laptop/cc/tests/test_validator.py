@@ -1,0 +1,106 @@
+import time
+
+from cc.validator import autonomy, validate
+
+NOW = 1_000_000.0
+TEAMS = [{"team_id": "2", "node": "P1", "status": "free"}, {"team_id": "1", "node": "SIM", "status": "busy", "simulated": True}]
+
+
+def case(**kw):
+    c = {"case_id": "4DD0", "channel": "watch", "node": "P1", "priority": 2, "autopilot": True, "owner": None,
+         "watch": {"interaction": {"lang": "de"}}, "open_question": None, "q_times": [], "last_phrase_ts": 0, "quiet_until_ts": 0}
+    c.update(kw)
+    return c
+
+
+def v(calls, c=None, ids=None):
+    c = c or case()
+    return [r["verdict"] for r in validate(calls, c, TEAMS, ids or {"4DD0", "R-1"}, now=NOW)]
+
+
+def call(name, **a):
+    return {"name": name, "arguments": a}
+
+
+def test_ok_calls():
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), call("ask_victim", id="4DD0", question_id="ARE_YOU_HURT"),
+              call("set_checkin", id="4DD0", minutes=5), call("request_human", id="4DD0", reason="x"),
+              call("update_case", id="4DD0", priority=1)]) == ["ok"] * 5
+
+
+def test_schema():
+    assert v([call("nope", id="4DD0")]) == ["rejected:unknown_tool"]
+    assert v([call("set_checkin", id="4DD0", minutes=31)])[0].startswith("rejected:schema")
+    assert v([call("ask_victim", id="4DD0", question_id="WHERE_ARE_YOU")])[0].startswith("rejected:schema")
+    assert v([call("request_human", id="4DD0", reason="x" * 91)])[0].startswith("rejected:schema")
+    assert v([call("set_checkin", id="4DD0")])[0].startswith("rejected:schema")
+    assert v([call("set_checkin", id="4DD0", minutes=2, extra=1)])[0].startswith("rejected:schema")
+    assert v([call("update_case", id="4DD0", priority=1, fields={"trapped": "maybe"})])[0].startswith("rejected:schema")
+
+
+def test_openai_shape_and_string_args():
+    r = validate([{"type": "function", "function": {"name": "set_checkin", "arguments": '{"id":"4DD0","minutes":2}'}}], case(), TEAMS, {"4DD0"}, now=NOW)
+    assert r[0]["verdict"] == "ok"
+
+
+def test_grounding():
+    assert v([call("set_checkin", id="7A1C", minutes=2)]) == ["rejected:wrong_id"]
+    assert v([call("merge_reports", a="4DD0", b="ZZZZ")]) == ["rejected:unknown_case"]
+    assert v([call("merge_reports", a="R-1", b="4DD0")]) == ["rejected:wrong_id"]
+    assert v([call("merge_reports", a="4DD0", b="R-1")]) == ["ok"]
+    assert v([call("brief_team", team="9", text="go", priority=1)]) == ["rejected:unknown_team"]
+    assert v([call("brief_team", team="2", text="go", priority=1, id="7A1C")]) == ["rejected:wrong_id"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="en")]) == ["rejected:wrong_lang"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="en")], case(watch=None)) == ["ok"]  # null lang → en
+    rep = case(case_id="R-1", channel="report", watch=None)
+    assert v([call("ask_victim", id="R-1", question_id="ARE_YOU_OK")], rep) == ["rejected:report_channel"]
+    assert v([call("play_phrase", id="R-1", phrase_id="HELP_COMING", lang="en")], rep) == ["rejected:report_channel"]
+    assert v([call("set_checkin", id="R-1", minutes=1)], rep) == ["rejected:report_channel"]
+
+
+def test_rate_limits():
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], case(last_phrase_ts=NOW - 30)) == ["rejected:phrase_rate"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), call("play_phrase", id="4DD0", phrase_id="SAVE_ENERGY", lang="de")]) == ["ok", "rejected:phrase_rate"]
+    assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], case(open_question={"qid": "X", "sent_ts": NOW - 10})) == ["rejected:question_open"]
+    assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], case(open_question={"qid": "X", "sent_ts": NOW - 61})) == ["ok"]
+    assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK"), call("ask_victim", id="4DD0", question_id="ARE_YOU_HURT")]) == ["ok", "rejected:question_open"]
+    assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], case(q_times=[NOW - 500 + i for i in range(6)])) == ["rejected:question_rate"]
+
+
+def test_quiet_window():
+    c = case(quiet_until_ts=NOW + 30)
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), call("update_case", id="4DD0", priority=1),
+              call("request_human", id="4DD0", reason="x"), call("brief_team", team="2", text="go", priority=1)], c) == \
+        ["rejected:quiet", "ok", "ok", "rejected:quiet"]
+
+
+def test_safety_eta_and_honest_brief():
+    assert v([call("brief_team", team="2", text="4DD0 trapped 3 h, leg injury. Linden 4: 2 people. Bring cutting tools.", priority=1, id="4DD0")]) == ["ok"]
+    assert v([call("brief_team", team="2", text="ETA 5 min, go to 4DD0", priority=1)]) == ["rejected:eta"]
+    assert v([call("brief_team", team="2", text="team arriving in 5 minutes", priority=1)]) == ["rejected:eta"]
+    released = case(autopilot=False, owner=None)
+    for s in ("help in 5 min", "rescuers 10 minutes away", "Hilfe in 5 Minuten", "Sie sind gleich da", "team arriving"):
+        assert v([call("resume_autopilot", id="4DD0", summary=s)], released) == ["rejected:eta"], s
+    assert v([call("resume_autopilot", id="4DD0", summary="trapped, leg injury, answering")], released) == ["ok"]
+
+
+def test_ownership():
+    owned = case(autopilot=False, owner="operator")
+    assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], owned) == ["rejected:autopilot_off"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], owned) == ["rejected:autopilot_off"]
+    assert v([call("resume_autopilot", id="4DD0", summary="ok")], owned) == ["rejected:owner_set"]
+    assert v([call("resume_autopilot", id="4DD0", summary="ok")], case()) == ["rejected:not_released"]
+    assert v([call("update_case", id="4DD0", priority=1), call("request_human", id="4DD0", reason="x")], owned) == ["ok", "ok"]
+
+
+def test_autonomy_levels():
+    c = case(priority=2)
+    assert autonomy(call("update_case", id="4DD0", priority=3), c) == "A2"  # lowering → approval
+    assert autonomy(call("update_case", id="4DD0", priority=1), c) == "A1"  # change to P1
+    assert autonomy(call("update_case", id="4DD0", priority=2), c) == "A0"
+    assert autonomy(call("request_human", id="4DD0", reason="x"), c) == "A1"
+    assert autonomy(call("brief_team", team="2", text="x", priority=1), c) == "A2"
+    assert autonomy(call("merge_reports", a="4DD0", b="R-1"), c) == "A2"
+    assert autonomy(call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), c) == "A0"
+    # lowering passes the validator because it is routed to A2
+    assert v([call("update_case", id="4DD0", priority=3)], c) == ["ok"]

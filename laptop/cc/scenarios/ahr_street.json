@@ -1,0 +1,552 @@
+[
+ {
+  "t_s": 0,
+  "id": "S01",
+  "kind": "answer_policy",
+  "data": {
+   "default": "none",
+   "delay_s": 4
+  }
+ },
+ {
+  "t_s": 0,
+  "id": "S01",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S01",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "still_long",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 54,
+    "hr_trend": -1,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 1800,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": false
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "SOS",
+    "sos_active": true,
+    "sos_count": 1,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "de"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: care-home ground floor, not responding"
+  }
+ },
+ {
+  "t_s": 2,
+  "id": "S02",
+  "kind": "answer_policy",
+  "data": {
+   "default": "yes",
+   "delay_s": 5,
+   "per_question": {
+    "CAN_YOU_MOVE": "no",
+    "ANYONE_WITH_YOU": "yes"
+   }
+  }
+ },
+ {
+  "t_s": 2,
+  "id": "S02",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S02",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "still_long",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 104,
+    "hr_trend": 0,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 600,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": false
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "HOME",
+    "sos_active": false,
+    "sos_count": 0,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "de"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: trapped on first floor"
+  }
+ },
+ {
+  "t_s": 4,
+  "id": "S03",
+  "kind": "answer_policy",
+  "data": {
+   "default": "yes",
+   "delay_s": 4,
+   "per_question": {
+    "MOVE_IF_HEAR": "yes",
+    "ARE_YOU_OK": "yes",
+    "BREATHING_OK": "yes",
+    "ARE_YOU_TRAPPED": "no",
+    "ARE_YOU_HURT": "no",
+    "CAN_YOU_MOVE": "yes",
+    "ANYONE_WITH_YOU": "no"
+   }
+  }
+ },
+ {
+  "t_s": 4,
+  "id": "S03",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S03",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "moving",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 88,
+    "hr_trend": 0,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 0,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": false
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "HOME",
+    "sos_active": false,
+    "sos_count": 0,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "en"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: on a roof, calm"
+  }
+ },
+ {
+  "t_s": 6,
+  "id": "S02",
+  "kind": "event",
+  "data": "EVT,sos"
+ },
+ {
+  "t_s": 6,
+  "id": "S02",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S02",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "sos",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 108,
+    "hr_trend": 1,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 600,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": false
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "SOS",
+    "sos_active": true,
+    "sos_count": 1,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "de"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: trapped on first floor"
+  }
+ },
+ {
+  "t_s": 8,
+  "id": "S04",
+  "kind": "answer_policy",
+  "data": {
+   "default": "yes",
+   "delay_s": 6,
+   "per_question": {
+    "MOVE_IF_HEAR": "yes",
+    "ARE_YOU_OK": "yes",
+    "BREATHING_OK": "yes",
+    "ARE_YOU_TRAPPED": "no",
+    "ARE_YOU_HURT": "yes",
+    "CAN_YOU_MOVE": "yes",
+    "ANYONE_WITH_YOU": "no"
+   }
+  }
+ },
+ {
+  "t_s": 8,
+  "id": "S04",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S04",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "ok",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 92,
+    "hr_trend": 0,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 0,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": false
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "HOME",
+    "sos_active": false,
+    "sos_count": 0,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "en"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: walking through water"
+  }
+ },
+ {
+  "t_s": 10,
+  "id": "S05",
+  "kind": "answer_policy",
+  "data": {
+   "default": "yes",
+   "delay_s": 9,
+   "per_question": {
+    "MOVE_IF_HEAR": "yes",
+    "ARE_YOU_OK": "yes",
+    "BREATHING_OK": "yes",
+    "ARE_YOU_TRAPPED": "no",
+    "ARE_YOU_HURT": "no",
+    "CAN_YOU_MOVE": "yes",
+    "ANYONE_WITH_YOU": "no"
+   }
+  }
+ },
+ {
+  "t_s": 10,
+  "id": "S05",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S05",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "still_long",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 72,
+    "hr_trend": 0,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 900,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": false
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "HOME",
+    "sos_active": false,
+    "sos_count": 0,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "ar"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: elderly, in attic"
+  }
+ },
+ {
+  "t_s": 40,
+  "id": "S04",
+  "kind": "event",
+  "data": "EVT,fall"
+ },
+ {
+  "t_s": 40,
+  "id": "S04",
+  "kind": "snapshot",
+  "data": {
+   "schema": "cairn.watch.v1",
+   "device_id": "S04",
+   "seq": 812,
+   "uptime_s": 5321,
+   "mode": "LINKED",
+   "body_state": {
+    "label": "fall",
+    "confidence": 0.6,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "gesture": {
+    "label": "none",
+    "confidence": 1.0,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "audio_class": {
+    "label": "silence",
+    "confidence": 0.7,
+    "source": "rule",
+    "model_version": "rule-v1"
+   },
+   "vitals": {
+    "hr_bpm": 124,
+    "hr_trend": 1,
+    "hr_source": "sim"
+   },
+   "motion": {
+    "still_s": 0,
+    "motion_rms": 0.01,
+    "impact_g_max_60s": 1.1,
+    "fall_recent": true
+   },
+   "audio": {
+    "vad": false,
+    "rms": 21
+   },
+   "proximity": {
+    "band": "in_range",
+    "rssi": -80,
+    "trend": 0,
+    "source": "sim"
+   },
+   "interaction": {
+    "screen": "HOME",
+    "sos_active": false,
+    "sos_count": 0,
+    "last_answer": "none",
+    "last_answer_mode": null,
+    "last_question_id": null,
+    "missed_checkins": 0,
+    "lang": "en"
+   },
+   "device": {
+    "battery_pct": null,
+    "fw": "sim"
+   },
+   "sim_label": "SIM: walking through water"
+  }
+ }
+]

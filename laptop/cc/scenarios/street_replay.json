@@ -1,0 +1,170 @@
+[
+ {
+  "type": "beacon",
+  "payload": {
+   "device_id": 1179012560,
+   "id4": "4DD0",
+   "seq": 7,
+   "mode": "RESCUE",
+   "body_state": "fall",
+   "body_conf": 0.6,
+   "hr_bpm": 118,
+   "hr_trend": 1,
+   "still_min": 12,
+   "flags": {
+    "vad": false,
+    "sos_active": true,
+    "fall_recent": false,
+    "answered_recent": false,
+    "low_battery": false,
+    "hr_external": false,
+    "needs_attention": true
+   },
+   "motion_level": 1,
+   "sos_count": 1,
+   "battery_pct": 64,
+   "last_answer": "yes",
+   "missed_checkins": 2,
+   "tx_power_1m": -59,
+   "rssi": -71,
+   "seen_ts": 1795867200,
+   "band": "near"
+  }
+ },
+ {
+  "dup": true
+ },
+ {
+  "type": "snapshot",
+  "payload": {
+   "watch": "4DD0",
+   "snapshot": {
+    "schema": "cairn.watch.v1",
+    "device_id": "4DD0",
+    "seq": 812,
+    "uptime_s": 5321,
+    "mode": "LINKED",
+    "body_state": {
+     "label": "still_long",
+     "confidence": 0.6,
+     "source": "rule",
+     "model_version": "rule-v1"
+    },
+    "gesture": {
+     "label": "none",
+     "confidence": 1.0,
+     "source": "rule",
+     "model_version": "rule-v1"
+    },
+    "audio_class": {
+     "label": "silence",
+     "confidence": 0.7,
+     "source": "rule",
+     "model_version": "rule-v1"
+    },
+    "vitals": {
+     "hr_bpm": 118,
+     "hr_trend": 1,
+     "hr_source": "garmin"
+    },
+    "motion": {
+     "still_s": 742,
+     "motion_rms": 0.01,
+     "impact_g_max_60s": 1.1,
+     "fall_recent": false
+    },
+    "audio": {
+     "vad": false,
+     "rms": 21
+    },
+    "proximity": {
+     "band": "near",
+     "rssi": -68,
+     "trend": 1,
+     "source": "ble"
+    },
+    "interaction": {
+     "screen": "SOS",
+     "sos_active": true,
+     "sos_count": 1,
+     "last_answer": "yes",
+     "last_answer_mode": "wrist",
+     "last_question_id": "ARE_YOU_TRAPPED",
+     "missed_checkins": 2,
+     "lang": "de"
+    },
+    "device": {
+     "battery_pct": 64,
+     "fw": "cairn-watch-0.2.0"
+    }
+   }
+  }
+ },
+ {
+  "wait_s": 1
+ },
+ {
+  "type": "watch_event",
+  "payload": {
+   "watch": "4DD0",
+   "line": "EVT,answer,ARE_YOU_TRAPPED,yes,wrist",
+   "name": "answer",
+   "args": [
+    "ARE_YOU_TRAPPED",
+    "yes",
+    "wrist"
+   ]
+  }
+ },
+ {
+  "type": "facts",
+  "payload": {
+   "watch": "4DD0",
+   "speaker": "victim",
+   "transcript": "mein Bein tut weh",
+   "answer": "yes",
+   "trapped": "yes",
+   "injury": [
+    "leg"
+   ],
+   "others_present": 1,
+   "conscious": "yes",
+   "distress": "high",
+   "lang": "de",
+   "needs_human": false,
+   "source": "rule",
+   "model_version": "rule-v1"
+  }
+ },
+ {
+  "type": "report",
+  "payload": {
+   "speaker": "rescuer",
+   "transcript": "Found two people in the basement of Linden 4, one unconscious",
+   "people": 2,
+   "location_text": "basement of Linden 4",
+   "conscious": [
+    "no",
+    "yes"
+   ],
+   "injury": [],
+   "hazards": [
+    "water"
+   ],
+   "needs": [
+    "medical"
+   ],
+   "urgency": "high",
+   "mentions_watch": null,
+   "needs_human": false,
+   "near_watches": [
+    "4DD0"
+   ],
+   "source": "rule",
+   "model_version": "rule-v1"
+  }
+ },
+ {
+  "wait_s": 3
+ }
+]

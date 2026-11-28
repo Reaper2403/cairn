@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>CAIRN judge watch</title>
+<style>
+:root{--bg:#000;--fg:#f2f2f2;--dim:#8a8a8a;--red:#e0302a;--green:#25a244;--amber:#e8a317}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+body{margin:0;background:#111;color:var(--fg);font-family:-apple-system,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+.tag{margin:10px 0 6px;font-size:12px;color:var(--dim);letter-spacing:.08em}
+.watch{width:min(92vw,420px);aspect-ratio:1;border-radius:50%;background:var(--bg);border:10px solid #2a2a2a;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12%;position:relative;overflow:hidden}
+.screen{display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;height:100%}
+.screen.on{display:flex}
+.big{font-size:clamp(22px,7vw,34px);font-weight:800;line-height:1.1}
+.small{font-size:14px;color:var(--dim)}
+.hold{width:70%;aspect-ratio:1;border-radius:50%;background:var(--red);color:#fff;font-weight:800;font-size:clamp(16px,5vw,22px);border:none;position:relative}
+.hold .ring{position:absolute;inset:-6px;border-radius:50%;border:6px solid #fff;clip-path:inset(0 0 100% 0)}
+.row{display:flex;gap:10px;width:100%}
+.row button{flex:1;padding:18px 0;font-size:22px;font-weight:800;border:none;border-radius:16px;color:#fff}
+.yes{background:var(--green)}.no{background:var(--red)}.ok{background:var(--green);width:80%;padding:18px;border:none;border-radius:16px;font-size:22px;font-weight:800;color:#fff}
+#sos{background:#3a0000}#sos .big{animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.4}}
+.status{margin:10px;font-size:12px;color:var(--dim)}
+.status b{color:var(--fg)}
+</style></head>
+<body>
+<div class="tag">JUDGE DEVICE · VIRTUAL WATCH {{ID4}} · code {{CODE}}</div>
+<div class="watch">
+  <div class="screen on" id="home"><div class="small">CAIRN · <span id="clock"></span></div>
+    <button class="hold" id="holdbtn"><span class="ring" id="ring"></span>HOLD FOR HELP</button>
+    <div class="small">hold 3 s</div></div>
+  <div class="screen" id="sos"><div class="big">HELP<br>REQUESTED</div><div class="small" id="sosage">just now</div><div class="small">Stay where you are.<br>Hold 3 s anywhere to cancel</div></div>
+  <div class="screen" id="ask"><div class="big" id="qtext">?</div><div class="row"><button class="yes" id="yes">YES</button><button class="no" id="no">NO</button></div></div>
+  <div class="screen" id="check"><div class="big">ARE YOU OK?</div><div class="small" id="checkcd">30</div><button class="ok" id="imok">I'M OK</button></div>
+  <div class="screen" id="msg"><div class="small" id="msghdr">FROM RESCUE TEAM</div><div class="big" id="msgtext" style="font-size:20px"></div><div class="small">tap to close</div></div>
+  <div class="screen" id="phrase"><div class="small">🔊</div><div class="big" id="phrasetext" style="font-size:22px"></div></div>
+</div>
+<div class="status">link: <b id="link">connecting…</b> · <span id="last"></span></div>
+<script>
+const ID4="{{ID4}}";
+const Q={ARE_YOU_OK:"Are you okay?",ARE_YOU_TRAPPED:"Are you trapped?",ARE_YOU_HURT:"Are you hurt?",CAN_YOU_MOVE:"Can you move?",
+  ANYONE_WITH_YOU:"Is anyone with you?",BREATHING_OK:"Are you breathing normally?",MOVE_IF_HEAR:"If you can hear me, press YES."};
+const P={HELP_COMING:"Help is coming. You are not alone.",STAY_STILL:"Stay where you are if it is safe.",MOVE_IF_HEAR:"If you can hear me, move your wrist.",
+  ARE_YOU_OK:"Are you okay?",ARE_YOU_TRAPPED:"Are you trapped?",ARE_YOU_HURT:"Are you hurt?",CAN_YOU_MOVE:"Can you move?",ANYONE_WITH_YOU:"Is anyone with you?",
+  BREATHING_OK:"Are you breathing normally?",RESCUERS_CLOSE:"Rescuers are close. Knock or shout when you hear them.",RESCUERS_MINUTES:"Rescuers are on their way.",
+  COVER_MOUTH:"Cover your mouth and nose from dust.",GO_UP:"If water is rising and you can move, go upstairs.",SAVE_ENERGY:"Rest and save your energy. We are checking on you.",
+  WE_HEARD_YOU:"We heard you. Help is on the way.",SPEAK_NOW:"Speak now.",CHECKING_AGAIN:"We are checking on you again."};
+let ws, seq=0, t0=Date.now(), screen="home", sos=false, sosCount=0, sosTs=0, q=null, lastAnswer="none", lastMode=null, lastQ=null, prev="home", checkTimer=null;
+const $=id=>document.getElementById(id);
+function show(s){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===s));if(s!=="phrase")screen=s;}
+function speak(t){$('last').textContent=t;try{if(!window.speechSynthesis)throw 0;const v=speechSynthesis.getVoices();const u=new SpeechSynthesisUtterance(t);u.lang="en-US";speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}
+  $('phrasetext').textContent=t;const back=screen;show('phrase');setTimeout(()=>show(back),3500);}
+function snap(){return {schema:"cairn.watch.v1",device_id:ID4,seq:++seq,uptime_s:Math.round((Date.now()-t0)/1000),mode:"LINKED",
+  body_state:{label:sos?"sos":"ok",confidence:1,source:"button",model_version:"virtual"},gesture:{label:"none",confidence:1,source:"rule",model_version:"virtual"},
+  audio_class:{label:"silence",confidence:1,source:"rule",model_version:"virtual"},vitals:{hr_bpm:null,hr_trend:null,hr_source:null},motion:null,audio:null,
+  proximity:{band:"unknown",rssi:null,trend:0,source:"virtual"},
+  interaction:{screen:screen.toUpperCase(),sos_active:sos,sos_count:sosCount,last_answer:lastAnswer,last_answer_mode:lastMode,last_question_id:lastQ,missed_checkins:0,lang:"en"},
+  device:{battery_pct:null,fw:"cairn-virtual-0.1"}}}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));}
+function evt(line){send({t:"evt",data:line});}
+function sendSnap(){send({t:"snap",data:snap()});}
+function connect(){ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/virtual/"+ID4);
+  ws.onopen=()=>{$('link').textContent="connected";sendSnap();};
+  ws.onclose=()=>{$('link').textContent="offline, retrying";setTimeout(connect,2000);};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.t==="cmd")cmd(m.data);};}
+function cmd(line){const p=line.split(",");const c=p[0];
+  if(c==="ASK"){q=p[1];$('qtext').textContent=Q[q]||q;prev=screen==="ask"?prev:screen;show('ask');speak(P[q]||Q[q]||q);}
+  else if(c==="PLAY"){speak(P[p[1]]||p[1]);evt("EVT,played,"+p[1]);}
+  else if(c==="SHOW"){$('msghdr').textContent=p[1]==="OFFICIAL"?"OFFICIAL UPDATE":"FROM RESCUE TEAM";$('msgtext').textContent=p.slice(2).join(",");prev=screen;show('msg');speak(p.slice(2).join(","));}
+  else if(c==="CHECKIN"||c==="CHECK"){startCheck();}}
+function answer(a){if(!q)return;lastAnswer=a;lastMode="touch";lastQ=q;evt(`EVT,answer,${q},${a},touch`);q=null;show(sos?"sos":"home");sendSnap();}
+function startSos(){sos=true;sosCount++;sosTs=Date.now();show('sos');evt("EVT,sos");sendSnap();}
+function cancelSos(){sos=false;show('home');evt("EVT,sos_cancel");sendSnap();}
+function startCheck(){show('check');let n=30;$('checkcd').textContent=n;clearInterval(checkTimer);checkTimer=setInterval(()=>{n--;$('checkcd').textContent=n;if(n<=0){clearInterval(checkTimer);evt("EVT,sos,no_response");sos=true;sosCount++;sosTs=Date.now();show('sos');sendSnap();}},1000);}
+function holdable(el,ms,fn,ring){let t=null,st=0,raf=null;const down=e=>{e.preventDefault();st=Date.now();
+  const tick=()=>{const f=Math.min(1,(Date.now()-st)/ms);if(ring)ring.style.clipPath=`inset(${100-f*100}% 0 0 0)`;if(f>=1){up();fn();return;}raf=requestAnimationFrame(tick)};tick();};
+  const up=()=>{cancelAnimationFrame(raf);if(ring)ring.style.clipPath="inset(0 0 100% 0)";};
+  el.addEventListener('pointerdown',down);el.addEventListener('pointerup',up);el.addEventListener('pointerleave',up);}
+holdable($('holdbtn'),3000,startSos,$('ring'));
+holdable($('sos'),3000,cancelSos,null);
+$('yes').onclick=()=>answer("yes");$('no').onclick=()=>answer("no");
+$('imok').onclick=()=>{clearInterval(checkTimer);evt("EVT,check,ok");show(sos?"sos":"home");sendSnap();};
+$('msg').onclick=()=>show(prev==="msg"?"home":prev);
+setInterval(sendSnap,2000);
+setInterval(()=>{const d=new Date();$('clock').textContent=d.toTimeString().slice(0,5);if(sos)$('sosage').textContent=Math.round((Date.now()-sosTs)/60000)+" min since sent";},1000);
+connect();
+</script></body></html>

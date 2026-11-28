@@ -1,0 +1,220 @@
+"""Executor (COMMAND §8, §8.1): A0/A1 apply + route down, A2 → approvals; approval outcomes; alerts."""
+from __future__ import annotations
+
+import time
+
+from . import config
+from .store import new_id
+
+
+def hhmm(ts: float | None = None) -> str:
+    return time.strftime("%H:%M", time.localtime(ts or time.time()))
+
+
+def add_history(case: dict, text: str, ts: float | None = None):
+    h = case.setdefault("history", [])
+    h.append(f"{hhmm(ts)} {text}"[:80])
+    del h[:-20]
+
+
+def watch_command(call: dict) -> str | None:
+    """PHONE §6.2 mapping, for virtual and sim cases."""
+    n, a = call["name"], call["arguments"]
+    if n == "ask_victim":
+        return f"ASK,{a['question_id']},7"
+    if n == "play_phrase":
+        return f"PLAY,{a['phrase_id']}"
+    return None
+
+
+def raise_alert(hub, case: dict, kind: str, reason: str):
+    now = int(time.time())
+    for a in hub.store.all("alert"):
+        if a["case_id"] == case["case_id"] and not a.get("acked") and a["kind"] == kind:
+            a.update(reason=reason, ts=now, last_alert_ts=now)
+            hub.store.put("alert", a)
+            hub.dash_event({"t": "alert", "case_id": case["case_id"], "reason": reason, "kind": kind, "priority": case.get("priority")})
+            return
+    hub.store.put("alert", {"alert_id": new_id("al-"), "case_id": case["case_id"], "kind": kind, "reason": reason,
+                            "ts": now, "acked": False, "last_alert_ts": now, "priority": case.get("priority")})
+    hub.dash_event({"t": "alert", "case_id": case["case_id"], "reason": reason, "kind": kind, "priority": case.get("priority")})
+
+
+def apply_call(hub, case: dict, call: dict, autonomy: str, now: float):
+    n, a = call["name"], call["arguments"]
+    if n == "update_case":
+        prev = case.get("priority")
+        case["priority"] = a["priority"]
+        if "reason" in a:
+            case["reason"] = a["reason"]
+        if a.get("fields"):
+            merge_facts(case, a["fields"])
+        if a["priority"] == 1 and prev != 1:
+            raise_alert(hub, case, "p1", a.get("reason") or "raised to P1")
+    elif n == "request_human":
+        case["needs_human"], case["human_reason"] = True, a["reason"]
+        raise_alert(hub, case, "human", a["reason"])
+    elif n == "play_phrase":
+        case["last_phrase_ts"] = now
+        add_history(case, f"play {a['phrase_id']}", now)
+    elif n == "ask_victim":
+        case["open_question"] = {"qid": a["question_id"], "sent_ts": int(now)}
+        case["q_times"] = [t for t in case.get("q_times", []) if now - t < 600] + [now]
+        case["questions_10min"] = len(case["q_times"])
+        case["q_since_checkin"] = True
+        add_history(case, f"ask {a['question_id']}", now)
+    elif n == "set_checkin":
+        case["next_checkin_ts"] = int(now + a["minutes"] * 60)
+    elif n == "resume_autopilot":
+        case["autopilot"], case["needs_human"] = True, False
+        add_history(case, f"resume: {a['summary']}", now)
+
+
+def merge_facts(case: dict, new: dict):
+    f = case.setdefault("facts", {})
+    for k, v in new.items():
+        if v is None or k in ("source", "model_version", "transcript", "watch", "speaker", "answer"):
+            continue
+        if v == "unknown" and f.get(k) not in (None, "unknown"):
+            continue
+        if k == "injury" and isinstance(v, list):
+            f[k] = sorted(set(f.get(k) or []) | set(v))
+        else:
+            f[k] = v
+
+
+def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | None = None) -> list[dict]:
+    now = time.time() if now is None else now
+    executed, down = [], []
+    for i, v in enumerate(verdicts):
+        if v["verdict"] != "ok":
+            executed.append({"index": i, "name": v["call"]["name"], "status": "skipped"})
+            continue
+        call = v["call"]
+        if v["autonomy"] == "A2":
+            ap = {"approval_id": new_id("ap-"), "decision_id": decision["decision_id"], "case_id": case["case_id"], "call": call,
+                  "status": "pending", "by": None, "ts": int(now)}
+            hub.store.put("approval", ap)
+            hub.log.log("approval", ap, case_id=case["case_id"], node=case.get("node") or "")
+            executed.append({"index": i, "name": call["name"], "status": "approval", "approval_id": ap["approval_id"]})
+            continue
+        apply_call(hub, case, call, v["autonomy"], now)
+        down.append(call)
+        executed.append({"index": i, "name": call["name"], "status": "applied"})
+    hub.store.save_case(case)
+    route(hub, decision, case, down, executed)
+    return executed
+
+
+def route(hub, decision: dict, case: dict, calls: list[dict], executed: list[dict]):
+    """§8.1 routing of executed A0/A1 calls."""
+    if not calls:
+        return
+    ch = case.get("channel")
+    if ch == "watch":
+        if case.get("node"):
+            mid = hub.send_down(case["node"], "tool_calls", {"watch": case["case_id"], "calls": calls})
+            decision["out_msg_id"] = mid
+            decision["out_calls"] = calls
+            for e in executed:
+                if e["status"] == "applied":
+                    e["status"] = "sent"
+    elif ch in ("virtual", "sim"):
+        for c in calls:
+            cmd = watch_command(c)
+            if cmd:
+                if ch == "virtual":
+                    hub.send_virtual(case["case_id"], cmd)
+                else:
+                    hub.sim_command(case["case_id"], cmd)
+
+
+# ---- approvals --------------------------------------------------------------------------------------------------
+
+def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator", status: str | None = None):
+    ap = hub.store.get("approval", approval_id)
+    if not ap or ap["status"] != "pending":
+        return None
+    ap["status"] = status or ("approved" if approved else "declined")
+    ap["by"], ap["decided_ts"] = by, int(time.time())
+    hub.store.put("approval", ap)
+    hub.log.log("approval", ap, case_id=ap["case_id"])
+    case = hub.store.case(ap["case_id"])
+    call = ap["call"]
+    n, a = call["name"], call["arguments"]
+    if ap["status"] == "approved" and case:
+        if n == "brief_team":
+            create_task(hub, case, str(a["team"]), a["text"], a["priority"])
+        elif n == "update_case":
+            apply_call(hub, case, call, "A2", time.time())
+        elif n == "merge_reports":
+            other = hub.store.case(a["b"])
+            if other:
+                merge_facts(case, other.get("facts") or {})
+                case.setdefault("merged", []).append(other["case_id"])
+                other["state"] = "closed"
+                other["merged_into"] = case["case_id"]
+                hub.store.save_case(other)
+        add_history(case, f"approval {n} approved")
+        hub.store.save_case(case)
+    elif case:
+        add_history(case, f"approval {n} {ap['status']}")
+        hub.store.save_case(case)
+    if case:
+        hub.coordinator.enqueue(case["case_id"], {"type": "approval", "detail": {"tool": n, "status": ap["status"]}})
+    hub.dash_dirty()
+    return ap
+
+
+def create_task(hub, case: dict, team_id: str, brief: str, priority: int):
+    team = hub.store.get("team", team_id)
+    task = {"task_id": new_id("t-"), "team_id": team_id, "case_id": case["case_id"], "brief": brief, "priority": priority,
+            "status": "approved", "ts": int(time.time())}
+    hub.store.put("task", task)
+    case["has_task"] = task["task_id"]
+    case["state"] = "assigned"
+    case["owner"] = case.get("owner") or f"team {team_id}"
+    payload = {"task_id": task["task_id"], "team": team_id, "watch": case["case_id"], "brief": brief, "priority": priority}
+    if team and team.get("simulated"):
+        hub.sim_task(payload)
+    elif team and team.get("node"):
+        hub.send_down(team["node"], "task", payload)
+    task["status"] = "sent"
+    hub.store.put("task", task)
+    if team:
+        team.update(status="busy", task_id=task["task_id"])
+        hub.store.put("team", team)
+    hub.log.log("task", task, case_id=case["case_id"], node=(team or {}).get("node") or "")
+    return task
+
+
+def task_ack(hub, task_id: str, status: str, note: str = ""):
+    task = hub.store.get("task", task_id)
+    if not task:
+        return
+    task["status"], task["note"] = status, note
+    hub.store.put("task", task)
+    hub.log.log("task", task, case_id=task["case_id"])
+    team = hub.store.get("team", task["team_id"])
+    case = hub.store.case(task["case_id"])
+    if status in ("declined", "done") and team:
+        team.update(status="free", task_id=None)
+        hub.store.put("team", team)
+    if case:
+        if status == "done":
+            case["state"] = "reached"
+            add_history(case, f"team {task['team_id']} reached victim")
+        elif status == "declined":
+            case["has_task"] = None
+            case["state"] = "open"
+            if case.get("owner", "") == f"team {task['team_id']}":
+                case["owner"] = None
+            add_history(case, f"team {task['team_id']} declined")
+        elif status == "accepted":
+            add_history(case, f"team {task['team_id']} accepted")
+        hub.store.save_case(case)
+    if status == "declined" and case:
+        hub.coordinator.enqueue(case["case_id"], {"type": "approval", "detail": {"tool": "brief_team", "status": "declined"}})
+    if status in ("declined", "done") and team:
+        hub.team_free(team["team_id"])
+    hub.dash_dirty()
