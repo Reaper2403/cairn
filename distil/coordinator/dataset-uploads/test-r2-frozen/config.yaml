@@ -1,0 +1,70 @@
+base:
+  task: chat-completion
+  student_model_name: Qwen3.5-4B
+  teacher_model_name: zai.glm-5.3-low-thinking
+  llm_num_parallel_requests: 32
+tuning:
+  num_train_epochs: 3
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0002
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+synthgen:
+  train_generation_target: 1500
+  max_tool_calls_per_turn: unlimited
+  validation_instructions: >-
+    Work out the correct calls yourself from the input JSON and the system prompt's rules before reading the answer.
+    Reject the example if any of these holds: (1) the input JSON is not in the exact shape described (event type or detail keys outside the frozen list, case fields missing, history entries not 'HH:MM text');
+    (2) the case is inconsistent with the event (an answer to a question that was not open, missed_checkins not matching the history);
+    (3) a call differs from yours in tool, priority, phrase_id, question_id, lang, minutes or team, a call is missing or extra, or the calls are not in the system prompt's order;
+    (4) the priority is lowered below case.priority;
+    (5) request_human is missing for a child, facts needs_human, an unclear answer, not responding, worsening vitals, SOS not yet contacted, or conscious no;
+    (6) more than one ask_victim or play_phrase, or a question already answered in history or facts is asked again;
+    (7) play_phrase, ask_victim or set_checkin is called while quiet is true, autopilot is false, or on a report case;
+    (8) any argument (id, team, fact, count) is not in the input, or any text promises a time, ETA or arrival;
+    (9) the assistant writes anything other than tool calls or the single word NO_ACTION.
+    Accept otherwise.
+  mutators:
+  - name: event
+    values:
+    - "an sos event (detail {}) on a watch case that has not been contacted yet"
+    - "an answer event with answer yes, to a question that was open"
+    - "an answer event with answer no, to a question that was open"
+    - "an answer event with answer unclear (ambiguous speech or gesture)"
+    - "a checkin_due event where the victim has missed one check-in"
+    - "a checkin_due event or check no_response where the victim has now missed two or more check-ins"
+    - "a snapshot_change event where vitals worsen (hr_trend becomes 1 and hr_bpm above 110) or body_state becomes fallen"
+    - "a fall or impact event"
+    - "a still_long event or a snapshot_change to still_long"
+    - "a facts event from the Interpreter where the victim mentions a child or the facts say needs_human true"
+    - "a facts event from the Interpreter with panic (distress high), injuries or trapped"
+    - "a report event from a rescuer voice report (channel report, case id R-<n>)"
+    - "a team_free event for a case"
+    - "an approval event (approved, declined or expired)"
+    - "a tool_failed event (no_link or no_clip)"
+    - "a released event after an operator released the case (owner null, autopilot false)"
+    - "an sos_cancel event or a check event with result ok"
+    target_distribution: [3, 3, 2, 3, 2, 3, 3, 2, 1, 3, 2, 3, 2, 1, 1, 1, 1]
+  - name: case_state
+    values:
+    - "a fresh case with empty history and unknown facts"
+    - "a case mid-conversation with 2 to 5 history entries of questions and answers"
+    - "a case that has stopped responding (missed check-ins, long minutes_since_contact)"
+    - "a case owned by a human operator (autopilot false, owner set)"
+    - "a case where a rescuer is talking to the victim (quiet true)"
+    - "a case where every triage question is already answered and the victim is calm"
+    target_distribution: [3, 4, 2, 1, 1, 2]
+  - name: teams
+    values:
+    - "teams with a free team near the case"
+    - "teams where the only free team is not near the case"
+    - "teams that are all busy or offline"
+    target_distribution: [3, 2, 2]
+  - name: language
+    values:
+    - "a victim whose watch language is de"
+    - "a victim whose watch language is en"
+    - "a victim whose watch language is ar"
+    - "a victim whose watch language is null"
+    target_distribution: [4, 2, 1, 1]
