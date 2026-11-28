@@ -29,7 +29,9 @@ data class Case(
     val wifiIp: String? = null,
     val info: String? = null,
     val facts: VictimFacts? = null,
-    val factsLatencyMs: Long? = null,           // on-device Interpreter time (UI only, not sent)
+    val factsLatencyMs: Long? = null,
+    val lastClip: String? = null,               // newest victim voice clip (file path)
+    val lastClipS: Double? = null,           // on-device Interpreter time (UI only, not sent)
     val factsOverride: Map<String, String> = emptyMap(),
     val timeline: List<TimelineItem> = emptyList(),
     val priority: Int = 3,

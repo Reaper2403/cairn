@@ -628,7 +628,9 @@ class Node(private val ctx: Context) {
         cmd.send("clip", buildJsonObject { put("watch", id4); put("clip_id", clipId); put("dir", "victim"); put("duration_s", (dur * 10).toInt() / 10.0) })
         store.mutate(id4) { it.withEvent("Victim", "voice clip ${"%.1f".format(dur)} s", "sensor") }
         lastVictimClip.value = VictimClip(id4, clipId, f, null, null)
-        main.post { transcribeClip(id4, clipId, f) }
+        // No transcription: this phone's recognizer can't read recorded clips (tested). The rescuer plays it.
+        store.mutate(id4) { it.copy(lastClip = f.absolutePath, lastClipS = dur) }
+        alertSound()
     }
 
     data class VictimClip(val id4: String, val clipId: String, val file: File, val transcript: String?, val facts: VictimFacts?, val ms: Long? = null)

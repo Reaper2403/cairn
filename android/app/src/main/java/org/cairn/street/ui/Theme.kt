@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,3 +125,17 @@ fun reportFactsLine(r: org.cairn.street.logic.RescuerReport) = buildList {
     if (r.needs.isNotEmpty()) add("Needs: ${r.needs.joinToString()}")
     add("Urgency: ${r.urgency}")
 }.joinToString(" · ")
+
+/** Large play button for a victim voice clip (no transcript: played by the rescuer). */
+@Composable
+fun ClipPlayButton(path: String, seconds: Double?) {
+    var playing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Button({
+        if (playing) { org.cairn.street.audio.Player.stop(); playing = false }
+        else { org.cairn.street.audio.Player.play(java.io.File(path)) { playing = false }; playing = true }
+    }, modifier = Modifier.fillMaxWidth().height(88.dp), shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = C.talk, contentColor = Color.Black)) {
+        Text((if (playing) "■  Stop" else "▶  Play victim's voice") + (seconds?.let { " · %.1f s".format(it) } ?: ""),
+            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}

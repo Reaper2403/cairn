@@ -75,6 +75,7 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
                 factChips(f).forEach { (k, label) -> Chip(label, C.interpBg, C.interpText, Modifier.clickable { editKey = k }) }
                 Text("${f.source}/${f.model_version}", color = C.dim, fontSize = 11.sp)
             }
+            c.lastClip?.let { SectionLabel("Victim's voice"); ClipPlayButton(it, c.lastClipS) }
             SectionLabel("Conversation")
             val tl = c.timeline.filter { it.who != "System" || expanded }
             (if (expanded) tl else tl.takeLast(3)).forEach { t ->
@@ -182,11 +183,10 @@ fun TalkScreen(node: Node, id: String, nav: NavController) {
         PrimaryButton(if (recording) "Release to send" else "Back to victim", C.talk) { nav.popBackStack() }
     }) {
         clip?.takeIf { it.id4 == id }?.let { v ->
-            CardBox(modifier = Modifier.padding(top = 8.dp)) {
-                Text("VICTIM CLIP · ${"%.1f".format(Wav.durationS(v.file))} s", color = C.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                TextButton({ Player.play(v.file) }) { Text("▶ play", color = C.talk) }
-                Text(v.transcript?.let { "“$it”" } ?: "transcribing…", color = C.text, fontSize = 15.sp)
-                v.facts?.let { f -> Spacer(Modifier.height(6.dp)); InterpChip(f.source, v.ms, victimFactsLine(f)) }
+            Column(Modifier.padding(top = 8.dp)) {
+                Text("VICTIM SPOKE", color = C.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                ClipPlayButton(v.file.absolutePath, Wav.durationS(v.file))
             }
         }
         last?.let { Text("Last sent: $it", color = C.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
