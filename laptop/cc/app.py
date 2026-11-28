@@ -87,6 +87,11 @@ class Hub:
             if c.get("state") == "closed" and c.get("has_task"):
                 self._release_team(c, "case closed")
                 self.store.save_case(c)
+        for team in self.store.all("team"):  # orphaned: the team's task is no longer the case's live task
+            t = self.store.get("task", team.get("task_id")) if team.get("task_id") else None
+            c = self.store.case(t["case_id"]) if t else None
+            if t and (not c or c.get("has_task") != t["task_id"]):
+                self._release_team({"case_id": t["case_id"], "has_task": t["task_id"], "journey": (c or {}).get("journey", [])}, "case closed or reopened")
         self.bg.append(asyncio.create_task(scheduler.run(self)))
         self.bg.append(asyncio.create_task(self.coordinator.model_loop()))
         self.bg.append(asyncio.create_task(self._dash_loop()))
@@ -235,6 +240,7 @@ class Hub:
             return
         c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
         c["facts"], c["answers"], c["reason"], c["priority"] = {}, {}, None, 3  # a new emergency: nothing from before is assumed
+        self._release_team(c, "case reopened")  # old task belonged to the previous emergency
         c["has_task"], c["needs_human"] = None, False
         c["missed_checkins"], c["unanswered_q"], c["open_question"] = 0, 0, None
         executor.add_history(c, f"reopened: {why}")
