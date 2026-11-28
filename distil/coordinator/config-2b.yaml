@@ -45,7 +45,7 @@ synthgen:
     - "a tool_failed event (no_link or no_clip)"
     - "a released event after an operator released the case (owner null, autopilot false)"
     - "an sos_cancel event or a check event with result ok"
-    target_distribution: [3, 3, 2, 3, 2, 3, 3, 2, 1, 3, 2, 3, 2, 1, 1, 1, 1]
+    target_distribution: [3, 3, 2, 3, 2, 3, 3, 2, 1, 6, 5, 2, 3, 3, 2, 4, 2]
   - name: case_state
     values:
     - "a fresh case with empty history and unknown facts"

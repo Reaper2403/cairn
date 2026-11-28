@@ -29,3 +29,7 @@ Skipped for speed (hackathon skill): blind review of smokes (I read them myself)
 - Train smoke-1 128 rows (dry-run $0.89) → 5d2771e9-3287-4794-a633-1fcc8affca17. Spent: $17.50
 - Reviewer audit: "dust" isn't in the hazards enum → prompt v2.1: "structural hazard (collapse, dust) -> COVER_MOUTH". No test label uses COVER_MOUTH (0/136), so the labels and teacher scores stay valid. FROZEN Dataset v2.1: 423b75ab-d694-4b5f-9a17-ac280ceb9673 (supersedes b3b54d33). tools.json not regenerated.
 - Teacher re-eval with judge v2 (a8be5f56): judge 0.522, tce 0.301. **Teacher target ≈ 0.49–0.52.**
+- User reviewed the 18 test rows (test_review_v2.md): "looks right". **Test set agreed.**
+- Smoke-1 (144 rows): all single-turn, 3 bad-JSON inputs, 2 re-asks; mix short on facts (1), released (0), approval (2). Event weights raised: facts 6/5, approval 3, tool_failed 3, released 4, report 2.
+- Train full-1: 1500 rows on FROZEN v2.1 423b75ab (dry-run $10.35) → 5a962359-f8c6-4cf7-bb4f-3c638eded6e4. Spent: $31.77
+- Reviewer: the frozen test set has 0 `released` events and 0 `resume_autopilot` calls, so **the test score doesn't measure them**. Training full-1 already weights `released` at 4/52 (about 115 rows); I'll count them in the output. Canonical test set: `distil/coordinator/test.jsonl` (= dataset-uploads/test-r2-frozen/test.jsonl, 136 rows, prompt v2.1).
