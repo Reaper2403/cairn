@@ -495,7 +495,7 @@ class Hub:
             calls.append({"name": v["name"], "args": call.get("arguments"), "verdict": v["verdict"], "autonomy": v["autonomy"], "status": e.get("status")})
         victim = [c for c in calls if c["name"] in ("play_phrase", "ask_victim") and c["verdict"] == "ok"]
         rescuer = [c for c in calls if c["name"] in ("brief_team", "request_human") and c["verdict"] == "ok"]
-        self.buddy_add({"ts": d["ts"], "case": case["case_id"], "channel": case.get("channel"), "event": ev.get("type"),
+        self.buddy_add({"saw": saw(d), "checks": checks(d), "model_version": d.get("model_version"), "ts": d["ts"], "case": case["case_id"], "channel": case.get("channel"), "event": ev.get("type"),
                         "detail": ev.get("detail"), "source": d["source"], "fallback_reason": d.get("fallback_reason"),
                         "latency_ms": d["latency_ms"], "calls": calls, "victim": victim, "rescuer": rescuer,
                         "reason": case.get("reason")})
@@ -551,8 +551,16 @@ class Hub:
                               "age_s": int(time.time() - (c.get("created_ts") or time.time())),
                               "team": (self.store.get("task", c["has_task"]) or {}).get("team_id") if c.get("has_task") else None})
         g = self.globalsvc
-        return {"t": "state", "now": int(time.time()), "cases": out_cases,
-                "approvals": [a for a in self.store.all("approval") if a["status"] == "pending"],
+        now = time.time()
+        recent = [x for x in self.store.all("decision") if now - (x.get("ts") or 0) <= 600]
+        lat = [x["latency_ms"] for x in recent if x.get("source") == "model" and x.get("latency_ms") is not None]
+        alld = self.store.all("decision")
+        coord = {"decisions_10min": len(recent), "model_10min": sum(1 for x in recent if x.get("source") == "model"),
+                 "latency_ms": int(sorted(lat)[len(lat) // 2]) if lat else None,
+                 "decisions": len(alld), "rejections": sum(1 for x in alld for v in x.get("validator") or [] if str(v.get("verdict", "")).startswith("rejected")),
+                 "human_approvals": sum(1 for a in self.store.all("approval") if a["status"] == "approved")}
+        return {"t": "state", "now": int(time.time()), "cases": out_cases, "coord": coord,
+                "approvals": [{**a, **self._why(a)} for a in self.store.all("approval") if a["status"] == "pending"],
                 "alerts": [a for a in self.store.all("alert") if not a.get("acked")],
                 "teams": [{**t, "task": self.store.get("task", t.get("task_id")) if t.get("task_id") else None} for t in self.store.all("team")],
                 "buddy": self.buddy[-40:], "notes": self.notes[-10:],
@@ -565,6 +573,10 @@ class Hub:
                 "post": {"site": config.SITE, "name": config.POST_NAME},
                 "hq": {**self.hqlink.status(), "requests": self.hqlink.requests()[-20:]},
                 "recent_approvals": sorted([a for a in self.store.all("approval") if a["status"] != "pending"], key=lambda a: a.get("decided_ts") or 0)[-10:]}
+
+    def _why(self, a: dict) -> dict:
+        d = self.store.get("decision", a.get("decision_id")) if a.get("decision_id") else None
+        return {"saw": saw(d), "source": d.get("source")} if d else {}
 
     def label(self, c: dict) -> str:
         """One visible identity on every screen (phone, post, HQ): 'Case S01 · Sinzig'."""
@@ -666,6 +678,53 @@ class Hub:
         elif c["channel"] == "sim":
             self.sim_command(c["case_id"], cmd)
         # watch: no free-text tool exists in cairn.street.v1 (PHONE §5); shown on the phone via case history only
+
+
+EVENT_WORDS = {"snapshot_change": "watch update", "answer": "answer", "sos": "SOS", "check": "check-in", "checkin_due": "check-in due",
+               "team_free": "a team is free", "approval": "your decision", "tool_failed": "message to watch failed", "report": "rescuer report",
+               "facts": "rescuer voice note", "released": "given back to AI", "fall": "fall", "impact": "impact"}
+
+
+def saw(d: dict) -> str:
+    """'What it saw': only fields from the decision's own model input (no invented reasoning)."""
+    inp, ev = d.get("input") or {}, d.get("event") or {}
+    c = inp.get("case") or {}
+    w = c.get("watch") or {}
+    det = ev.get("detail") or {}
+    bits = [EVENT_WORDS.get(ev.get("type"), ev.get("type") or "event")]
+    if ev.get("type") == "answer" and det.get("question_id"):
+        bits[0] = f"answer {det['question_id']} = {det.get('answer')}"
+    if ev.get("type") == "snapshot_change" and det.get("changed"):
+        bits[0] = "changed: " + ", ".join(det["changed"][:3])
+    if w.get("sos_active"):
+        bits.append("SOS on")
+    if w.get("hr_bpm"):
+        bits.append(f"HR {w['hr_bpm']}" + {1: " ↑", -1: " ↓"}.get(w.get("hr_trend"), ""))
+    if w.get("body_state") and w["body_state"] not in ("normal", "unknown"):
+        bits.append(str(w["body_state"]).replace("_", " "))
+    if c.get("missed_checkins"):
+        bits.append(f"{c['missed_checkins']} missed check-ins")
+    if c.get("minutes_since_contact"):
+        bits.append(f"{c['minutes_since_contact']} min since contact")
+    free = [t["id"] for t in inp.get("teams") or [] if t.get("status") == "free"]
+    bits.append(f"free teams: {', '.join(free) or 'none'}")
+    return " · ".join(bits)
+
+
+CHECKS = {"brief_team": ["team exists and is free", "no ETA promise"], "play_phrase": ["language matches", "phrase rate ok", "no help promised before a team"],
+          "ask_victim": ["one question open at a time", "≤6 questions / 10 min"], "update_case": ["right case id", "lowering priority needs you"],
+          "request_human": ["right case id"], "set_checkin": ["right case id"], "resume_autopilot": ["nobody owns the case", "no ETA promise"],
+          "merge_reports": ["both cases exist"]}
+
+
+def checks(d: dict) -> list[str]:
+    """'What the validator checked': the rules that ran for each called tool (COMMAND §9), schema always."""
+    out = ["schema"]
+    for v in d.get("validator") or []:
+        for c in CHECKS.get(v.get("name"), []):
+            if c not in out:
+                out.append(c)
+    return out
 
 
 def qr_svg(data: str) -> str:
