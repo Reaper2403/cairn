@@ -39,3 +39,6 @@ def test_hq_feed_shape_matches_spec_fixture(server):
     assert got["uplink"] is False  # served while the uplink is off
     text = json.dumps(got)
     assert "facts" not in text and "transcript" not in text
+    assert c["label"] == "Case 4DD0 · Sinzig" and c["simulated"] is False
+    assert [j["step"] for j in c["journey"]][:2] == ["found", "triaged"] and c["journey"][0]["by"] == "rescuer phone P1"
+    assert got["site"] == "cc-5" and got["kpis"]["p1_waiting_no_team"] == 1

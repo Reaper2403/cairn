@@ -23,7 +23,7 @@ def call(name, **a):
 
 
 def test_ok_calls():
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), call("ask_victim", id="4DD0", question_id="ARE_YOU_HURT"),
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="de"), call("ask_victim", id="4DD0", question_id="ARE_YOU_HURT"),
               call("set_checkin", id="4DD0", minutes=5), call("request_human", id="4DD0", reason="x"),
               call("update_case", id="4DD0", priority=1)]) == ["ok"] * 5
 
@@ -51,17 +51,17 @@ def test_grounding():
     assert v([call("brief_team", team="9", text="go", priority=1)]) == ["rejected:unknown_team"]
     assert v([call("brief_team", team="1", text="go", priority=1)]) == ["rejected:team_not_free"]  # team 1 is busy
     assert v([call("brief_team", team="2", text="go", priority=1, id="7A1C")]) == ["rejected:wrong_id"]
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="en")]) == ["rejected:wrong_lang"]
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="en")], case(watch=None)) == ["ok"]  # null lang → en
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="en")]) == ["rejected:wrong_lang"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="en")], case(watch=None)) == ["ok"]  # null lang → en
     rep = case(case_id="R-1", channel="report", watch=None)
     assert v([call("ask_victim", id="R-1", question_id="ARE_YOU_OK")], rep) == ["rejected:report_channel"]
-    assert v([call("play_phrase", id="R-1", phrase_id="HELP_COMING", lang="en")], rep) == ["rejected:report_channel"]
+    assert v([call("play_phrase", id="R-1", phrase_id="WE_HEARD_YOU", lang="en")], rep) == ["rejected:report_channel"]
     assert v([call("set_checkin", id="R-1", minutes=1)], rep) == ["rejected:report_channel"]
 
 
 def test_rate_limits():
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], case(last_phrase_ts=NOW - 30)) == ["rejected:phrase_rate"]
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), call("play_phrase", id="4DD0", phrase_id="SAVE_ENERGY", lang="de")]) == ["ok", "rejected:phrase_rate"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="de")], case(last_phrase_ts=NOW - 30)) == ["rejected:phrase_rate"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="de"), call("play_phrase", id="4DD0", phrase_id="SAVE_ENERGY", lang="de")]) == ["ok", "rejected:phrase_rate"]
     assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], case(open_question={"qid": "X", "sent_ts": NOW - 10})) == ["rejected:question_open"]
     assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], case(open_question={"qid": "X", "sent_ts": NOW - 61})) == ["ok"]
     assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK"), call("ask_victim", id="4DD0", question_id="ARE_YOU_HURT")]) == ["ok", "rejected:question_open"]
@@ -70,7 +70,7 @@ def test_rate_limits():
 
 def test_quiet_window():
     c = case(quiet_until_ts=NOW + 30)
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), call("update_case", id="4DD0", priority=1),
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="de"), call("update_case", id="4DD0", priority=1),
               call("request_human", id="4DD0", reason="x"), call("brief_team", team="2", text="go", priority=1)], c) == \
         ["rejected:quiet", "ok", "ok", "rejected:quiet"]
 
@@ -88,7 +88,7 @@ def test_safety_eta_and_honest_brief():
 def test_ownership():
     owned = case(autopilot=False, owner="operator")
     assert v([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], owned) == ["rejected:autopilot_off"]
-    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], owned) == ["rejected:autopilot_off"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="de")], owned) == ["rejected:autopilot_off"]
     assert v([call("resume_autopilot", id="4DD0", summary="ok")], owned) == ["rejected:owner_set"]
     assert v([call("resume_autopilot", id="4DD0", summary="ok")], case()) == ["rejected:not_released"]
     assert v([call("update_case", id="4DD0", priority=1), call("request_human", id="4DD0", reason="x")], owned) == ["ok", "ok"]
@@ -102,14 +102,19 @@ def test_autonomy_levels():
     assert autonomy(call("request_human", id="4DD0", reason="x"), c) == "A1"
     assert autonomy(call("brief_team", team="2", text="x", priority=1), c) == "A2"
     assert autonomy(call("merge_reports", a="4DD0", b="R-1"), c) == "A2"
-    assert autonomy(call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de"), c) == "A0"
+    assert autonomy(call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang="de"), c) == "A0"
     # lowering passes the validator because it is routed to A2
     assert v([call("update_case", id="4DD0", priority=3)], c) == ["ok"]
 
 
 def test_lang_falls_back_to_facts_then_en():
-    pp = lambda lang: call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang=lang)
+    pp = lambda lang: call("play_phrase", id="4DD0", phrase_id="WE_HEARD_YOU", lang=lang)
     c = case(watch=None, facts={"lang": "de"})
     assert v([pp("de")], c) == ["ok"] and v([pp("en")], c) == ["rejected:wrong_lang"]
     assert v([pp("de")], case(facts={"lang": "ar"})) == ["ok"]  # watch.lang wins
     assert v([pp("en")], case(watch=None, facts={"lang": "other"})) == ["ok"]
+
+
+def test_help_coming_only_after_team_assigned():
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")]) == ["rejected:no_team_assigned"]
+    assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], case(has_task="t-1")) == ["ok"]

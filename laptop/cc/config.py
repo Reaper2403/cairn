@@ -27,7 +27,11 @@ SYNC_EVERY_S = 30
 TAVILY_EVERY_S = 600
 JUDGE_MAX = 4
 AREA = "Ahrweiler"
-SITE = "cc-1"
+SITE = "cc-5"  # HQ's id for the real post (Sinzig); cc-1..cc-4 are HQ's simulated posts
+POST_NAME = "Sinzig"
+POST_NAMES = {"cc-1": "Altenahr", "cc-2": "Mayschoß", "cc-3": "Dernau", "cc-4": "Bad Neuenahr-Ahrweiler", "cc-5": "Sinzig"}  # HQ config
+HQ_URL = os.environ.get("CAIRN_HQ_URL", "http://127.0.0.1:8010")
+HQ_POLL_S = 10
 
 # Protocol (PHONE §5)
 SEQ_GAP_BUFFER_S = 5

@@ -1,7 +1,67 @@
-{"schema":"cairn.hq.v1","site":"cc-1","ts":1795867200,"uplink":true,
- "kpis":{"located":7,"p1_open":2,"reached_5min_pct":71,"events_total":1840},
- "cases":[{"id":"4DD0","channel":"watch","priority":1,"state":"open","needs_human":true,"autopilot":true,
-           "band":"near","last_seen_s":4,"first_contact_s":95}],
- "teams":[{"id":"2","status":"busy","simulated":false},{"id":"1","status":"free","simulated":true}],
- "decisions":{"A0":31,"A1":6,"A2":3},
- "events_per_min":42}
+{
+  "schema": "cairn.hq.v1",
+  "site": "cc-5",
+  "ts": 1795867200,
+  "uplink": true,
+  "kpis": {
+    "located": 7,
+    "p1_open": 2,
+    "reached_5min_pct": 71,
+    "events_total": 1840,
+    "teams_free": 1,
+    "needs_human": 1,
+    "p1_waiting_no_team": 1
+  },
+  "post": {
+    "site": "cc-5",
+    "name": "Sinzig"
+  },
+  "hq_requests": [],
+  "cases": [
+    {
+      "id": "4DD0",
+      "label": "Case 4DD0 · Sinzig",
+      "simulated": false,
+      "journey": [
+        {
+          "step": "found",
+          "ts": 1795866900,
+          "by": "rescuer phone P1",
+          "text": "watch heard"
+        },
+        {
+          "step": "triaged",
+          "ts": 1795866902,
+          "by": "local AI",
+          "text": "Life-threatening (P1): trapped, hurt"
+        }
+      ],
+      "channel": "watch",
+      "priority": 1,
+      "state": "open",
+      "needs_human": true,
+      "autopilot": true,
+      "band": "near",
+      "last_seen_s": 4,
+      "first_contact_s": 95
+    }
+  ],
+  "teams": [
+    {
+      "id": "2",
+      "status": "busy",
+      "simulated": false
+    },
+    {
+      "id": "1",
+      "status": "free",
+      "simulated": true
+    }
+  ],
+  "decisions": {
+    "A0": 31,
+    "A1": 6,
+    "A2": 3
+  },
+  "events_per_min": 42
+}

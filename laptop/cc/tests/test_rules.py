@@ -72,9 +72,21 @@ def test_report_case_no_victim_tools():
 
 def test_owned_case_only_update_and_human():
     c = sos_case(autopilot=False, owner="operator")
-    assert set(names(rule_calls({"type": "sos", "detail": {}}, c, TEAMS))) <= {"update_case", "request_human"}
+    assert set(names(rule_calls({"type": "sos", "detail": {}}, c, TEAMS))) <= {"update_case", "request_human", "brief_team"}  # team proposals still allowed (need OK)
 
 
 def test_released_resumes():
     c = case(autopilot=False, owner=None, reason="trapped")
     assert names(rule_calls({"type": "released", "detail": {}}, c, TEAMS)) == ["resume_autopilot"]
+
+
+
+def test_breathing_no_is_p1():
+    calls = rule_calls({"type": "answer", "detail": {"question_id": "BREATHING_OK", "answer": "no"}}, case(), TEAMS)
+    up = next(c for c in calls if c["name"] == "update_case")
+    assert up["arguments"]["priority"] == 1 and up["arguments"]["reason"] == "not breathing normally"
+
+
+def test_trapped_before_team_says_we_heard_you():
+    calls = rule_calls({"type": "answer", "detail": {"question_id": "ARE_YOU_TRAPPED", "answer": "yes"}}, case(), TEAMS)
+    assert next(c for c in calls if c["name"] == "play_phrase")["arguments"]["phrase_id"] == "WE_HEARD_YOU"

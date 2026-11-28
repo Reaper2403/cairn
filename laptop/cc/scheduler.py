@@ -18,6 +18,7 @@ async def run(hub):
 
 async def tick(hub, now: float | None = None):
     now = time.time() if now is None else now
+    unattended_p1(hub, now)
     for c in hub.store.cases():
         changed = False
         # open question expiry → unanswered_q
@@ -95,3 +96,18 @@ def stopped_responding(hub, c: dict, why: str):
     executor.add_history(c, f"stopped responding ({why})")
     hub.store.save_case(c)
     executor.raise_alert(hub, c, "stopped_responding", f"not responding: {why}")
+
+
+def unattended_p1(hub, now: float):
+    """Every 30 s: a free team and an open P1 with no team and no pending team proposal → re-plan that case (proposal needs OK)."""
+    if now - getattr(hub, "_last_unattended", 0) < 30:
+        return
+    hub._last_unattended = now
+    free = [t for t in hub.store.all("team") if t.get("status") == "free"]
+    if not free:
+        return
+    pending = {a["case_id"] for a in hub.store.all("approval") if a["status"] == "pending" and a["call"]["name"] == "brief_team"}
+    cands = sorted([c for c in hub.store.cases() if c.get("priority") == 1 and c.get("state") == "open" and not c.get("has_task")
+                    and c["case_id"] not in pending], key=lambda c: c.get("created_ts") or 0)
+    if cands:
+        hub.coordinator.enqueue(cands[0]["case_id"], {"type": "team_free", "detail": {"team": str(free[0]["team_id"])}})

@@ -365,16 +365,33 @@ CREATE TABLE IF NOT EXISTS events (
 ### 14.6 HQ live feed (for the global HQ view; added 2026-11-28 at the user's request)
 `GET /api/hq_feed` on the cc server (:8001). Read-only, **aggregates and case summaries only, no transcripts, facts text or voice**. Sends `Access-Control-Allow-Origin: *` so the standalone HQ dashboard (`diagrams/global_view/`) can poll it every 5 s. It is served regardless of the uplink switch, because it's the demo bridge on the local network.
 ```json
-{"schema":"cairn.hq.v1","site":"cc-1","ts":1795867200,"uplink":true,
- "kpis":{"located":7,"p1_open":2,"reached_5min_pct":71,"events_total":1840},
- "cases":[{"id":"4DD0","channel":"watch","priority":1,"state":"open","needs_human":true,"autopilot":true,
+{"schema":"cairn.hq.v1","site":"cc-5","ts":1795867200,"uplink":true,
+ "kpis":{"located":7,"p1_open":2,"reached_5min_pct":71,"events_total":1840,"teams_free":1,"needs_human":2,"p1_waiting_no_team":1},
+ "post":{"site":"cc-5","name":"Sinzig"},
+ "hq_requests":[{"hq_id":"p-6c94c2bb4e","status":"accepted","reason":null,"team":"1","case_id":null,"ts":1795867100}],
+ "cases":[{"id":"4DD0","label":"Case 4DD0 · Sinzig","simulated":false,
+           "journey":[{"step":"found","ts":1795867000,"by":"rescuer phone P1","text":"watch heard"},
+                      {"step":"triaged","ts":1795867001,"by":"local AI","text":"Life-threatening (P1): SOS, not yet contacted"}],
+           "channel":"watch","priority":1,"state":"open","needs_human":true,"autopilot":true,
            "band":"near","last_seen_s":4,"first_contact_s":95}],
  "teams":[{"id":"2","status":"busy","simulated":false},{"id":"1","status":"free","simulated":true}],
  "decisions":{"A0":31,"A1":6,"A2":3},
  "events_per_min":42}
 ```
 - `channel` is `watch|virtual|sim|report`. The HQ view draws `sim` cases from this feed too, but labels them as simulated.
+- `teams_free` counts `status=free` only (offline is not free). `p1_waiting_no_team` = open P1 cases with no task.
+- `label` is the one identity shown on every screen (phone, post, HQ). `journey` steps: `found|triaged|escalated|hq_request|decision|task|accepted|done|declined`, each `{step,ts,by,text[,hq_id]}`, oldest first, max 30.
+- `hq_requests` reports the post's answer to each HQ item (§14.7): `accepted|declined|done` (done = the team's `task_ack done`, or the priority raise applied). Pending items are not listed.
 - **No coordinates:** the HQ view places live cases at illustrative positions from its own config (the demo narrative, Sinzig).
+
+### 14.7 HQ relay loop (user-approved 2026-11-28)
+- `laptop/cc/hqlink.py` polls HQ `GET {CAIRN_HQ_URL}/api/hq_outbox?post=<SITE>` every `HQ_POLL_S` (10 s), **only while the uplink is on**. Items `{id,type,args,rationale,approved_ts}` are stored once by id (kv `hq_requests`).
+- Each new item becomes a **From HQ** card at the top of Decide now, styled apart from the local AI's proposals. HQ asks; the section leader decides:
+  - `preposition` with `from_post=SITE`: "HQ request: send 1 rescue team to <post>. Why: … You'd keep N free teams for M life-threatening (P1)." **Approve** = pick a free team → a normal task (`task` down to the team, `hq_id` on the task). **Decline** with a reason chip: `need it here | team offline | not possible`.
+  - `reprioritise` for this post: Approve → `update_case` on the named cases (A2, a human decided).
+  - anything else (`risk_zone`, …): info card, **Acknowledge**.
+- Log line: "22:11 HQ request → Team 1 briefed (approved by operator)". The case journey gets `hq_request` and `decision` steps when an item names its cases.
+- Shared vocabulary with HQ: header "Post Sinzig (cc-5)", Approve/Decline, "Life-threatening (P1)", one local HH:MM clock.
 
 ## 15. Phrase clips (build time, overlap)
 `laptop/tools/gen_phrases.py`:
@@ -410,7 +427,7 @@ Test sets are owned by the distillation work (`distil/coordinator/`, `distil/int
 | `TAVILY_EVERY_S` | 600 |
 | `JUDGE_MAX` | 4 |
 | `AREA` | `Ahrweiler` |
-| `SITE` | `cc-1` |
+| `SITE` | `cc-5` (HQ's id for the real post, Sinzig; was `cc-1`, which collided with HQ's simulated Altenahr) |
 
 ## 18. Implementation tasks (ordered, with acceptance)
 | # | Task | Done when |
@@ -458,6 +475,7 @@ Test sets are owned by the distillation work (`distil/coordinator/`, `distil/int
 
 ## 20. Change log
 - 2026-11-28: clarification (no interface change): `lang` grounding falls back to `facts.lang` before `en`, matching the Coordinator dataset.
+- 2026-11-28: **HQ relay loop, user-approved 2026-11-28** (G8): §14.7 poller of HQ `/api/hq_outbox` with From HQ cards; §14.6 feed gains `post`, `hq_requests`, case `label`/`simulated`/`journey`, kpis `teams_free`/`needs_human`/`p1_waiting_no_team`; `SITE` = `cc-5`.
 - 2026-11-28: added §14.6 `GET /api/hq_feed` (user-requested addition, read-only, no change to existing interfaces) for the HQ global view's live post.
 - 2026-11-28: **FROZEN.** C-D1…C-D6 approved by the user.
 - 2026-11-28: `update_case.reason` optional (compatible with PHONE §7.3 rule-v1 without a frozen-spec change). Judges' page confirmed as base scope. Both mocks kept: `mock_cc.py` (fake command centre for phone tests) and `mock_street.py` (fake phone for command-centre tests).
