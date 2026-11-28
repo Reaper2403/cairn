@@ -1,0 +1,802 @@
+"""CAIRN command centre server (COMMAND.md). Run: laptop/.venv/bin/uvicorn cc.app:app --app-dir laptop --host 0.0.0.0 --port 8001"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+from . import config, executor, scheduler
+from .coordinator import Coordinator
+from .protocol import Dedup, Orderer, Outbox, ack, envelope, parse_evt
+from .rules import watch_state
+from .store import EventLog, Store, new_id
+from .validator import normalize_call
+
+CC = config.CC_DIR
+QUESTIONS = {"ARE_YOU_OK", "ARE_YOU_TRAPPED", "ARE_YOU_HURT", "CAN_YOU_MOVE", "ANYONE_WITH_YOU", "BREATHING_OK", "MOVE_IF_HEAR"}
+EVENT_NAMES = {"answer", "check", "sos", "sos_cancel", "fall", "impact", "still_long"}
+WATCHED = ("body_state", "sos_active", "needs_attention", "proximity")
+
+
+class StreetLink:
+    def __init__(self, node: str, ws: WebSocket, ip: str | None):
+        self.node, self.ws, self.ip = node, ws, ip
+        self.seq_out = 0
+        self.orderer = Orderer(config.SEQ_GAP_BUFFER_S)
+        self.lock = asyncio.Lock()
+
+    async def send(self, env: dict):
+        async with self.lock:
+            self.seq_out += 1
+            env = {**env, "seq": self.seq_out}
+            await self.ws.send_text(json.dumps(env))
+
+
+class Hub:
+    def __init__(self, data_dir: Path | None = None, enable_chdb: bool = True, use_model: bool = True):
+        data_dir = Path(data_dir or config.DATA_DIR)
+        self.store = Store(data_dir / "cc.sqlite")
+        self.log = EventLog(data_dir / "events.chdb", self.store, enabled=enable_chdb)
+        self.data_dir = data_dir
+        self.links: dict[str, StreetLink] = {}
+        self.outboxes: dict[str, Outbox] = {}
+        self.dedup = Dedup()
+        self.virtual: dict[str, WebSocket] = {}
+        self.virtual_locks: dict[str, asyncio.Lock] = {}
+        self.dash: set[WebSocket] = set()
+        self.dash_lock = asyncio.Lock()
+        self.dash_is_dirty = True
+        self.buddy: list[dict] = []
+        self.notes: list[str] = []
+        self.coordinator = Coordinator(self)
+        self.coordinator.use_model = use_model
+        self.caseview_state: dict[str, dict] = {}
+        self.sim = None
+        self.globalsvc = None
+        self.bg: list[asyncio.Task] = []
+        self.started = time.time()
+        from collections import deque
+        self.event_times: deque = deque(maxlen=20000)
+        self._seed_teams()
+
+    def _seed_teams(self):
+        if not self.store.get("team", "2"):
+            self.store.put("team", {"team_id": "2", "node": "P1", "status": "offline", "task_id": None, "simulated": False})
+        if not self.store.get("team", "1"):
+            self.store.put("team", {"team_id": "1", "node": "SIM", "status": "free", "task_id": None, "simulated": True})
+
+    # ---- lifecycle ------------------------------------------------------------------------------------------------
+    async def start(self):
+        from .globalsvc import GlobalSvc
+        from .sim import Sim
+        self.sim = Sim(self)
+        self.globalsvc = GlobalSvc(self)
+        await self.coordinator.refresh_model_version()
+        self.bg.append(asyncio.create_task(scheduler.run(self)))
+        self.bg.append(asyncio.create_task(self._dash_loop()))
+        self.bg.append(asyncio.create_task(self.globalsvc.run()))
+
+    async def stop(self):
+        if self.sim:
+            self.sim.stop()
+        for t in self.bg:
+            t.cancel()
+
+    def note(self, text: str):
+        self.notes.append(f"{executor.hhmm()} {text}")
+        del self.notes[:-50]
+        self.dash_dirty()
+
+    # ---- down path ------------------------------------------------------------------------------------------------
+    def send_down(self, node: str, type_: str, payload: dict) -> str:
+        env = envelope(type_, "CC", payload)
+        ob = self.outboxes.setdefault(node, Outbox(config.OUTBOX_CAP))
+        ob.add(env)
+        self.kick(node)
+        return env["id"]
+
+    def kick(self, node: str):
+        link = self.links.get(node)
+        if link:
+            asyncio.get_event_loop().create_task(self.flush_outbox(node))
+
+    async def flush_outbox(self, node: str):
+        link, ob = self.links.get(node), self.outboxes.get(node)
+        if not link or not ob:
+            return
+        for it in ob.due(max_backoff=config.RETRY_MAX_S):
+            ob.mark_sent(it)
+            try:
+                await link.send(it["env"])
+            except Exception:
+                return
+
+    def send_virtual(self, id4: str, cmd: str):
+        ws = self.virtual.get(id4)
+        self.log.log("watch_event", {"down": cmd}, case_id=id4, node="virtual")
+        if ws:
+            asyncio.get_event_loop().create_task(self._vsend(id4, ws, {"t": "cmd", "data": cmd}))
+
+    async def _vsend(self, id4, ws, frame):
+        async with self.virtual_locks.setdefault(id4, asyncio.Lock()):
+            try:
+                await ws.send_text(json.dumps(frame))
+            except Exception:
+                pass
+
+    def sim_command(self, case_id: str, cmd: str):
+        if self.sim:
+            self.sim.command(case_id, cmd)
+
+    def sim_task(self, payload: dict):
+        if self.sim:
+            self.sim.task(payload)
+
+    # ---- up path: street ------------------------------------------------------------------------------------------
+    async def on_street_message(self, link: StreetLink, msg: dict):
+        mtype, mid = msg.get("type"), msg.get("id")
+        if mtype == "ack":
+            ob = self.outboxes.get(link.node)
+            if ob:
+                ob.ack((msg.get("payload") or {}).get("id"))
+        elif mid:
+            await link.send(ack("CC", mid))
+        # acks are processed at once but still occupy their seq slot
+        for m in link.orderer.push(msg):
+            if m.get("type") != "ack":
+                await self.process(link, m)
+
+    async def process(self, link: StreetLink, m: dict):
+        if not m.get("id") or not self.dedup.check_and_add(m["id"]):
+            return
+        node, t, p = link.node, m.get("type"), m.get("payload") or {}
+        self.event_times.append(time.time())
+        if t == "hello":
+            await self.on_hello(link, p)
+            return
+        if t in ("beacon", "snapshot", "watch_event", "facts", "report"):
+            cid = p.get("watch") or p.get("id4") or ""
+            self.log.log(t, p, node=node, case_id=cid if isinstance(cid, str) else "", event_id=m["id"], ts=(m.get("ts") or 0) / 1000 or None)
+        handler = getattr(self, f"up_{t}", None)
+        if handler:
+            handler(node, p)
+        else:
+            self.note(f"unknown up type {t} from {node}")
+        self.dash_dirty()
+
+    async def on_hello(self, link: StreetLink, p: dict):
+        await link.send(envelope("hello_ack", "CC", {"time": int(time.time())}))
+        for team in self.store.all("team"):
+            if team.get("node") == link.node and team["status"] == "offline":
+                team["status"] = "busy" if team.get("task_id") else "free"
+                self.store.put("team", team)
+        ob = self.outboxes.setdefault(link.node, Outbox(config.OUTBOX_CAP))
+        ob.reset_tries()
+        self.push_case_view(link.node, force=True)
+        await self.flush_outbox(link.node)
+        for c in self.store.cases():
+            if c.get("node") == link.node and c.get("replan"):
+                c["replan"] = False
+                self.store.save_case(c)
+                if c.get("last_event"):
+                    self.coordinator.enqueue(c["case_id"], c["last_event"])
+        self.note(f"phone {link.node} connected ({p.get('app')} {p.get('version')}, outbox {p.get('outbox')})")
+
+    def on_disconnect(self, node: str):
+        self.links.pop(node, None)
+        for team in self.store.all("team"):
+            if team.get("node") == node and not team.get("simulated"):
+                team["status"] = "offline"
+                self.store.put("team", team)
+        self.note(f"phone {node} disconnected")
+
+    def _case_for_watch(self, cid: str, channel: str, node: str | None) -> dict:
+        c = self.store.case(cid)
+        if not c:
+            c = self.store.new_case(cid, channel, node)
+            self.note(f"new case {cid} ({channel})")
+        return c
+
+    def _observe(self, c: dict, before: dict):
+        """Common bookkeeping after a beacon/snapshot: last seen, sos_since, snapshot_change event."""
+        now = time.time()
+        c["last_seen_ts"], c["lost"] = int(now), False
+        after = watch_state(c)
+        if after["sos_active"] and not before.get("sos_active"):
+            c["sos_since_ts"] = now
+            executor.add_history(c, "sos")
+        changed = [k for k in WATCHED if after.get(k) != before.get(k)]
+        self.store.save_case(c)
+        if changed and c.get("state") != "closed":
+            self.coordinator.enqueue(c["case_id"], {"type": "snapshot_change", "detail": {
+                "changed": changed, "from": {k: before.get(k) for k in changed}, "to": {k: after.get(k) for k in changed}}})
+
+    def up_beacon(self, node, p):
+        cid = p.get("id4") or (f"{int(p['device_id']) & 0xFFFF:04X}" if isinstance(p.get("device_id"), int) else str(p.get("device_id") or ""))
+        if not cid:
+            return
+        c = self._case_for_watch(cid, "watch", node)
+        before = watch_state(c) if (c.get("watch") or c.get("beacon")) else {}
+        c["node"], c["beacon"] = node, p
+        self._observe(c, before)
+
+    def up_snapshot(self, node, p, channel: str = "watch"):
+        snap = p.get("snapshot") or {}
+        cid = p.get("watch") or snap.get("device_id")
+        if not cid:
+            return
+        c = self._case_for_watch(cid, channel, node)
+        before = watch_state(c) if (c.get("watch") or c.get("beacon")) else {}
+        if node:
+            c["node"] = node
+        c["watch"] = snap
+        self._observe(c, before)
+
+    def up_watch_event(self, node, p, channel: str = "watch"):
+        cid = p.get("watch")
+        ev = p if p.get("name") else {**p, **parse_evt(p.get("line", ""))}
+        if not cid:
+            return
+        c = self._case_for_watch(cid, channel, node)
+        if node:
+            c["node"] = node
+        name, args = ev.get("name"), ev.get("args") or []
+        now = time.time()
+        event = None
+        if name == "answer" and len(args) >= 2:
+            qid, ans, mode = args[0], args[1], (args[2] if len(args) > 2 else "none")
+            event = {"type": "answer", "detail": {"question_id": qid, "answer": ans, "mode": mode}}
+            if c.get("open_question") and c["open_question"].get("qid") == qid:
+                c["open_question"] = None
+            c.setdefault("answers", {})[qid] = ans
+            if ans in ("yes", "no"):
+                c["last_answer_ts"] = now
+                if not c.get("first_contact_ts"):
+                    c["first_contact_ts"] = now
+                c["unanswered_q"], c["missed_checkins"], c["q_since_checkin"] = 0, 0, False
+            if qid == "ARE_YOU_TRAPPED" and ans in ("yes", "no"):
+                c.setdefault("facts", {})["trapped"] = ans
+            h = c.setdefault("history", [])
+            for i in range(len(h) - 1, -1, -1):
+                if h[i].endswith(f" {qid}") and "ask" in h[i]:
+                    h[i] = f"{h[i]} -> {ans} ({mode})"[:80]
+                    break
+            else:
+                executor.add_history(c, f"answer {qid} -> {ans} ({mode})")
+        elif name == "check":
+            res = "ok" if (args[:1] or ["ok"])[0] == "ok" else "no_response"
+            event = {"type": "check", "detail": {"result": res}}
+            if res == "ok":
+                c["last_answer_ts"], c["missed_checkins"], c["unanswered_q"] = now, 0, 0
+                if not c.get("first_contact_ts"):
+                    c["first_contact_ts"] = now
+            executor.add_history(c, f"check {res}")
+        elif name == "sos" and args[:1] == ["no_response"]:
+            event = {"type": "check", "detail": {"result": "no_response"}}
+            executor.add_history(c, "check no_response")
+        elif name in ("sos", "sos_cancel", "fall", "impact", "still_long"):
+            event = {"type": name, "detail": {}}
+            if name == "sos" and not c.get("sos_since_ts"):
+                c["sos_since_ts"] = now
+            if name in ("sos", "fall"):
+                executor.add_history(c, name)
+        elif name == "screen" and args[:1] == ["TALK"]:
+            c["owner"], c["autopilot"], c["quiet_until_ts"] = node or "rescuer", False, int(now + 60)
+            executor.add_history(c, f"rescuer {node} talking")
+        self.store.save_case(c)
+        if event:
+            self.coordinator.enqueue(cid, event)
+
+    def up_facts(self, node, p):
+        cid = p.get("watch")
+        if not cid:
+            self.note("facts without watch ignored")
+            return
+        c = self._case_for_watch(cid, "watch", node)
+        detail = {k: v for k, v in p.items() if k not in ("source", "model_version", "watch", "speaker", "transcript")}
+        executor.merge_facts(c, detail)
+        if p.get("transcript"):
+            c["last_transcript"] = p["transcript"][:200]
+        self.store.save_case(c)
+        self.coordinator.enqueue(cid, {"type": "facts", "detail": detail})
+
+    def up_report(self, node, p):
+        detail = {k: v for k, v in p.items() if k not in ("source", "model_version", "transcript", "speaker")}
+        cid = p.get("mentions_watch")
+        if cid and self.store.case(cid):
+            c = self.store.case(cid)
+        else:
+            cid = f"R-{self.store.next_counter('report_n')}"
+            c = self.store.new_case(cid, "report", node)
+            self.note(f"new report case {cid}")
+        f = c.setdefault("facts", {})
+        for k in ("people", "location_text", "hazards", "needs", "urgency", "near_watches"):
+            if p.get(k) is not None:
+                f[k] = p[k]
+        if p.get("transcript"):
+            c["last_transcript"] = p["transcript"][:200]
+        executor.add_history(c, f"report: {(p.get('location_text') or '')[:50]}")
+        self.store.save_case(c)
+        self.coordinator.enqueue(cid, {"type": "report", "detail": detail})
+
+    def up_clip(self, node, p):
+        c = self.store.case(p.get("watch") or "")
+        if c:
+            c.setdefault("clips", []).append({**p, "node": node, "ts": int(time.time())})
+            self.store.save_case(c)
+
+    def up_local_decision(self, node, p):
+        c = self.store.case(p.get("watch") or "")
+        self.log.log("decision", p, node=node, case_id=p.get("watch") or "", source=f"phone-{p.get('source')}")
+        if not c:
+            return
+        now = time.time()
+        for call in p.get("calls") or []:
+            try:
+                executor.apply_call(self, c, normalize_call(call), "A0", now)
+            except Exception:
+                pass
+        c["replan"] = True
+        self.store.save_case(c)
+        self.buddy_add({"ts": int(now), "case": c["case_id"], "event": "local_decision", "source": f"phone {p.get('source')}",
+                        "calls": [{"name": x.get("name"), "verdict": "executed on phone"} for x in p.get("calls") or []]})
+        if node in self.links and c.get("last_event"):
+            c["replan"] = False
+            self.coordinator.enqueue(c["case_id"], c["last_event"])
+
+    def up_tool_result(self, node, p):
+        d = next((d for d in self.store.all("decision") if d.get("out_msg_id") == p.get("in_reply_to")), None)
+        if not d:
+            return
+        idx = p.get("call_index", 0)
+        calls = d.get("out_calls") or []
+        res = d.setdefault("results", {})
+        res[str(idx)] = {"status": p.get("status"), "detail": p.get("detail")}
+        replanned = d.setdefault("replanned", [])
+        self.store.put("decision", d)
+        if p.get("status") == "failed" and idx not in replanned and idx < len(calls):
+            replanned.append(idx)
+            self.store.put("decision", d)
+            self.coordinator.enqueue(d["case_id"], {"type": "tool_failed", "detail": {"tool": calls[idx]["name"], "detail": p.get("detail") or "failed"}})
+
+    def up_task_ack(self, node, p):
+        executor.task_ack(self, p.get("task_id"), p.get("status"), p.get("note") or "")
+
+    # ---- virtual watches ------------------------------------------------------------------------------------------
+    def virtual_frame(self, id4: str, frame: dict):
+        self.event_times.append(time.time())
+        if frame.get("t") == "snap":
+            snap = dict(frame.get("data") or {})
+            snap["device_id"] = id4
+            if not isinstance(snap.get("proximity"), dict):
+                snap["proximity"] = {}
+            snap["proximity"]["band"] = "unknown"
+            self.log.log("snapshot", snap, node="virtual", case_id=id4)
+            self.up_snapshot(None, {"watch": id4, "snapshot": snap}, channel="virtual")
+        elif frame.get("t") == "evt":
+            line = frame.get("data") or ""
+            self.log.log("watch_event", {"line": line}, node="virtual", case_id=id4)
+            self.up_watch_event(None, {"watch": id4, "line": line, **parse_evt(line)}, channel="virtual")
+        self.dash_dirty()
+
+    # ---- teams ----------------------------------------------------------------------------------------------------
+    def team_free(self, team_id: str):
+        cands = [c for c in self.store.cases() if c.get("priority") == 1 and not c.get("has_task") and c.get("state") == "open"]
+        if cands:
+            cands.sort(key=lambda c: c.get("created_ts") or 0)
+            self.coordinator.enqueue(cands[0]["case_id"], {"type": "team_free", "detail": {"team": str(team_id)}})
+
+    # ---- operator actions -----------------------------------------------------------------------------------------
+    def take_over(self, cid: str, by: str = "operator"):
+        c = self.store.case(cid)
+        if c:
+            c["owner"], c["autopilot"] = by, False
+            executor.add_history(c, f"taken over by {by}")
+            self.store.save_case(c)
+
+    def release(self, cid: str):
+        c = self.store.case(cid)
+        if c:
+            c["owner"] = None
+            executor.add_history(c, "released")
+            self.store.save_case(c)
+            self.coordinator.enqueue(cid, {"type": "released", "detail": {}})
+
+    def close_case(self, cid: str, by: str = "operator"):
+        c = self.store.case(cid)
+        if c:
+            c["state"], c["closed_by"] = "closed", by
+            self.store.save_case(c)
+            for a in self.store.all("alert"):
+                if a["case_id"] == cid:
+                    a["acked"] = True
+                    self.store.put("alert", a)
+
+    def ack_alert(self, alert_id: str):
+        a = self.store.get("alert", alert_id)
+        if a:
+            a["acked"] = True
+            self.store.put("alert", a)
+
+    def new_judge(self) -> dict:
+        js = self.store.all("judge")
+        if len(js) >= config.JUDGE_MAX:
+            raise ValueError("judge cap reached")
+        n = len(js) + 1
+        code = f"J{n}{os.urandom(1).hex().upper()}"
+        id4 = f"V{n:03X}"
+        j = {"code": code, "id4": id4, "ts": int(time.time())}
+        self.store.put("judge", j)
+        return j
+
+    # ---- case_view ------------------------------------------------------------------------------------------------
+    def case_view_for(self, node: str) -> dict:
+        items = []
+        for c in sorted(self.store.cases(), key=lambda c: (c.get("priority") or 3, c.get("created_ts") or 0)):
+            if c.get("node") == node or (not c.get("node") and c.get("channel") in ("report", "sim")):
+                items.append({"watch": c["case_id"], "priority": c.get("priority") or 3, "reason": c.get("reason"),
+                              "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
+                              "facts": c.get("facts") or {}})
+        return {"cases": items}
+
+    def push_case_view(self, node: str, force: bool = False):
+        now = time.time()
+        st = self.caseview_state.setdefault(node, {"last": 0, "hash": None})
+        cv = self.case_view_for(node)
+        h = json.dumps(cv, sort_keys=True)
+        due_full = now - st["last"] >= config.CASEVIEW_FULL_S
+        if force or (h != st["hash"] and now - st["last"] >= config.CASEVIEW_MIN_GAP_S) or due_full:
+            st["last"], st["hash"] = now, h
+            self.send_down(node, "case_view", cv)
+
+    # ---- dashboard ------------------------------------------------------------------------------------------------
+    def dash_dirty(self):
+        self.dash_is_dirty = True
+
+    def dash_event(self, ev: dict):
+        self.dash_dirty()
+        self.pending_dash_events = getattr(self, "pending_dash_events", []) + [ev]
+
+    def buddy_add(self, entry: dict):
+        self.buddy.append(entry)
+        del self.buddy[:-80]
+        self.dash_dirty()
+
+    def on_decision(self, d: dict, case: dict):
+        ev = d["event"]
+        calls = []
+        for v, e in zip(d["validator"], d["executed"]):
+            call = next((c for c in d["calls"] if c["name"] == v["name"]), {})
+            calls.append({"name": v["name"], "args": call.get("arguments"), "verdict": v["verdict"], "autonomy": v["autonomy"], "status": e.get("status")})
+        victim = [c for c in calls if c["name"] in ("play_phrase", "ask_victim") and c["verdict"] == "ok"]
+        rescuer = [c for c in calls if c["name"] in ("brief_team", "request_human") and c["verdict"] == "ok"]
+        self.buddy_add({"ts": d["ts"], "case": case["case_id"], "channel": case.get("channel"), "event": ev.get("type"),
+                        "detail": ev.get("detail"), "source": d["source"], "fallback_reason": d.get("fallback_reason"),
+                        "latency_ms": d["latency_ms"], "calls": calls, "victim": victim, "rescuer": rescuer,
+                        "reason": case.get("reason")})
+        if self.globalsvc:
+            self.globalsvc.maybe_second_opinion(d, case)
+
+    def hq_feed(self, now: float | None = None) -> dict:
+        """COMMAND §14.6 cairn.hq.v1: aggregates + case summaries only (no transcripts, facts text or voice)."""
+        now = time.time() if now is None else now
+        cases = self.store.cases()
+        contacted = [c for c in cases if c.get("first_contact_ts")]
+        fast = [c for c in contacted if c["first_contact_ts"] - (c.get("created_ts") or 0) <= 300]
+        dec = {"A0": 0, "A1": 0, "A2": 0}
+        for d in self.store.all("decision"):
+            for v in d.get("validator") or []:
+                if v.get("verdict") == "ok" and v.get("autonomy") in dec:
+                    dec[v["autonomy"]] += 1
+        g = self.globalsvc
+        return {"schema": "cairn.hq.v1", "site": config.SITE, "ts": int(now), "uplink": bool(g and g.uplink),
+                "kpis": {"located": len(cases), "p1_open": sum(1 for c in cases if c.get("priority") == 1 and c.get("state") == "open"),
+                         "reached_5min_pct": round(100 * len(fast) / len(contacted)) if contacted else 0,
+                         "events_total": int(self.store.kv_get("chdb_version", 0))},
+                "cases": [{"id": c["case_id"], "channel": c.get("channel"), "priority": c.get("priority"), "state": c.get("state"),
+                           "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
+                           "band": watch_state(c)["proximity"], "last_seen_s": int(now - (c.get("last_seen_ts") or c.get("created_ts") or now)),
+                           "first_contact_s": int(c["first_contact_ts"] - (c.get("created_ts") or 0)) if c.get("first_contact_ts") else None}
+                          for c in sorted(cases, key=lambda c: (c.get("priority") or 3, c.get("created_ts") or 0))],
+                "teams": [{"id": str(t["team_id"]), "status": t.get("status"), "simulated": bool(t.get("simulated"))} for t in self.store.all("team")],
+                "decisions": dec,
+                "events_per_min": sum(1 for t in self.event_times if now - t <= 60)}
+
+    def dash_state(self) -> dict:
+        cases = sorted(self.store.cases(), key=lambda c: (c.get("priority") or 3, -(1 if c.get("needs_human") else 0), c.get("created_ts") or 0))
+        out_cases = []
+        for c in cases:
+            w = watch_state(c)
+            out_cases.append({"id": c["case_id"], "channel": c.get("channel"), "node": c.get("node"), "priority": c.get("priority"),
+                              "reason": c.get("reason"), "needs_human": c.get("needs_human"), "autopilot": c.get("autopilot"),
+                              "owner": c.get("owner"), "state": c.get("state"), "band": w["proximity"], "lost": c.get("lost"),
+                              "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-12:],
+                              "open_question": c.get("open_question"), "missed_checkins": c.get("missed_checkins"),
+                              "clips": c.get("clips", [])[-5:], "gemini": c.get("gemini_flag"),
+                              "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript"),
+                              "answers": c.get("answers") or {}, "place": self._place(c),
+                              "last_contact_s": int(time.time() - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
+                              "age_s": int(time.time() - (c.get("created_ts") or time.time())),
+                              "team": (self.store.get("task", c["has_task"]) or {}).get("team_id") if c.get("has_task") else None})
+        g = self.globalsvc
+        return {"t": "state", "now": int(time.time()), "cases": out_cases,
+                "approvals": [a for a in self.store.all("approval") if a["status"] == "pending"],
+                "alerts": [a for a in self.store.all("alert") if not a.get("acked")],
+                "teams": [{**t, "task": self.store.get("task", t.get("task_id")) if t.get("task_id") else None} for t in self.store.all("team")],
+                "buddy": self.buddy[-40:], "notes": self.notes[-10:],
+                "links": list(self.links), "model": {"ok": self.coordinator.model_ok, "version": self.coordinator.model_version,
+                                                     "enabled": self.coordinator.use_model, "prompt": self.coordinator.prompt_source},
+                "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
+                "judges": self.store.all("judge"),
+                "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"],
+                "hq_queue": max(0, int(self.store.kv_get("chdb_version", 0)) - int(self.store.kv_get("last_synced_version", 0))),
+                "recent_approvals": sorted([a for a in self.store.all("approval") if a["status"] != "pending"], key=lambda a: a.get("decided_ts") or 0)[-10:]}
+
+    def _place(self, c: dict) -> str | None:
+        f = c.get("facts") or {}
+        label = (c.get("watch") or {}).get("sim_label") if isinstance(c.get("watch"), dict) else None
+        if f.get("location_text"):
+            return str(f["location_text"])
+        if label:
+            return str(label).replace("SIM: ", "").split(",")[0]
+        team = next((t for t in self.store.all("team") if c.get("node") and t.get("node") == c.get("node")), None)
+        return f"near Team {team['team_id']}" if team else None
+
+    async def _dash_loop(self):
+        while True:
+            await asyncio.sleep(0.5)
+            evs = getattr(self, "pending_dash_events", [])
+            self.pending_dash_events = []
+            if not self.dash_is_dirty and not evs:
+                continue
+            self.dash_is_dirty = False
+            msg = json.dumps({**self.dash_state(), "events": evs}, default=str)
+            for ws in list(self.dash):
+                try:
+                    async with self.dash_lock:
+                        await ws.send_text(msg)
+                except Exception:
+                    self.dash.discard(ws)
+
+    def dash_op(self, op: dict):
+        o = op.get("op")
+        if o == "approve":
+            executor.decide_approval(self, op["approval_id"], True)
+        elif o == "decline":
+            executor.decide_approval(self, op["approval_id"], False)
+        elif o == "ack_alert":
+            self.ack_alert(op["alert_id"])
+        elif o == "take_over":
+            self.take_over(op["case_id"])
+        elif o == "release":
+            self.release(op["case_id"])
+        elif o == "close":
+            self.close_case(op["case_id"])
+        elif o == "uplink":
+            self.globalsvc.set_uplink(bool(op.get("on")))
+        elif o == "sim_start":
+            self.sim.start(op.get("scenario") or "ahr_street")
+        elif o == "sim_stop":
+            self.sim.stop()
+        elif o == "new_judge":
+            self.new_judge()
+        elif o == "update_approve":
+            self.globalsvc.approve_update(op["update_id"], True)
+        elif o == "update_reject":
+            self.globalsvc.approve_update(op["update_id"], False)
+        elif o == "model":
+            self.coordinator.use_model = bool(op.get("on"))
+        elif o == "ask":  # human-issued question (operator owns the case); no validator: a human decided
+            c = self.store.case(op["case_id"])
+            if c and op.get("question_id") in QUESTIONS:
+                self.operator_ask(c, op["question_id"])
+        elif o == "show_team":  # free text to a victim: typed by a human only (A2 by construction)
+            c = self.store.case(op["case_id"])
+            text = (op.get("text") or "")[:120]
+            if c and text:
+                self._show_team(c, text)
+        self.dash_dirty()
+
+    def operator_ask(self, c: dict, qid: str):
+        call = {"name": "ask_victim", "arguments": {"id": c["case_id"], "question_id": qid}}
+        executor.apply_call(self, c, call, "A0", time.time())
+        c["history"][-1] = c["history"][-1].replace("ask ", "you asked ")
+        self.store.save_case(c)
+        executor.route(self, {"decision_id": "operator"}, c, [call], [])
+
+    def _show_team(self, c: dict, text: str):
+        cmd = f"SHOW,TEAM,{text}"
+        executor.add_history(c, f"operator message: {text[:40]}")
+        self.store.save_case(c)
+        if c["channel"] == "virtual":
+            self.send_virtual(c["case_id"], cmd)
+        elif c["channel"] == "sim":
+            self.sim_command(c["case_id"], cmd)
+        # watch: no free-text tool exists in cairn.street.v1 (PHONE §5); shown on the phone via case history only
+
+
+def qr_svg(data: str) -> str:
+    import qrcode
+    import qrcode.image.svg
+    img = qrcode.make(data, image_factory=qrcode.image.svg.SvgPathImage, box_size=8)
+    return img.to_string().decode()
+
+
+def lan_ip() -> str:
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def create_app(data_dir=None, enable_chdb=True, use_model=True, start_bg=True) -> FastAPI:
+    config.load_env()
+    hub = Hub(data_dir, enable_chdb, use_model)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        hub.loop = asyncio.get_running_loop()
+        if start_bg:
+            await hub.start()
+        else:
+            from .globalsvc import GlobalSvc
+            from .sim import Sim
+            hub.sim, hub.globalsvc = Sim(hub), GlobalSvc(hub)
+        yield
+        await hub.stop()
+
+    app = FastAPI(lifespan=lifespan)
+    app.state.hub = hub
+
+    @app.websocket("/ws/street/{node}")
+    async def ws_street(ws: WebSocket, node: str):
+        await ws.accept()
+        link = StreetLink(node, ws, ws.client.host if ws.client else None)
+        old = hub.links.get(node)
+        hub.links[node] = link
+        try:
+            while True:
+                txt = await ws.receive_text()
+                try:
+                    msg = json.loads(txt)
+                except json.JSONDecodeError:
+                    continue
+                await hub.on_street_message(link, msg)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if hub.links.get(node) is link:
+                hub.on_disconnect(node)
+
+    @app.websocket("/ws/virtual/{id4}")
+    async def ws_virtual(ws: WebSocket, id4: str):
+        await ws.accept()
+        hub.virtual[id4] = ws
+        try:
+            while True:
+                try:
+                    hub.virtual_frame(id4, json.loads(await ws.receive_text()))
+                except json.JSONDecodeError:
+                    continue
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if hub.virtual.get(id4) is ws:
+                hub.virtual.pop(id4, None)
+
+    @app.websocket("/ws/dash")
+    async def ws_dash(ws: WebSocket):
+        await ws.accept()
+        hub.dash.add(ws)
+        await ws.send_text(json.dumps(hub.dash_state(), default=str))
+        try:
+            while True:
+                try:
+                    hub.dash_op(json.loads(await ws.receive_text()))
+                except (json.JSONDecodeError, KeyError) as e:
+                    hub.note(f"bad dashboard op: {e!r}")
+                except ValueError as e:
+                    hub.note(str(e))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            hub.dash.discard(ws)
+
+    @app.get("/", response_class=HTMLResponse)
+    async def dashboard():
+        return (CC / "templates" / "dashboard.html").read_text()
+
+    @app.get("/v/{code}", response_class=HTMLResponse)
+    async def virtual_page(code: str):
+        j = hub.store.get("judge", code.upper())
+        if not j:
+            raise HTTPException(404, "unknown judge code")
+        return (CC / "templates" / "virtual.html").read_text().replace("{{ID4}}", j["id4"]).replace("{{CODE}}", j["code"])
+
+    @app.get("/static/{name}")
+    async def static(name: str):
+        p = (CC / "static" / name).resolve()
+        if p.parent != (CC / "static").resolve() or not p.is_file():
+            raise HTTPException(404)
+        return FileResponse(p)
+
+    @app.get("/qr.svg")
+    async def qr(data: str):
+        return Response(qr_svg(data), media_type="image/svg+xml")
+
+    @app.get("/api/state")
+    async def state():
+        return JSONResponse(json.loads(json.dumps(hub.dash_state(), default=str)))
+
+    @app.post("/api/op")
+    async def op(req: Request):
+        hub.dash_op(await req.json())
+        return {"ok": True}
+
+    @app.get("/api/lan")
+    async def lan():
+        return {"ip": lan_ip(), "port": config.PORT, "ssid": os.environ.get("CAIRN_FIELD_SSID"), "pass_set": bool(os.environ.get("CAIRN_FIELD_PASS"))}
+
+    @app.get("/api/field_qr.svg")
+    async def field_qr():
+        ssid, pw = os.environ.get("CAIRN_FIELD_SSID"), os.environ.get("CAIRN_FIELD_PASS")
+        if not ssid:
+            raise HTTPException(404, "set CAIRN_FIELD_SSID / CAIRN_FIELD_PASS (from the phone START screen)")
+        return Response(qr_svg(f"WIFI:T:WPA;S:{ssid};P:{pw or ''};;"), media_type="image/svg+xml")
+
+    @app.get("/api/clip/{clip_id}.wav")
+    async def clip(clip_id: str):
+        cache = hub.data_dir / "clips" / f"{clip_id}.wav"
+        if not cache.is_file():
+            node = next((cl.get("node") for c in hub.store.cases() for cl in c.get("clips", []) if cl.get("clip_id") == clip_id), None)
+            link = hub.links.get(node or "")
+            if not link or not link.ip:
+                raise HTTPException(404, "phone not connected")
+            async with httpx.AsyncClient(timeout=5) as cl:
+                r = await cl.get(f"http://{link.ip}:8000/api/clips/{clip_id}.wav")
+            if r.status_code != 200:
+                raise HTTPException(502, f"phone returned {r.status_code}")
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_bytes(r.content)
+        return FileResponse(cache, media_type="audio/wav")
+
+    @app.get("/api/events")
+    async def events(kind: str | None = None, case_id: str | None = None, limit: int = 100):
+        where = []
+        if kind:
+            where.append(f"kind = '{kind.replace(chr(39), '')}'")
+        if case_id:
+            where.append(f"case_id = '{case_id.replace(chr(39), '')}'")
+        sql = "SELECT event_id, toString(ts) AS ts, node, case_id, kind, source, model_version, version, payload FROM events FINAL"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += f" ORDER BY version DESC LIMIT {int(limit)}"
+        return await asyncio.to_thread(hub.log.query, sql)
+
+    @app.get("/api/hq_feed")
+    async def hq_feed():
+        return JSONResponse(hub.hq_feed(), headers={"Access-Control-Allow-Origin": "*"})
+
+    @app.get("/healthz")
+    async def healthz():
+        llama = await hub.coordinator.refresh_model_version()
+        return {"ok": True, "llama_server": llama, "model_version": hub.coordinator.model_version,
+                "chdb": {"ok": hub.log.ok, "rows_written": hub.log.count, "error": hub.log.error},
+                "uplink": hub.globalsvc.uplink if hub.globalsvc else False, "links": list(hub.links)}
+
+    return app
+
+
+app = create_app() if os.environ.get("CAIRN_NO_APP") != "1" else None

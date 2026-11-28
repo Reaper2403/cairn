@@ -31,3 +31,6 @@ laptop/out/
 # distillation runtime
 distil/.venv/
 distil/interpreter/runs/
+
+# command centre runtime data
+laptop/data/

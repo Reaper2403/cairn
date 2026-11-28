@@ -1,0 +1,68 @@
+{
+ "event": {
+  "type": "answer",
+  "detail": {
+   "question_id": "ARE_YOU_TRAPPED",
+   "answer": "yes",
+   "mode": "wrist"
+  }
+ },
+ "case": {
+  "id": "4DD0",
+  "channel": "watch",
+  "priority": 2,
+  "needs_human": false,
+  "autopilot": true,
+  "owner": null,
+  "state": "open",
+  "watch": {
+   "mode": "LINKED",
+   "body_state": "still_long",
+   "hr_bpm": 118,
+   "hr_trend": 1,
+   "still_min": 12,
+   "sos_active": true,
+   "needs_attention": false,
+   "proximity": "near",
+   "battery": 71,
+   "lang": "de"
+  },
+  "facts": {
+   "trapped": "yes",
+   "injury": [
+    "leg"
+   ],
+   "others_present": 1,
+   "conscious": "yes",
+   "distress": "high",
+   "lang": "de",
+   "needs_human": false
+  },
+  "history": [
+   "14:02 ask ARE_YOU_HURT -> yes (wrist)",
+   "14:03 play HELP_COMING"
+  ],
+  "open_question": null,
+  "questions_10min": 2,
+  "missed_checkins": 0,
+  "minutes_since_contact": 1,
+  "quiet": false
+ },
+ "teams": [
+  {
+   "id": "2",
+   "status": "free",
+   "near": true
+  },
+  {
+   "id": "1",
+   "status": "busy",
+   "near": false,
+   "simulated": true
+  }
+ ],
+ "others": {
+  "open_p1": 1,
+  "cases_total": 7
+ }
+}
