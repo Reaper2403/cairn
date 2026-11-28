@@ -50,3 +50,20 @@ def test_outbox_plain_and_targeted(tmpdb):
     assert [i["request_id"] for i in items] == ["p-4"]
     assert items[0]["title"] == "Raise 2 cases to life-threatening (P1)" and items[0]["case_ids"] == ["4DD0", "7A1C"]
     assert "z-5ed" not in items[0]["detail"] and "[s1" not in items[0]["detail"] and "Sinzig" in items[0]["detail"]
+
+
+def test_zone_acknowledged_and_declined_move_text(tmpdb):
+    z = add("p-7", "risk_zone", {"hazard": "water", "level": "high", "outlook": "now", "rationale": "x [s1]"})
+    db.kv_set("relay:p-7", {"hq_id": "p-7", "status": "accepted", "ts": time.time()})
+    assert relay.status(z, "cc-5")["text"].startswith("Zone acknowledged by Sinzig")
+    m = add("p-8", "preposition", {"resource": "rescue_team", "from_post": "cc-5", "to_post": "cc-4", "reason": "cc-4 11 P1"})
+    db.kv_set("relay:p-8", {"hq_id": "p-8", "status": "declined", "ts": time.time(), "note": "4 P1, 1 team"})
+    assert relay.status(m)["text"].endswith(": 4 P1, 1 team")
+
+
+def test_sources_filter_off_topic_and_old():
+    from hq import sources
+    assert not sources.relevant("Bombenfund in Dernau – Evakuierung", "Hochwasser Hochwasser Hochwasser", "https://kreis-ahrweiler.de/x")
+    assert not sources.relevant("Aktualisierung: Hochwasserwarnung (Stand: 09.01.2025)", "", "https://kreis-ahrweiler.de/2025")
+    assert sources.relevant("Lagebericht: Starkregen und Hochwasser an der Ahr", "", "https://kreis-ahrweiler.de/lagebericht")
+    assert sources.relevant("BERICHT Hochwasser Juli 2021", "Ahr", "https://hochwasser.rlp.de/Hochwasser_im_Juli2021.pdf")

@@ -102,11 +102,11 @@ def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
     cases[:] = [c for c in cases if c["post"] != site]
     for c in f.get("cases") or []:
         lat, lng = approx_pos(site, c["id"], "sim" if c.get("channel") == "sim" else "P1")
-        op = c.get("state") != "closed"
+        op = c.get("state") not in ("closed", "reached")   # same rule as the dashboard (sim.js liveOpen)
         cases.append({"id": c["id"], "post": site, "channel": c.get("channel"), "priority": c.get("priority") or 3, "state": c.get("state"), "open": op,
                       "needs_human": bool(c.get("needs_human")), "body_state": None, "still_min": 0, "trapped": "unknown", "injury": [], "hazards": [],
                       "first_ts": now - (c.get("last_seen_s") or 0), "last_ts": now, "contact_min": round(c["first_contact_s"] / 60, 1) if c.get("first_contact_s") else None,
-                      "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim", "live_feed": True})
+                      "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim" or bool(c.get("simulated")), "live_feed": True})
     oc = [c for c in cases if c["post"] == site and c["open"]]
     teams = f.get("teams") or []
     age = 0.0 if link_on else round((now - (_LAST_UP["ts"] or now)) / 60, 1)

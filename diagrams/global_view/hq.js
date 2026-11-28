@@ -139,7 +139,7 @@
         : { type: 'blind_spot', act: 'Blind spot: reports north of Rech without beacons', why: '3 reports, no watch beacons in area; send a team to check', conf: 0.5 },
     ];
     const p1 = S.per.reduce((a, x) => a + x.p1, 0);
-    const summary = SIM.fmtClock(S.t) + ' · ' + S.seen.length + ' located, ' + p1 + ' P1 open. Rising water upstream of Dernau in the next hour; B267 cut at Mayschoß.' +
+    const summary = 'Replay time ' + SIM.fmtClock(S.t) + ' (simulated) · ' + S.seen.length + ' located, ' + p1 + ' P1 open. Rising water upstream of Dernau in the next hour; B267 cut at Mayschoß.' +
       (liveP.on ? ' cc-5 care home: ' + liveP.p1 + ' P1 (live).' : '') + (stale ? ' ' + stale.p.id + ' stale ' + stale.ago + ' min.' : '');
     out.forEach((it, k) => { it.id = 'sim-' + it.type + '-' + k; it.post = it.post || (it.type === 'reprioritise' ? 'cc-3' : it.type === 'preposition' ? need.p.id : stale ? stale.p.id : null);
       const st = SIMST[it.id]; if (st) { it.status = st.status; it.decided = st.t; it.relayText = 'Approved (simulated) · sent to Post ' + PLACE(it.post || 'cc-3'); } });
@@ -166,7 +166,7 @@
   function actText(p) {
     const a = p.args || {}, n = (a.case_ids || []).length;
     if (p.type === 'reprioritise') return 'Raise ' + n + ' case' + (n === 1 ? '' : 's') + ' at ' + PLACE(a.post) + ' to ' + (a.to_priority === 1 ? 'life-threatening' : 'urgent');
-    if (p.type === 'preposition') return 'Move ' + (RESN[a.resource] || 'resources') + ' from ' + PLACE(a.from_post) + ' to ' + PLACE(a.to_post);
+    if (p.type === 'preposition') return PLACE(a.from_post) + ' gives ' + (RESN[a.resource] || 'resources') + ' → ' + PLACE(a.to_post) + ' receives';
     if (p.type === 'blind_spot') return 'No contact with ' + (a.post ? PLACE(a.post) : 'an area') + (a.suggestion ? ': ' + a.suggestion : '');
     if (p.type === 'risk_zone') return cap(a.hazard || '') + ' danger zone · ' + (OUTLOOK[a.outlook] || a.outlook) + ' · ' + a.level + ' risk';
     return TYPE[p.type] || p.type;
@@ -226,14 +226,16 @@
   function valleyPost(id) { return ((SIM.VAL.data || {}).posts || []).find((p) => p.post === id) || {}; }
   function costLine(p) {
     const a = p.args || {}; if (p.type !== 'preposition') return '';
-    const g = valleyPost(a.from_post), free = g.teams_free == null ? null : Math.max(0, g.teams_free - (a.resource === 'rescue_team' ? 1 : 0));
+    let g = valleyPost(a.from_post);
+    if (a.from_post === SIM.POSTS[SIM.LIVE_IDX].id && SIM.LIVE.data) { const D = SIM.liveDerived(SIM.LIVE.data); g = { teams_free: D.free, p1_open: D.p1 }; }
+    const free = g.teams_free == null ? null : Math.max(0, g.teams_free - (a.resource === 'rescue_team' ? 1 : 0));
     if (free == null) return '';
     return 'Cost: ' + PLACE(a.from_post) + ' keeps ' + free + ' free team' + (free === 1 ? '' : 's') + ' for ' + (g.p1_open || 0) + ' life-threatening case' + ((g.p1_open || 0) === 1 ? '' : 's');
   }
   const APPROVE = {
     risk_zone: (a) => 'Marks this ' + a.hazard + ' danger zone on the HQ map and lists it for relay to the posts it touches. Nothing changes at a post until its operator confirms.',
     reprioritise: (a) => 'Sends an HQ request asking Post ' + PLACE(a.post) + ' to raise ' + (a.case_ids || []).length + ' case(s) to ' + (a.to_priority === 1 ? 'life-threatening (P1)' : 'urgent (P2)') + '. The post operator confirms each case; HQ cannot change a post\u2019s priorities.',
-    preposition: (a) => 'Sends an HQ request to Post ' + PLACE(a.from_post) + ' to send ' + (RESN[a.resource] || 'resources') + ' to Post ' + PLACE(a.to_post) + '. ' + (a.from_post === SIM.POSTS[SIM.LIVE_IDX].id || a.to_post === SIM.POSTS[SIM.LIVE_IDX].id ? 'Sinzig sees it on its command-centre screen and approves or declines.' : 'Between simulated posts this is relayed by radio (concept).'),
+    preposition: (a) => PLACE(a.from_post) + ' gives ' + (RESN[a.resource] || 'resources') + ' → ' + PLACE(a.to_post) + ' receives. ' + (a.from_post === SIM.POSTS[SIM.LIVE_IDX].id || a.to_post === SIM.POSTS[SIM.LIVE_IDX].id ? 'Sent as an HQ request to Post Sinzig\u2019s command-centre screen; Sinzig approves or declines and HQ sees the answer.' : 'Both are simulated posts: relayed by radio (concept).'),
     blind_spot: (a) => 'Logs the gap and asks for contact with ' + (a.post ? 'Post ' + PLACE(a.post) : 'this area') + ' to be restored' + (a.suggestion ? ': ' + a.suggestion : '') + '.',
   };
   function caseChip(post, id) {
@@ -410,7 +412,7 @@
   function openPost(id) {
     const p = SIM.POSTS.find((x) => x.id === id), S = SIM.last(), st = S.per[SIM.POSTS.indexOf(p)], ps = SIM.postState(st);
     let cs = cloudCases().filter((c) => c.post === id && c.open);
-    if (st.live && st.liveOk && SIM.LIVE.data) cs = (SIM.LIVE.data.cases || []).filter((c) => c.state !== 'closed').map((c) => ({ id: c.id, post: id, priority: c.priority, needs_human: c.needs_human, still_min: 0, body_state: null, live: true }));
+    if (st.live && st.liveOk && SIM.LIVE.data) cs = SIM.liveDerived(SIM.LIVE.data).open.map((c) => ({ id: c.id, post: id, priority: c.priority, needs_human: c.needs_human, still_min: 0, body_state: null, live: true }));
     cs.sort((a, b) => a.priority - b.priority || (b.still_min || 0) - (a.still_min || 0));
     drawer.innerHTML = '<h3>Post ' + esc(p.name) + (st.sim ? ' <span class="simtag">Simulated</span>' : st.live ? ' <span class="livetag">LIVE</span>' : '') + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
       '<p class="facts">' + esc(ps.text) + ' · ' + st.p1 + ' life-threatening · ' + cs.length + ' open · free teams ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + '</p>' +
@@ -461,7 +463,7 @@
   const CC_BASE = (window.CAIRN_LIVE_FEED_URL || 'http://localhost:8001/api/hq_feed').replace(/\/api\/hq_feed$/, '');
   function liveCase() {
     const f = SIM.LIVE.raw; if (!f) return null;
-    const cs = (f.cases || []).filter((c) => c.channel !== 'sim');
+    const cs = (f.cases || []).filter((c) => c.channel !== 'sim' && !c.simulated);
     return cs.sort((a, b) => (a.state === 'closed') - (b.state === 'closed') || a.priority - b.priority)[0] || null;
   }
   const STATE = { open: 'open', assigned: 'team assigned', reached: 'reached by a team', closed: 'closed' };
@@ -483,8 +485,14 @@
     let cc = null, hq = { hops: [] };
     try { const r = await fetch(CC_BASE + '/api/hq_case/' + encodeURIComponent(id), { cache: 'no-store' }); if (r.ok) cc = await r.json(); } catch (e) { /* CC unreachable */ }
     try { hq = await (await fetch(API + '/api/live_case/' + encodeURIComponent(id), { cache: 'no-store' })).json(); } catch (e) { /* ignore */ }
-    const hops = (cc && cc.hops ? cc.hops : []).concat(hq.hops || []).sort((a, b) => (a.t || 0) - (b.t || 0));
-    const fb = !cc ? feedTimeline(id) : null;
+    // the command centre's journey travels in its feed (journey:[{step,ts,by}]); a separate endpoint is used if present
+    const fc = ((SIM.LIVE.raw || {}).cases || []).find((c) => c.id === id);
+    const STEP = { found: 'Found', triaged: 'Triaged by the local AI', escalated: 'Escalated to a human', hq_request: 'HQ request received at Sinzig',
+      decision: 'Sinzig operator decided', task: 'Team assigned / en route', done: 'Reached by the team · done', sos: 'SOS pressed on the watch' };
+    const ccHops = cc && cc.hops ? cc.hops : (fc && fc.journey ? fc.journey.map((j) => ({ t: j.ts, hop: j.step, by: j.by || '', text: (STEP[j.step] || j.step) + (j.text ? ': ' + j.text : '') + (j.by ? ' · ' + j.by : '') })) : []);
+    if (ccHops.length) cc = cc || { hops: ccHops };
+    const hops = ccHops.concat(hq.hops || []).sort((a, b) => (a.t || 0) - (b.t || 0));
+    const fb = !ccHops.length ? feedTimeline(id) : null;
     const rows = hops.length ? hops.map((h) => '<li class="' + esc(h.hop || '') + '"><b>' + (h.t ? hm(h.t) : '') + '</b><span class="lane">' + esc(LANE(h.by)) + '</span>' + esc(h.text) + '</li>').join('') : '';
     drawer.innerHTML = '<h3>Case journey · ' + esc(id) + ' <span class="livetag">LIVE</span><button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
       '<p class="facts">One real case, traced from the victim\u2019s watch to the rescuer\u2019s phone, the Sinzig command post and HQ. Real local time.</p>' +

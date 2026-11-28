@@ -57,7 +57,8 @@ def outbox(post: str) -> list[dict]:
         st = status(p, post)
         if st["status"] in FINAL:
             continue
-        out.append({"request_id": p["id"], "kind": p["type"], "title": title(p["type"], a),
+        out.append({"request_id": p["id"], "id": p["id"], "type": p["type"], "args": a, "rationale": plain(p["rationale"] or "")[:300],
+                    "kind": p["type"], "title": title(p["type"], a),
                     "detail": plain(a.get("reason") or a.get("rationale") or p["rationale"] or "")[:300],
                     "case_ids": a.get("case_ids") if a.get("post") == post else [], "resource": a.get("resource"),
                     "from_post": a.get("from_post"), "to_post": a.get("to_post"), "approved_ts": p["decided_ts"], "approved_by": "HQ duty officer"})
@@ -72,7 +73,11 @@ def _live_requests() -> dict:
     if time.time() - _feed_cache["t"] > 4:
         f = tools_ch._live_feed()
         if f and f.get("uplink"):
-            reqs = {r.get("request_id"): r for r in f.get("hq_requests") or [] if r.get("request_id")}
+            reqs = {}
+            for r in f.get("hq_requests") or []:   # CC contract: hq_id/reason; ours: request_id/note
+                rid = r.get("request_id") or r.get("hq_id")
+                if rid:
+                    reqs[rid] = dict(r, request_id=rid, note=r.get("note") or r.get("reason"))
             for rid, r in reqs.items():   # remember answers even if the link drops later
                 db.kv_set(f"relay:{rid}", r)
             _feed_cache["reqs"] = reqs
@@ -97,6 +102,8 @@ def status(p: dict, post: str | None = None) -> dict:
         st, ts = r.get("status"), r.get("ts")
         hm = time.strftime("%H:%M", time.localtime(ts)) if ts else ""
         team = f" → Team {r['team']} en route" if r.get("team") and st == "accepted" else ""
+        if p["type"] in ("risk_zone", "blind_spot") and st in ("accepted", "done"):
+            return {"status": st, "post": post, "simulated": False, "ts": ts, "text": f"{'Zone' if p['type'] == 'risk_zone' else 'Request'} acknowledged by {place(post)} {hm}"}
         txt = {"received": f"Post {place(post)} received it {hm} · deciding",
                "accepted": f"{place(post)} accepted {hm}{team}",
                "declined": f"{place(post)} declined {hm}" + (f": {r['note']}" if r.get("note") else ""),
