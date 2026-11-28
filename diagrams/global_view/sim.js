@@ -272,7 +272,8 @@
   }
   const pulses = [];
   let gmapRef = null;
-  const expanded = () => !!gmapRef && gmapRef.getZoom() >= 13;   // individual cases only when zoomed in; clusters per post otherwise
+  const FOCUS = { on: false, ids: null, route: null, t: 0, key: null };
+  const expanded = () => (!!gmapRef && gmapRef.getZoom() >= 13) || (FOCUS.on && !!FOCUS.ids);   // individual cases only when zoomed in; clusters per post otherwise
   function boxHit(b, list) { return list.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]); }
   function drawFX(c, S, now) {
     // P1 urgency: a slow breathing halo on every open P1 case (only P1: grey-first rule)
@@ -305,7 +306,13 @@
     S.seen.forEach((v) => { if (!v.live && v.resolve <= S.ls[v.post]) { const [x, y] = project(v.lat, v.lng); c.fillStyle = '#3a3a3a'; c.fillRect(x - 1, y - 1, 2, 2); } });
     if (window.CAIRN_HQ) CAIRN_HQ.drawZones(c, project);
     const occupied = [];   // screen boxes already used (markers, bubbles, labels) for label collision handling
-    if (expanded() || !S.live) ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, 1); } }));
+    const foc = FOCUS.on && FOCUS.ids, inF = (v) => foc && FOCUS.ids.has(POSTS[v.post].id + '/' + v.id);
+    if (expanded() || !S.live) ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, foc && !inF(v) ? 0.18 : 1); } }));
+    if (foc) S.seen.forEach((v) => { if (!inF(v)) return; const [x, y] = project(v.lat, v.lng), ph = (now / 900) % 1;   // the focused cases: white rings
+      marker(c, v.pr, x, y, 1); c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 8, 0, 6.283); c.stroke();
+      c.globalAlpha = 1 - ph; c.beginPath(); c.arc(x, y, 8 + ph * 12, 0, 6.283); c.stroke(); c.globalAlpha = 1; });
+    if (FOCUS.on && FOCUS.route) { const [a, b] = FOCUS.route.map(([la, ln]) => project(la, ln)), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 40;
+      c.strokeStyle = '#be95ff'; c.lineWidth = 3; c.setLineDash([8, 6]); c.lineDashOffset = -now / 30; c.beginPath(); c.moveTo(a[0], a[1]); c.quadraticCurveTo(mx, my, b[0], b[1]); c.stroke(); c.setLineDash([]); }
     else POSTS.forEach((p, i) => {   // one count bubble per post: open cases, red arc = share life-threatening
       if (i === LIVE_IDX && LIVE.status === 'ok') return;
       const os = S.open.filter((v) => v.post === i && !v.live), n = os.length; if (!n) return;
@@ -567,13 +574,34 @@
       mapTypeControlOptions: { mapTypeIds: ['roadmap', 'terrain', 'hybrid'], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT }, backgroundColor: C.land, gestureHandling: 'greedy' });
     gmapRef = gmap;
     window.CAIRN_FIT = (poly) => { const b = new google.maps.LatLngBounds(); poly.forEach(([la, ln]) => b.extend({ lat: la, lng: ln })); gmap.fitBounds(b, 60); };
+    // smooth focus: pan first, then zoom one step at a time (no jump cuts), padded so markers stay off the edges
+    let anim = null;
+    window.CAIRN_FOCUS = (pts, opts) => {
+      opts = opts || {}; if (!pts || !pts.length) return;
+      FOCUS.on = true; FOCUS.ids = opts.ids ? new Set(opts.ids) : null; FOCUS.route = opts.route || null; FOCUS.key = opts.key || null; FOCUS.t = performance.now();
+      const b = new google.maps.LatLngBounds(); pts.forEach(([la, ln]) => b.extend({ lat: la, lng: ln }));
+      if (pts.length === 1) { b.extend({ lat: pts[0][0] + 0.004, lng: pts[0][1] + 0.006 }); b.extend({ lat: pts[0][0] - 0.004, lng: pts[0][1] - 0.006 }); }
+      smoothFit(b, Math.min(opts.maxZoom || 16, 16));
+      const rb = document.getElementById('resetview'); if (rb) rb.hidden = false;
+    };
+    function smoothFit(b, maxZoom) {
+      clearInterval(anim);
+      const el = document.getElementById('map'), w = el.clientWidth - 160, h = el.clientHeight - 160, ne = b.getNorthEast(), sw = b.getSouthWest();
+      const latF = (Math.log(Math.tan(Math.PI / 4 + ne.lat() * Math.PI / 360)) - Math.log(Math.tan(Math.PI / 4 + sw.lat() * Math.PI / 360))) / Math.PI;
+      const lngF = (ne.lng() - sw.lng()) / 360, zLat = Math.log2(h / 256 / Math.max(latF, 1e-6)), zLng = Math.log2(w / 256 / Math.max(lngF, 1e-6));
+      const target = Math.max(10, Math.min(maxZoom, Math.floor(Math.min(zLat, zLng))));
+      gmap.panTo(b.getCenter());
+      anim = setInterval(() => { const z = gmap.getZoom(); if (z === target) { clearInterval(anim); gmap.panTo(b.getCenter()); return; } gmap.setZoom(z + (target > z ? 1 : -1)); }, 260);
+    }
+    window.CAIRN_RESETVIEW = () => { FOCUS.on = false; FOCUS.ids = null; FOCUS.route = null; FOCUS.key = null; smoothFit(new google.maps.LatLngBounds({ lat: 50.508, lng: 6.975 }, { lat: 50.562, lng: 7.262 }), 12);
+      const rb = document.getElementById('resetview'); if (rb) rb.hidden = true; };
     const fit = () => { gmap.fitBounds({ south: 50.508, west: 6.975, north: 50.562, east: 7.262 }, 12);
       google.maps.event.addListenerOnce(gmap, 'idle', () => { if (gmap.getZoom() < 11) { gmap.setZoom(11); gmap.setCenter({ lat: 50.535, lng: 7.09 }); } }); };
     fit(); let userMoved = false; gmap.addListener('dragstart', () => { userMoved = true; });
     window.addEventListener('resize', () => { if (!userMoved) fit(); });
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
-  window.CAIRN_SIM = { liveDerived, liveOpen, LIVE_MARK, POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, expanded, HQPOS: HQ, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
+  window.CAIRN_SIM = { FOCUS, liveDerived, liveOpen, LIVE_MARK, POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, expanded, HQPOS: HQ, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');
