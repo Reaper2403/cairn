@@ -20,6 +20,7 @@ ap.add_argument("--lr", type=float, default=2e-4)
 ap.add_argument("--bs", type=int, default=4)
 ap.add_argument("--accum", type=int, default=4)
 ap.add_argument("--max_len", type=int, default=4096)
+ap.add_argument("--no_gc", action="store_true")
 a = ap.parse_args()
 torch.manual_seed(0); random.seed(0)
 
@@ -34,7 +35,8 @@ except Exception as e:
     print("ImageTextToText load failed, falling back to CausalLM:", e)
     from transformers import AutoModelForCausalLM as AutoM
     model = AutoM.from_pretrained(name, torch_dtype=torch.bfloat16)
-model.to("cuda"); model.gradient_checkpointing_enable(); model.enable_input_require_grads()
+model.to("cuda")
+if not a.no_gc: model.gradient_checkpointing_enable(); model.enable_input_require_grads()
 model.config.use_cache = False
 
 ASSIST = "<|im_start|>assistant\n"
