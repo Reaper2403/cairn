@@ -36,9 +36,10 @@
 #define HOLD_CANCEL_MS 3000
 #define BOOT_SOS_MS 2000
 
-// wrist gestures (§6.4). Axis indices 0=x 1=y 2=z. PROVISIONAL until W7 calibration.
-#define WRIST_ROLL_AXIS 0
-#define WRIST_PITCH_AXIS 1
+// wrist gestures (§6.4). Axis indices 0=x 1=y 2=z. W7 calibration 2026-11-28 (handkerchief mount, screen up, gentle
+// gestures): twist energy ~all on y (20-100x x/z), up-down ~all on x (6-10x y). Signs don't matter (energy rule).
+#define WRIST_ROLL_AXIS 1
+#define WRIST_PITCH_AXIS 0
 #define WRIST_PEAK_DPS 60.0f
 #define WRIST_QUIET_MS 400
 #define WRIST_WINDOW_MS 2500
