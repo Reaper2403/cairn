@@ -12,10 +12,10 @@
 ## Build and flash
 ```bash
 cd firmware
-arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB --library ~/Documents/Arduino/libraries/GFX_Library_for_Arduino lifeline_watch_ui
+arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB --library ~/Developer/Arduino/libraries/GFX_Library_for_Arduino lifeline_watch_ui
 arduino-cli upload -p /dev/cu.usbmodem101 --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB lifeline_watch_ui
 ```
-- esp32 core 3.3.3, NimBLE-Arduino 2.5.0, GFX Library 1.6.2. Two copies of GFX are installed. Pass `--library` as above, and use `setBrightness()` (not `Display_Brightness`).
+- Sketchbook is local at ~/Developer/Arduino (export `ARDUINO_DIRECTORIES_USER=~/Developer/Arduino`); ~/Documents/Arduino is iCloud-offloaded and hangs the compile. esp32 core 3.3.3, NimBLE-Arduino 2.5.0, GFX Library 1.6.2, XPowersLib 0.3.3. Two copies of GFX are installed. Pass `--library` as above, and use `setBrightness()` (not `Display_Brightness`).
 - `es8311.c/.h/_reg.h` are copied into each sketch folder (from Waveshare example 15_ES8311).
 - In `.ino` files, Arduino's auto-generated prototypes break on enum parameters: pass `int` and cast.
 - Don't name a variable `link` (clashes with POSIX `link()`).
