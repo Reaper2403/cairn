@@ -280,6 +280,7 @@ fun ReportScreen(node: Node, nav: NavController) {
         } else report?.let { r ->
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("“$text”", color = C.dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(Modifier.height(4.dp))
                 InterpChip(r.source, reportMs, reportFactsLine(r))
                 SectionLabel("Facts found")
                 val rows = listOf("People" to "${r.people}", "Location" to (r.location_text ?: "–"), "Conscious" to r.conscious.joinToString().ifEmpty { "–" },
