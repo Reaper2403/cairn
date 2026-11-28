@@ -243,9 +243,12 @@
     c.fill(); if (real) { c.strokeStyle = '#ffffff'; c.lineWidth = 1.25; c.stroke(); }
   }
   const pulses = [];
+  let gmapRef = null;
+  const expanded = () => !!gmapRef && gmapRef.getZoom() >= 13;   // individual cases only when zoomed in; clusters per post otherwise
+  function boxHit(b, list) { return list.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]); }
   function drawFX(c, S, now) {
     // P1 urgency: a slow breathing halo on every open P1 case (only P1: grey-first rule)
-    if (S.live) S.open.forEach((v) => { if (v.pr !== 1 || v.live) return;
+    if (S.live && expanded()) S.open.forEach((v) => { if (v.pr !== 1 || v.live) return;
       const ph = ((now / 1800) + (hashId(v.id) % 100) / 100) % 1, [x, y] = project(v.lat, v.lng);
       c.globalAlpha = 0.5 * (1 - ph); c.strokeStyle = C.p1; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 6 + ph * 9, 0, 6.283); c.stroke(); });
     c.globalAlpha = 1;
@@ -266,7 +269,18 @@
     const ord = [3, 2, 1];
     S.seen.forEach((v) => { if (!v.live && v.resolve <= S.ls[v.post]) { const [x, y] = project(v.lat, v.lng); c.fillStyle = '#3a3a3a'; c.fillRect(x - 1, y - 1, 2, 2); } });
     if (window.CAIRN_HQ) CAIRN_HQ.drawZones(c, project);
-    ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, 1); } }));
+    const occupied = [];   // screen boxes already used (markers, bubbles, labels) for label collision handling
+    if (expanded() || !S.live) ord.forEach((pr) => S.open.forEach((v) => { if (v.pr === pr && !v.live) { const [x, y] = project(v.lat, v.lng); marker(c, pr, x, y, 1); } }));
+    else POSTS.forEach((p, i) => {   // one count bubble per post: open cases, red arc = share life-threatening
+      if (i === LIVE_IDX && LIVE.status === 'ok') return;
+      const os = S.open.filter((v) => v.post === i && !v.live), n = os.length; if (!n) return;
+      const p1 = os.filter((v) => v.pr === 1).length, [px, py] = project(p.lat, p.lng), x = px + 22, y = py - 18, r = 10 + Math.min(10, Math.sqrt(n) * 1.6);
+      c.fillStyle = 'rgba(31,31,31,0.92)'; c.beginPath(); c.arc(x, y, r, 0, 6.283); c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#525252'; c.beginPath(); c.arc(x, y, r, 0, 6.283); c.stroke();
+      if (p1) { c.strokeStyle = C.p1; c.lineWidth = 3; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + 6.283 * p1 / n); c.stroke(); }
+      c.fillStyle = C.fg; c.font = '600 12px ' + FONT; c.textAlign = 'center'; c.fillText(String(n), x, y + 4); c.textAlign = 'left';
+      occupied.push([x - r - 2, y - r - 2, x + r + 2, y + r + 2]); p.bubble = { x, y, r, n, p1 };
+    });
     if (window.CAIRN_HQ && CAIRN_HQ.drawProposals) CAIRN_HQ.drawProposals(c, project, now, S.live ? VAL.data : null);
     drawFX(c, S, now);
     // live post anchor + live cases (white outline = real; channel sim = plain)
@@ -284,8 +298,8 @@
         const dx = (v.lng - ANCHOR.lng) * 111320 * Math.cos(ANCHOR.lat * Math.PI / 180) / mpp, dy = -(v.lat - ANCHOR.lat) * 111320 / mpp;
         markerLive(c, pr, cx + dx, cy + dy, !v.sim); } }));
     }
-    // teams
-    POSTS.forEach((p, pi) => (pi === LIVE_IDX ? (S.per[pi].liveOk ? p.teamPos.slice(0, S.per[pi].nteams) : []) : p.teamPos).forEach((tp) => {
+    // teams (illustrative positions): only when zoomed in
+    if (expanded() || !S.live) POSTS.forEach((p, pi) => (pi === LIVE_IDX ? (S.per[pi].liveOk ? p.teamPos.slice(0, S.per[pi].nteams) : []) : p.teamPos).forEach((tp) => {
       const a = tp.a + S.t * 0.02 * tp.s, d = 0.005;
       const [x, y] = project(p.lat + Math.sin(a) * d * 0.55, p.lng + Math.cos(a) * d);
       c.fillStyle = C.team; c.fillRect(x - 3.5, y - 3.5, 7, 7);
@@ -312,16 +326,21 @@
       if (!st.on && st.ago != null) { const f = Math.min(1, st.ago / 30); c.strokeStyle = f >= 1 ? C.p2 : C.muted; c.lineWidth = 3;
         c.globalAlpha = f >= 1 ? 0.55 + 0.45 * Math.sin(now / 500) : 1; c.beginPath(); c.arc(x, y, 15, -Math.PI / 2, -Math.PI / 2 + f * 6.283); c.stroke(); c.globalAlpha = 1; }
       c.fillStyle = st.on ? C.fg : C.muted; c.font = '600 12px ' + FONT; c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 4); c.textAlign = 'left';
-      const lx = x + p.lab[0], ly = y + p.lab[1];
-      c.font = '600 13px ' + FONT; c.fillStyle = st.on ? C.fg : C.muted; c.fillText(p.name, lx, ly);
-      if (st.live && st.liveOk) { const tw = c.measureText(p.name).width + 8; c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(lx + tw, ly - 12, 36, 16); c.font = '600 12px ' + FONT; c.fillText('LIVE', lx + tw + 5, ly + 1); }
-      else if (ps.k === 'lost') { c.font = '12px ' + FONT; c.fillStyle = C.p2; c.fillText(ps.text, lx, ly + 15); }
-      POSTS[i].screen = [x, y];
+      POSTS[i].screen = [x, y]; occupied.push([x - 16, y - 16, x + 16, y + 16]);
     });
-    // HQ
+    // HQ: icon only (details on hover)
     c.fillStyle = C.fg; c.fillRect(hx - 6, hy - 6, 12, 12); c.fillStyle = C.bg; c.fillRect(hx - 2, hy - 2, 4, 4);
-    c.fillStyle = C.fg; c.font = '600 13px ' + FONT; c.fillText('HQ', hx + 12, hy - 1);
-    c.fillStyle = C.labels; c.font = '13px ' + FONT; c.fillText(HQ.name, hx + 12, hy + 15);
+    occupied.push([hx - 9, hy - 9, hx + 9, hy + 9]);
+    // post names: one short line, placed where it collides with nothing, else dropped
+    c.font = '600 13px ' + FONT;
+    POSTS.map((p, i) => i).sort((a, b) => S.per[b].p1 - S.per[a].p1).forEach((i) => {
+      const p = POSTS[i], st = S.per[i], [x, y] = p.screen, w = c.measureText(p.name).width, h = 14;
+      const cands = [[x - w / 2, y + 30], [x - w / 2, y - 22], [x + 18, y + 18], [x - w - 18, y + 5], [x + 18, y - 8], [x - w - 18, y - 12]];
+      for (const [lx, ly] of cands) { const bx = [lx - 3, ly - h + 1, lx + w + 3, ly + 4];
+        if (boxHit(bx, occupied) || lx < 4 || lx + w > W - 4) continue;
+        c.fillStyle = 'rgba(22,22,22,0.75)'; c.fillRect(bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1]);
+        c.fillStyle = st.on ? C.fg : C.muted; c.fillText(p.name, lx, ly); occupied.push(bx); break; }
+    });
   }
 
   // ---------- panels ----------
@@ -490,22 +509,27 @@
     { featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'transit', stylers: [{ visibility: 'off' }] },
     { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2a2a2a' }] }, { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#333333' }] },
     { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#6f6f6f' }] }, { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-    { featureType: 'water', elementType: 'geometry', stylers: [{ color: C.water }] }, { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#5a6b80' }] }];
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: C.water }] }, { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#5a6b80' }] },
+    // keep the base map quiet: only town names, dim; no states, districts, neighbourhoods, road names
+    { featureType: 'administrative.province', elementType: 'labels', stylers: [{ visibility: 'off' }] }, { featureType: 'administrative.neighborhood', stylers: [{ visibility: 'off' }] },
+    { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] }, { featureType: 'road', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+    { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#5f5f5f' }] }, { featureType: 'administrative.locality', elementType: 'labels.text.stroke', stylers: [{ color: '#161616' }, { weight: 3 }] }];
   window.__cairnMapsReady = function () {
     const el = $('map'); el.style.display = 'block'; base.style.display = 'none';
     const gmap = new google.maps.Map(el, { center: { lat: 50.540, lng: 7.115 }, zoom: 12, styles: STYLE, disableDefaultUI: true, zoomControl: true, scaleControl: true, mapTypeControl: true,
       mapTypeControlOptions: { mapTypeIds: ['roadmap', 'terrain', 'hybrid'], style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR, position: google.maps.ControlPosition.TOP_LEFT }, backgroundColor: C.land, gestureHandling: 'greedy' });
-    const fit = () => { gmap.fitBounds({ south: 50.500, west: 6.965, north: 50.585, east: 7.300 }, 8);
+    gmapRef = gmap;
+    const fit = () => { gmap.fitBounds({ south: 50.508, west: 6.975, north: 50.562, east: 7.262 }, 12);
       google.maps.event.addListenerOnce(gmap, 'idle', () => { if (gmap.getZoom() < 11) { gmap.setZoom(11); gmap.setCenter({ lat: 50.535, lng: 7.09 }); } }); };
     fit(); let userMoved = false; gmap.addListener('dragstart', () => { userMoved = true; });
     window.addEventListener('resize', () => { if (!userMoved) fit(); });
     const ov = new google.maps.OverlayView(); ov.onAdd = () => {}; ov.onRemove = () => {}; ov.draw = () => { gproj = ov.getProjection(); }; ov.setMap(gmap);
   };
-  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
+  window.CAIRN_SIM = { POSTS, LIVE, LIVE_IDX, VAL, postState, placeOf, expanded, HQPOS: HQ, last: () => lastS, fmtClock, project, ANCHOR, getSim: () => snapshot(simT), redraw: () => { gproj && 0; } };
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');
-    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(window.CAIRN_MAPS_KEY) + '&loading=async&callback=__cairnMapsReady';
+    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(window.CAIRN_MAPS_KEY) + '&language=en&region=DE&loading=async&callback=__cairnMapsReady';
     s.async = true; document.head.appendChild(s);
   }
   requestAnimationFrame(frame);

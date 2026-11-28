@@ -64,7 +64,7 @@
       if (prop) c.setLineDash([5, 4]); c.stroke(); c.setLineDash([]);
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       c.font = '13px ' + FONT; c.fillStyle = '#c6c6c6';
-      const label = cap(z.hazard) + ' · ' + OUTLOOK[z.outlook] + (live() ? (prop ? ' · proposed' : ' · live HQ') : '');
+      const label = cap(z.hazard) + ' · ' + OUTLOOK[z.outlook] + (prop ? ' · proposed' : '');
       if (!live() && z.hazard === 'structural') c.fillText(label, Math.min(...xs) - c.measureText(label).width - 8, Math.max(...ys) + 14);
       else if (!live() && z.hazard === 'access') c.fillText(label, Math.min(...xs) + 4, Math.max(...ys) + 20);
       else { const w = c.measureText(label).width, cw = c.canvas.width / (window.devicePixelRatio || 1); let lx = Math.max(...xs) + 8, ly = Math.max(...ys) - 6;
@@ -83,6 +83,8 @@
   function nearest(x, y) {
     const S = SIM.last && SIM.last(); if (!S) return null;
     for (const p of SIM.POSTS) if (p.screen && Math.hypot(p.screen[0] - x, p.screen[1] - y) < 14) return { post: p, st: S.per[SIM.POSTS.indexOf(p)] };
+    for (const p of SIM.POSTS) if (p.bubble && !SIM.expanded() && Math.hypot(p.bubble.x - x, p.bubble.y - y) < p.bubble.r + 2) return { post: p, st: S.per[SIM.POSTS.indexOf(p)], bubble: p.bubble };
+    const hq = SIM.project(SIM.HQPOS.lat, SIM.HQPOS.lng); if (Math.hypot(hq[0] - x, hq[1] - y) < 10) return { hq: true };
     let best = null, bd = 8;
     S.open.forEach((v) => { if (!v.cloud) return; const [cx, cy] = SIM.project(v.lat, v.lng), d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; best = v; } });
     return best ? { kase: best } : null;
@@ -91,13 +93,15 @@
     const r = wrap.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, nb = nearest(x, y);
     if (nb) {
       wrap.style.cursor = 'pointer';
-      if (nb.post) { const st = nb.st, ps = SIM.postState(st);
+      if (nb.hq) { tip.innerHTML = '<b>Regional HQ</b><br>' + esc(SIM.HQPOS.name) + '<br><span style="color:#8d8d8d">Sees every post when it syncs; runs the AI assessment</span>'; }
+      else if (nb.post) { const st = nb.st, ps = SIM.postState(st);
         tip.innerHTML = '<b>Post ' + esc(nb.post.name) + (st.sim ? ' · simulated' : st.live ? ' · live' : '') + '</b><br>' + esc(ps.text) + '<br>Life-threatening open: ' + st.p1 + ' · open cases: ' + st.open +
-          '<br>Free teams: ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + ' · awaiting a decision: ' + (st.needs || 0) + '<br><span style="color:#8d8d8d">Click for the case list</span>'; }
+          '<br>Free teams: ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + ' · awaiting a decision: ' + (st.needs || 0) + (nb.bubble ? '<br>' + nb.bubble.n + ' open cases here, ' + nb.bubble.p1 + ' life-threatening (red arc) · zoom in for single cases' : '') +
+          (st.live ? '<br>White ring = real live post' : '') + '<br><span style="color:#8d8d8d">Click for the case list</span>'; }
       else { const v = nb.kase; tip.innerHTML = '<b>Case ' + esc(v.id) + ' · ' + PRW[v.pr] + (v.sim ? ' · simulated' : '') + '</b><br>Post ' + esc(SIM.placeOf(SIM.POSTS[v.post].id)) +
         (v.needs ? ' · awaiting a decision' : '') + '<br><span style="color:#8d8d8d">Click for the timeline</span>'; }
       tip.style.display = 'block'; tip.style.left = Math.min(x + 14, r.width - 320) + 'px'; tip.style.top = (y + 14) + 'px';
-      if (e.type === 'click') { if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
+      if (e.type === 'click') { if (nb.hq) return; if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
       return;
     }
     wrap.style.cursor = '';
@@ -292,7 +296,7 @@
         const t = (now / 2600) % 1, x = (1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * mx + t * t * B[0], y = (1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * my + t * t * B[1];
         c.fillStyle = '#78a9ff'; c.fillRect(x - 4, y - 4, 8, 8);
         c.font = '12px ' + FONT; c.fillStyle = '#c6c6c6'; c.fillText(RES(a.resource) + (appr ? ' · approved' : ' · proposed'), mx + 6, my);
-      } else if (p.type === 'reprioritise' && valley) {
+      } else if (p.type === 'reprioritise' && valley && SIM.expanded()) {
         const ids = new Set(a.case_ids || []);
         valley.cases.forEach((cs) => { if (cs.post !== a.post || !ids.has(cs.id)) return; const [x, y] = project(cs.lat, cs.lng);
           c.strokeStyle = appr ? P1 : '#78a9ff'; c.lineWidth = 1.5; c.setLineDash([3, 3]); c.lineDashOffset = -now / 60;
@@ -300,7 +304,6 @@
       } else if (p.type === 'blind_spot' && a.post) {
         const A = postXY(a.post, project); if (!A) return; const r = 26 + 4 * Math.sin(now / 700);
         c.strokeStyle = '#8d8d8d'; c.lineWidth = 1; c.setLineDash([2, 4]); c.beginPath(); c.arc(A[0], A[1], r, 0, 6.283); c.stroke(); c.setLineDash([]);
-        c.font = '12px ' + FONT; c.fillStyle = '#8d8d8d'; c.fillText('blind spot?', A[0] + r + 4, A[1] - r + 8);
       }
     });
     // ticker: a new Gemini assessment
