@@ -71,3 +71,11 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - **Kept round 2. Prompt, judge and dev test set frozen** (`FROZEN.sha256`). Root frozen `91458b50-72e3-440a-bcd6-8881649f2ef9`.
 - Iteration that worked (slide): stating 4 conventions (smoke ≠ breathing, distress anchors, rescuer urgency floor, not-breathing → human) raised the teacher 0.949 → 0.965 and needs_human recall 0.91 → 0.97.
 - Full generation 1500 rows priced **$3.10**.
+
+## 2026-11-28: full generation 1 (root frozen, $3.10)
+- `baef6ca9`: 1526 rows, filter kept ~66%. Mix victim 778 / rescuer 747 (adaptive worked at this size), de 397 / en 313 / ar 66, 3 near-duplicates.
+- QC 9% flagged; read samples: most are checker false positives (no Arabic lexicon, "cut"/"blutet", "no, but my daughter is bleeding" to ARE_YOU_HURT is correctly "no"). Real: 51 victim inputs without lang_hint (repaired with `"lang_hint": null`, a value the phone sends), 12 reordered location_text + 3 bad watch/JSON rows (dropped).
+- Clean train set: **1511 rows** → dataset `5f9ce10c-7abe-4c07-b316-73d432c1b7f0` (+ frozen dev test).
+- Note: one hash check of test.jsonl read an empty file (transient); re-check matched the frozen hash and the commit. No change.
+- Training priced: Qwen3.5-0.8B **$0.04**, Qwen3-1.7B **$0.09** (dry run; platform balance still shows $200.00, so my running "spent" total is my own sum of dry-run prices).
+- Gemini dev baseline: first run died on a network timeout; restarted.
