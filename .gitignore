@@ -34,3 +34,6 @@ distil/interpreter/runs/
 
 # command centre runtime data
 laptop/data/
+
+# video assets (large media, not for git)
+/assets/video/
