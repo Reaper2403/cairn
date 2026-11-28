@@ -13,7 +13,7 @@ PROMPT_V0_PATH = CC_DIR / "prompts" / "coordinator_v0.txt"
 DISTIL_JOB_PATH = LAPTOP_DIR.parent / "distil" / "coordinator" / "job_description.json"
 
 # §17
-MODEL_TIMEOUT_S = 6
+MODEL_TIMEOUT_S = float(os.environ.get("CAIRN_MODEL_TIMEOUT_S", "25"))  # distilled 2B on an M4: 6–13 s per decision
 LLAMA_SLOTS = 2
 PHRASE_MIN_GAP_S = 60
 QUESTION_TTL_S = 60

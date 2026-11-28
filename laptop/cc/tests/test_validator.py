@@ -76,7 +76,12 @@ def test_quiet_window():
 
 
 def test_safety_eta_and_honest_brief():
-    assert v([call("brief_team", team="2", text="4DD0 trapped 3 h, leg injury. Linden 4: 2 people. Bring cutting tools.", priority=1, id="4DD0")]) == ["ok"]
+    known = case(facts={"trapped": "yes", "injury": ["leg"], "people": 2})
+    assert v([call("brief_team", team="2", text="4DD0 trapped 3 h, leg injury. Linden 4: 2 people. Bring cutting tools.", priority=1, id="4DD0")], known) == ["ok"]
+    # the brief may not state a condition nobody reported (2B invented "trapped, breathing problem" before any answer)
+    assert v([call("brief_team", team="2", text="4DD0: trapped, breathing problem, SOS active", priority=1, id="4DD0")]) == ["rejected:unsupported_fact"]
+    assert v([call("brief_team", team="2", text="4DD0: SOS active, not yet contacted", priority=1, id="4DD0")]) == ["ok"]
+    assert v([call("brief_team", team="2", text="4DD0 trapped", priority=1, id="4DD0")], case(answers={"ARE_YOU_TRAPPED": "yes"})) == ["ok"]
     assert v([call("brief_team", team="2", text="ETA 5 min, go to 4DD0", priority=1)]) == ["rejected:eta"]
     assert v([call("brief_team", team="2", text="team arriving in 5 minutes", priority=1)]) == ["rejected:eta"]
     released = case(autopilot=False, owner=None)
@@ -118,3 +123,13 @@ def test_lang_falls_back_to_facts_then_en():
 def test_help_coming_only_after_team_assigned():
     assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")]) == ["rejected:no_team_assigned"]
     assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="de")], case(has_task="t-1")) == ["ok"]
+
+
+def test_team_fit_and_not_responding():
+    teams = [{"team_id": "1", "status": "free", "simulated": True, "node": "SIM"}, {"team_id": "2", "status": "free", "node": "P1"}]
+    br = lambda t, txt="4DD0: SOS active": call("brief_team", team=t, text=txt, priority=1, id="4DD0")
+    assert [x["verdict"] for x in validate([br("1")], case(), teams, {"4DD0"})] == ["rejected:sim_team"]
+    assert [x["verdict"] for x in validate([br("2")], case(), teams, {"4DD0"})] == ["ok"]
+    assert [x["verdict"] for x in validate([br("2")], case(channel="sim"), teams, {"4DD0"})] == ["rejected:real_team_for_exercise"]
+    answered = case(last_answer_ts=time.time() - 60)
+    assert [x["verdict"] for x in validate([br("2", "4DD0 not responding, no answers")], answered, teams, {"4DD0"})] == ["rejected:unsupported_fact"]

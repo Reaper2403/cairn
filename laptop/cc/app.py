@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import config, executor, scheduler
-from .coordinator import Coordinator
+from .coordinator import Coordinator, model_display
 from .protocol import Dedup, Orderer, Outbox, ack, envelope, parse_evt
 from .rules import watch_state
 from .store import EventLog, Store, new_id
@@ -83,7 +83,17 @@ class Hub:
         self.sim = Sim(self)
         self.globalsvc = GlobalSvc(self)
         await self.coordinator.refresh_model_version()
+        for c in self.store.cases(include_closed=True):  # teams held by cases closed before this fix
+            if c.get("state") == "closed" and c.get("has_task"):
+                self._release_team(c, "case closed")
+                self.store.save_case(c)
+        for team in self.store.all("team"):  # orphaned: the team's task is no longer the case's live task
+            t = self.store.get("task", team.get("task_id")) if team.get("task_id") else None
+            c = self.store.case(t["case_id"]) if t else None
+            if t and (not c or c.get("has_task") != t["task_id"]):
+                self._release_team({"case_id": t["case_id"], "has_task": t["task_id"], "journey": (c or {}).get("journey", [])}, "case closed or reopened")
         self.bg.append(asyncio.create_task(scheduler.run(self)))
+        self.bg.append(asyncio.create_task(self.coordinator.model_loop()))
         self.bg.append(asyncio.create_task(self._dash_loop()))
         self.bg.append(asyncio.create_task(self.globalsvc.run()))
         self.bg.append(asyncio.create_task(self.hqlink.run()))
@@ -120,8 +130,12 @@ class Hub:
             ob.mark_sent(it)
             try:
                 await link.send(it["env"])
-            except Exception:
+            except Exception as e:
+                self.note(f"send {it['env']['type']} to {node} failed: {e!r}")
                 return
+            if it["env"]["type"] in ("task", "update"):  # trace the core hop
+                self.log.log("down", {"type": it["env"]["type"], "id": it["env"]["id"], "seq": link.seq_out, "tries": it["tries"],
+                                      "task_id": it["env"]["payload"].get("task_id")}, node=node, case_id=it["env"]["payload"].get("watch") or "")
 
     def send_virtual(self, id4: str, cmd: str):
         ws = self.virtual.get(id4)
@@ -184,6 +198,14 @@ class Hub:
                 self.store.put("team", team)
         ob = self.outboxes.setdefault(link.node, Outbox(config.OUTBOX_CAP))
         ob.reset_tries()
+        # a task the phone never acked (outbox lost on a CC restart, or a dropped socket) is sent again
+        queued = {it["env"]["payload"].get("task_id") for it in ob.items.values() if it["env"]["type"] == "task"}
+        for team in self.store.all("team"):
+            t = self.store.get("task", team.get("task_id")) if team.get("node") == link.node and team.get("task_id") else None
+            if t and t.get("status") == "sent" and t["task_id"] not in queued:
+                self.send_down(link.node, "task", {"task_id": t["task_id"], "team": t["team_id"], "watch": t.get("case_id") or "",
+                                                   "brief": t["brief"], "priority": t.get("priority") or 2})
+                self.note(f"task {t['task_id']} re-sent to {link.node}")
         self.push_case_view(link.node, force=True)
         await self.flush_outbox(link.node)
         for c in self.store.cases():
@@ -212,11 +234,36 @@ class Hub:
             self.note(f"new case {cid} ({channel})")
         return c
 
+    def reopen(self, c: dict, why: str):
+        """A closed case whose watch sends a NEW SOS / fall / impact comes back (same case id) and is triaged again."""
+        if c.get("state") != "closed":
+            return
+        c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
+        c["facts"], c["answers"], c["reason"], c["priority"] = {}, {}, None, 3  # a new emergency: nothing from before is assumed
+        self._release_team(c, "case reopened")  # old task belonged to the previous emergency
+        c["has_task"], c["needs_human"] = None, False
+        c["missed_checkins"], c["unanswered_q"], c["open_question"] = 0, 0, None
+        for k in ("last_answer_ts", "first_contact_ts", "sos_since_ts", "next_checkin_ts", "last_checkin_ts", "last_phrase_ts", "last_transcript"):
+            c[k] = None
+        c["q_times"], c["questions_10min"], c["q_since_checkin"], c["history"] = [], 0, False, []  # model input starts clean
+        executor.add_history(c, f"reopened: {why}")
+        if c.get("journey"):  # earlier incident: kept, but HQ and the case file show only the current one
+            c.setdefault("previous_journeys", []).append({"closed_ts": c.get("closed_ts"), "journey": c["journey"]})
+            del c["previous_journeys"][:-5]
+        c["journey"] = []
+        executor.journey(c, "found", "watch", f"reopened: {why}")
+        self.note(f"{c['case_id']} reopened: {why}")
+        self.dash_dirty()
+
     def _observe(self, c: dict, before: dict):
         """Common bookkeeping after a beacon/snapshot: last seen, sos_since, snapshot_change event."""
         now = time.time()
         c["last_seen_ts"], c["lost"] = int(now), False
         after = watch_state(c)
+        if c.get("state") == "closed" and ((after["sos_active"] and not before.get("sos_active"))
+                                           or (after.get("fall_recent") and not before.get("fall_recent"))):  # a NEW SOS/fall, not one still latched
+            self.reopen(c, "new SOS from the watch" if after["sos_active"] else "new fall from the watch")
+            before = {}  # triage from scratch
         if after["sos_active"] and not before.get("sos_active"):
             c["sos_since_ts"] = now
             executor.add_history(c, "sos")
@@ -266,6 +313,8 @@ class Hub:
             c.setdefault("answers", {})[qid] = ans
             if ans in ("yes", "no"):
                 c["last_answer_ts"] = now
+                if (c.get("reason") or "").startswith("SOS, not yet contacted"):
+                    c["reason"] = "SOS, answering"
                 if not c.get("first_contact_ts"):
                     c["first_contact_ts"] = now
                 c["unanswered_q"], c["missed_checkins"], c["q_since_checkin"] = 0, 0, False
@@ -291,6 +340,8 @@ class Hub:
             executor.add_history(c, "check no_response")
         elif name in ("sos", "sos_cancel", "fall", "impact", "still_long"):
             event = {"type": name, "detail": {}}
+            if name in ("sos", "fall", "impact"):
+                self.reopen(c, f"new {name.upper() if name == 'sos' else name} from the watch")
             if name == "sos" and not c.get("sos_since_ts"):
                 c["sos_since_ts"] = now
             if name in ("sos", "fall"):
@@ -312,6 +363,7 @@ class Hub:
         executor.merge_facts(c, detail)
         if p.get("transcript"):
             c["last_transcript"] = p["transcript"][:200]
+            self._transcript(c, node, p.get("speaker"), p["transcript"])
         self.store.save_case(c)
         self.coordinator.enqueue(cid, {"type": "facts", "detail": detail})
 
@@ -330,14 +382,25 @@ class Hub:
                 f[k] = p[k]
         if p.get("transcript"):
             c["last_transcript"] = p["transcript"][:200]
+            self._transcript(c, node, p.get("speaker"), p["transcript"])
         executor.add_history(c, f"report: {(p.get('location_text') or '')[:50]}")
         self.store.save_case(c)
         self.coordinator.enqueue(cid, {"type": "report", "detail": detail})
+
+    def _transcript(self, c: dict, node, speaker, text: str):
+        """Case file: every transcript the phone sends (not just the newest), capped at 100."""
+        t = c.setdefault("transcripts", [])
+        if t and t[-1]["text"] == text[:1000]:
+            return
+        t.append({"ts": int(time.time()), "node": node, "speaker": speaker, "text": text[:1000]})
+        del t[:-100]
 
     def up_clip(self, node, p):
         c = self.store.case(p.get("watch") or "")
         if c:
             c.setdefault("clips", []).append({**p, "node": node, "ts": int(time.time())})
+            if p.get("transcript"):
+                self._transcript(c, node, p.get("speaker") or p.get("dir"), p["transcript"])
             self.store.save_case(c)
 
     def up_local_decision(self, node, p):
@@ -417,10 +480,29 @@ class Hub:
             self.store.save_case(c)
             self.coordinator.enqueue(cid, {"type": "released", "detail": {}})
 
+    def _release_team(self, c: dict, why: str):
+        """Closing a case frees its team: task cancelled, team free, phone told to drop the card (task_cancel)."""
+        t = self.store.get("task", c.get("has_task")) if c.get("has_task") else None
+        if not t or t.get("status") in ("done", "declined", "cancelled"):
+            return
+        t["status"], t["note"] = "cancelled", why
+        self.store.put("task", t)
+        self.log.log("task", t, case_id=c["case_id"])
+        team = self.store.get("team", t["team_id"])
+        if team and team.get("task_id") == t["task_id"]:
+            team.update(status="free" if team.get("status") != "offline" else "offline", task_id=None)
+            self.store.put("team", team)
+            if team.get("node") and not team.get("simulated"):
+                self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why})
+        c["has_task"] = None
+        executor.journey(c, "done", "operator", f"Team {t['team_id']} released: {why}")
+        self.dash_dirty()
+
     def close_case(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
         if c:
-            c["state"], c["closed_by"] = "closed", by
+            c["state"], c["closed_by"], c["closed_ts"] = "closed", by, int(time.time())
+            self._release_team(c, "case closed")
             self.store.save_case(c)
             for a in self.store.all("alert"):
                 if a["case_id"] == cid:
@@ -496,7 +578,7 @@ class Hub:
         victim = [c for c in calls if c["name"] in ("play_phrase", "ask_victim") and c["verdict"] == "ok"]
         rescuer = [c for c in calls if c["name"] in ("brief_team", "request_human") and c["verdict"] == "ok"]
         self.buddy_add({"saw": saw(d), "checks": checks(d), "model_version": d.get("model_version"), "ts": d["ts"], "case": case["case_id"], "channel": case.get("channel"), "event": ev.get("type"),
-                        "detail": ev.get("detail"), "source": d["source"], "fallback_reason": d.get("fallback_reason"),
+                        "detail": ev.get("detail"), "source": d["source"], "fallback_reason": d.get("fallback_reason"), "model_rejected": d.get("model_rejected") or [],
                         "latency_ms": d["latency_ms"], "calls": calls, "victim": victim, "rescuer": rescuer,
                         "reason": case.get("reason")})
         if self.globalsvc:
@@ -541,12 +623,13 @@ class Hub:
             out_cases.append({"id": c["case_id"], "channel": c.get("channel"), "node": c.get("node"), "priority": c.get("priority"),
                               "reason": c.get("reason"), "needs_human": c.get("needs_human"), "autopilot": c.get("autopilot"),
                               "owner": c.get("owner"), "state": c.get("state"), "band": w["proximity"], "lost": c.get("lost"),
-                              "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-12:],
+                              "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-60:], "transcripts": c.get("transcripts", [])[-30:],
                               "open_question": c.get("open_question"), "missed_checkins": c.get("missed_checkins"),
-                              "clips": c.get("clips", [])[-5:], "gemini": c.get("gemini_flag"),
+                              "clips": c.get("clips", [])[-20:], "gemini": c.get("gemini_flag"),
                               "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript"),
                               "answers": c.get("answers") or {}, "place": self._place(c),
                               "label": self.label(c), "taken_s": int(time.time() - c["taken_ts"]) if c.get("taken_ts") and not c.get("autopilot", True) else None, "journey": c.get("journey") or [],
+                              "previous_journeys": [{"closed_ts": p.get("closed_ts"), "hops": len(p.get("journey") or [])} for p in c.get("previous_journeys") or []],
                               "last_contact_s": int(time.time() - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
                               "age_s": int(time.time() - (c.get("created_ts") or time.time())),
                               "team": (self.store.get("task", c["has_task"]) or {}).get("team_id") if c.get("has_task") else None})
@@ -565,7 +648,8 @@ class Hub:
                 "teams": [{**t, "task": self.store.get("task", t.get("task_id")) if t.get("task_id") else None} for t in self.store.all("team")],
                 "buddy": self.buddy[-40:], "notes": self.notes[-10:],
                 "links": list(self.links), "model": {"ok": self.coordinator.model_ok, "version": self.coordinator.model_version,
-                                                     "enabled": self.coordinator.use_model, "prompt": self.coordinator.prompt_source},
+                                                     "enabled": self.coordinator.use_model, "thinking": {k: int(time.time() - v) for k, v in self.coordinator.thinking.items()},
+                                                     "display": model_display(self.coordinator.model_version, self.coordinator.model_ok and self.coordinator.use_model), "prompt": self.coordinator.prompt_source},
                 "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
                 "judges": self.store.all("judge"),
                 "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"],
@@ -876,6 +960,15 @@ def create_app(data_dir=None, enable_chdb=True, use_model=True, start_bg=True) -
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_bytes(r.content)
         return FileResponse(cache, media_type="audio/wav")
+
+    @app.get("/api/outbox")
+    async def outbox():
+        """Debug: unacked down messages per node (type, id, tries, age)."""
+        now = time.time()
+        return {n: {"linked": n in hub.links, "items": [{"type": it["env"]["type"], "id": it["env"]["id"], "tries": it["tries"],
+                                                          "age_s": int(now - it["created"]), "task_id": it["env"]["payload"].get("task_id")}
+                                                         for it in ob.items.values() if it["env"]["type"] != "case_view"]}
+                for n, ob in hub.outboxes.items()}
 
     @app.get("/api/events")
     async def events(kind: str | None = None, case_id: str | None = None, limit: int = 100):

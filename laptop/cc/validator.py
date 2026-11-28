@@ -120,6 +120,8 @@ def validate(calls: list[dict], case: dict, teams: list[dict], case_ids: set[str
                 verdict = f"rejected:schema:{err}"
         if verdict == "ok":
             verdict = _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq, q_recent, quiet, now)
+        if verdict == "ok" and n == "brief_team":
+            verdict = team_fit(str(a["team"]), case, teams)
         if verdict == "ok":
             if n == "play_phrase":
                 last_phrase = now
@@ -176,4 +178,47 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
         return "rejected:eta"
     if n == "brief_team" and any(p.search(a["text"]) for p in BRIEF_ETA):
         return "rejected:eta"
+    if n == "brief_team" and unsupported_fact(a["text"], case):
+        return "rejected:unsupported_fact"  # the brief may only state what the victim or a rescuer reported
     return "ok"
+
+
+# brief_team grounding: a fact word in the brief needs a known value in case.facts or the victim's answers (any value,
+# so "not trapped" is fine once known). Keeps the model from inventing a condition the team then acts on.
+BRIEF_FACTS = [
+    (re.compile(r"\btrapped\b|\bstuck\b", re.I), ("trapped",), "ARE_YOU_TRAPPED"),
+    (re.compile(r"\bbreath", re.I), (), "BREATHING_OK"),
+    (re.compile(r"\balone\b|\bothers?\b|\bpeople with\b", re.I), ("others_present", "people"), "ANYONE_WITH_YOU"),
+    (re.compile(r"\bunconscious\b|\bconscious\b", re.I), ("conscious",), None),
+    (re.compile(r"\binjur|\bhurt\b|\bbleed", re.I), ("injury",), "ARE_YOU_HURT"),
+]
+
+
+def team_fit(team_id: str, case: dict, teams: list[dict]) -> str:
+    """A real victim gets a real team when one is free; an exercise (sim) case gets a simulated team when one is free."""
+    t = next((x for x in teams if str(x["team_id"]) == team_id), None)
+    if not t:
+        return "ok"
+    free = [x for x in teams if x.get("status") in (None, "free")]
+    if case.get("channel") != "sim" and t.get("simulated") and any(not x.get("simulated") for x in free):
+        return "rejected:sim_team"
+    if case.get("channel") == "sim" and not t.get("simulated") and any(x.get("simulated") for x in free):
+        return "rejected:real_team_for_exercise"
+    return "ok"
+
+
+NOT_RESPONDING = re.compile(r"not respond|unresponsive|no answers?\b|not answering|missed (\d+ )?check|no response", re.I)
+
+
+def unsupported_fact(text: str, case: dict, now: float | None = None) -> bool:
+    f, ans = case.get("facts") or {}, case.get("answers") or {}
+    now = time.time() if now is None else now
+    if NOT_RESPONDING.search(text or "") and case.get("last_answer_ts") and now - case["last_answer_ts"] < 600:
+        return True  # the victim answered in the last 10 min: "not responding" contradicts the case
+    for rx, keys, qid in BRIEF_FACTS:
+        if not rx.search(text or ""):
+            continue
+        known = any(f.get(k) not in (None, "", "unknown", []) for k in keys) or (qid and ans.get(qid) in ("yes", "no"))
+        if not known:
+            return True
+    return False

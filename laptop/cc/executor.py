@@ -13,8 +13,8 @@ def hhmm(ts: float | None = None) -> str:
 
 def add_history(case: dict, text: str, ts: float | None = None):
     h = case.setdefault("history", [])
-    h.append(f"{hhmm(ts)} {text}"[:80])
-    del h[:-20]
+    h.append(f"{hhmm(ts)} {text}"[:120])
+    del h[:-200]
 
 
 def watch_command(call: dict) -> str | None:
@@ -105,9 +105,10 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
         call = v["call"]
         if v["autonomy"] == "A2":
             dup = next((x for x in hub.store.all("approval") if x["status"] == "pending" and x["case_id"] == case["case_id"]
-                        and x["call"]["name"] == call["name"] and str(x["call"]["arguments"].get("team")) == str(call["arguments"].get("team"))), None)
+                        and x["call"]["name"] == call["name"]
+                        and (call["name"] == "brief_team" or str(x["call"]["arguments"].get("team")) == str(call["arguments"].get("team")))), None)
             if dup:  # same proposal already waiting: update that card instead of stacking a new one
-                dup["call"], dup["ts"] = call, int(now)
+                dup["call"], dup["ts"], dup["decision_id"] = call, int(now), decision["decision_id"]  # one brief card per case; re-plan updates it
                 hub.store.put("approval", dup)
                 executed.append({"index": i, "name": call["name"], "status": "approval", "approval_id": dup["approval_id"]})
                 continue
