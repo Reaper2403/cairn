@@ -41,7 +41,7 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] Interpreter model (0.8B; victim replies + rescuer reports) trained on noisy transcripts, on the phone (S12)
 - [ ] ClickHouse chDB log (C10) + uplink-switch sync to Cloud (C11)
 - [ ] Tavily sync → approved update → shown on watch/phones (C12, S14)
-- [ ] Gemini live second opinion (C13, pending C-D2)
+- [ ] Gemini live second opinion (C13, approved C-D2)
 
 **P3: extras**
 - [ ] Watch TinyML model (fall/still/wrist gestures, W12) replacing thresholds
