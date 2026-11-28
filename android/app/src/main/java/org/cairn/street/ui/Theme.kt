@@ -89,3 +89,7 @@ fun trendWord(t: Int) = when (t) { 1 -> "▲ warmer"; -1 -> "▼ colder"; else -
 fun Bars(n: Int) = Row(verticalAlignment = Alignment.Bottom) {
     for (i in 1..4) { Box(Modifier.padding(end = 2.dp).width(5.dp).height((6 + i * 4).dp).background(if (i <= n) C.radio else C.surfaceHi)); }
 }
+
+/** Same case identity as the CC dashboard and HQ: "Case 4DD0 · Sinzig" (demo area). */
+const val AREA = "Sinzig"
+fun caseLabel(id: String) = "Case $id · $AREA"

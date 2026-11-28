@@ -536,9 +536,9 @@ class Node(private val ctx: Context) {
             }
             "task" -> {
                 fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
-                val hq = listOf("origin", "via", "source").any { str(it).equals("hq", ignoreCase = true) }
-                showTask(Task(str("task_id") ?: return, str("team") ?: "", str("watch"), str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
-                    "coordinator", caseId = str("case_id") ?: str("watch"), viaHq = hq))
+                val w = str("watch")?.takeIf { it.isNotBlank() }   // HQ team moves have watch:"" (no victim case)
+                showTask(Task(str("task_id") ?: return, str("team") ?: "", w, str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
+                    "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true)))
             }
             "update" -> scope.launch {
                 db.updates().put(OfficialUpdate(p["update_id"]!!.jsonPrimitive.content, p["kind"]?.jsonPrimitive?.contentOrNull ?: "OFFICIAL",

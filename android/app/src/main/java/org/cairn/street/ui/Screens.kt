@@ -174,7 +174,7 @@ fun NearMeScreen(node: Node, nav: NavController) {
             st.task?.takeIf { it.state == "accepted" }?.let { t -> item {
                 CardBox(bg = C.coordBg, border = C.coord) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("MY TASK · P${t.priority}" + (t.caseId?.let { " · #$it" } ?: ""), color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("MY TASK · P${t.priority}" + (t.caseId?.let { " · " + caseLabel(it) } ?: ""), color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         if (t.viaHq) { Spacer(Modifier.width(8.dp)); Chip("via HQ", C.coordBg, C.coordText) }
                     }
                     Text(t.brief, color = C.text, fontSize = 15.sp)

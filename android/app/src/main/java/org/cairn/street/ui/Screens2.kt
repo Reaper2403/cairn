@@ -43,7 +43,7 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
     var editKey by remember { mutableStateOf<String?>(null) }
     val dots = st.showSourceDots
     val transport = when { c.gattLinked && c.udpLinked() -> "BLE + Wi-Fi"; c.gattLinked -> "BLE"; c.udpLinked() -> "Wi-Fi"; else -> "not linked" }
-    Screen("#$id", "P${c.priority} · $transport · ${c.lang?.uppercase() ?: "–"}", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
+    Screen(caseLabel(id), "P${c.priority} · $transport · ${c.lang?.uppercase() ?: "–"}", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
         if (c.kind != WatchKind.REPORT) {
             if (!c.linked()) SecondaryButton("Link watch") { nav.navigate("link/$id") }
             PrimaryButton("Hold to talk", C.talk, enabled = c.linked()) { nav.navigate("talk/$id") }
@@ -311,7 +311,7 @@ fun TaskOverlay(node: Node, t: Task, nav: NavController) {
             Text("NEW TASK FROM COMMAND", color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             if (t.viaHq) { Spacer(Modifier.width(8.dp)); Chip("via HQ", C.coordBg, C.coordText) }
         }
-        t.caseId?.let { Text("#$it", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Mono, modifier = Modifier.padding(top = 8.dp)) }
+        t.caseId?.let { Text(caseLabel(it), color = C.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Mono, modifier = Modifier.padding(top = 8.dp)) }
         Text(t.brief.lineSequence().first(), color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(vertical = 12.dp))
         CardBox(bg = C.coordBg, border = C.coord) {
             Row(verticalAlignment = Alignment.CenterVertically) { SourceDot(if (t.source == "rule") "rule" else "coordinator", true); Text(t.brief, color = C.text, fontSize = 16.sp) }

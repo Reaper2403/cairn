@@ -123,7 +123,7 @@ async def stdin_loop():
         if cmd == "task":
             await c.push("task", {"task_id": str(uuid.uuid4())[:8], "team": "2", "watch": None, "brief": rest or "Go to the reported address", "priority": 1})
         elif cmd == "taskhq":
-            await c.push("task", {"task_id": str(uuid.uuid4())[:8], "team": "2", "watch": "4DD0", "case_id": "4DD0", "origin": "hq", "brief": rest or "HQ request: check #4DD0", "priority": 1})
+            await c.push("task", {"task_id": str(uuid.uuid4())[:8], "team": "2", "watch": "", "origin": "hq", "brief": rest or "HQ request: go to post Sinzig-Nord", "priority": 1})
         elif cmd == "update":
             await c.push("update", {"update_id": str(uuid.uuid4())[:8], "kind": "OFFICIAL", "text": rest, "source": "mock", "approved_by": "mock", "expires_ts": int(time.time()) + 3600})
         elif cmd == "view":
