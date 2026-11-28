@@ -30,8 +30,8 @@ def watch_command(call: dict) -> str | None:
 def raise_alert(hub, case: dict, kind: str, reason: str):
     now = int(time.time())
     for a in hub.store.all("alert"):
-        if a["case_id"] == case["case_id"] and not a.get("acked") and a["kind"] == kind:
-            a.update(reason=reason, ts=now, last_alert_ts=now)
+        if a["case_id"] == case["case_id"] and not a.get("acked"):  # one alert per case; newest reason wins
+            a.update(reason=reason, kind=kind, ts=now, last_alert_ts=now, priority=case.get("priority"))
             hub.store.put("alert", a)
             hub.dash_event({"t": "alert", "case_id": case["case_id"], "reason": reason, "kind": kind, "priority": case.get("priority")})
             return
@@ -135,6 +135,10 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
     ap = hub.store.get("approval", approval_id)
     if not ap or ap["status"] != "pending":
         return None
+    if approved and ap["call"]["name"] == "brief_team":
+        team = hub.store.get("team", str(ap["call"]["arguments"].get("team")))
+        if not team or team.get("status") != "free":
+            status, by = "expired", "team not free"
     ap["status"] = status or ("approved" if approved else "declined")
     ap["by"], ap["decided_ts"] = by, int(time.time())
     hub.store.put("approval", ap)
@@ -184,6 +188,12 @@ def create_task(hub, case: dict, team_id: str, brief: str, priority: int):
     if team:
         team.update(status="busy", task_id=task["task_id"])
         hub.store.put("team", team)
+        # other pending briefs for this team are now stale: expire them (re-planned on team_free)
+        for other in hub.store.all("approval"):
+            oc = other["call"]
+            if other["status"] == "pending" and oc["name"] == "brief_team" and str(oc["arguments"].get("team")) == team_id:
+                other.update(status="expired", by="team busy", decided_ts=int(time.time()))
+                hub.store.put("approval", other)
     hub.log.log("task", task, case_id=case["case_id"], node=(team or {}).get("node") or "")
     return task
 

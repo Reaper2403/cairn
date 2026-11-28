@@ -202,6 +202,9 @@ def rule_calls(event: dict, case: dict, teams: list[dict]) -> list[dict]:
                     calls[name]["fields"] = {**fields, **args.get("fields", {})}
             elif name == "update_case" and args.get("fields"):
                 calls[name]["fields"] = {**calls[name].get("fields", {}), **args["fields"]}
+    # SOS answered: keep the priority but stop saying "not yet contacted"
+    if contacted(case) and case.get("reason") == "SOS, not yet contacted" and "update_case" not in calls:
+        calls["update_case"] = {"id": cid, "priority": case.get("priority") or 1, "reason": "SOS, answering"}
     # priority when the rules are silent (PHONE §7.3); never lower
     lp = local_priority(case, w)
     if "update_case" not in calls and lp < (case.get("priority") or 3):

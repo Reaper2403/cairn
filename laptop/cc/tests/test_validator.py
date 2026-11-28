@@ -49,6 +49,7 @@ def test_grounding():
     assert v([call("merge_reports", a="R-1", b="4DD0")]) == ["rejected:wrong_id"]
     assert v([call("merge_reports", a="4DD0", b="R-1")]) == ["ok"]
     assert v([call("brief_team", team="9", text="go", priority=1)]) == ["rejected:unknown_team"]
+    assert v([call("brief_team", team="1", text="go", priority=1)]) == ["rejected:team_not_free"]  # team 1 is busy
     assert v([call("brief_team", team="2", text="go", priority=1, id="7A1C")]) == ["rejected:wrong_id"]
     assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="en")]) == ["rejected:wrong_lang"]
     assert v([call("play_phrase", id="4DD0", phrase_id="HELP_COMING", lang="en")], case(watch=None)) == ["ok"]  # null lang → en

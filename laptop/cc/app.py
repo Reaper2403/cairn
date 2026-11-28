@@ -20,6 +20,7 @@ from .store import EventLog, Store, new_id
 from .validator import normalize_call
 
 CC = config.CC_DIR
+QUESTIONS = {"ARE_YOU_OK", "ARE_YOU_TRAPPED", "ARE_YOU_HURT", "CAN_YOU_MOVE", "ANYONE_WITH_YOU", "BREATHING_OK", "MOVE_IF_HEAR"}
 EVENT_NAMES = {"answer", "check", "sos", "sos_cancel", "fall", "impact", "still_long"}
 WATCHED = ("body_state", "sos_active", "needs_attention", "proximity")
 
@@ -264,7 +265,7 @@ class Hub:
                 c.setdefault("facts", {})["trapped"] = ans
             h = c.setdefault("history", [])
             for i in range(len(h) - 1, -1, -1):
-                if h[i].endswith(f"ask {qid}"):
+                if h[i].endswith(f" {qid}") and "ask" in h[i]:
                     h[i] = f"{h[i]} -> {ans} ({mode})"[:80]
                     break
             else:
@@ -519,7 +520,11 @@ class Hub:
                               "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-12:],
                               "open_question": c.get("open_question"), "missed_checkins": c.get("missed_checkins"),
                               "clips": c.get("clips", [])[-5:], "gemini": c.get("gemini_flag"),
-                              "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript")})
+                              "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript"),
+                              "answers": c.get("answers") or {}, "place": self._place(c),
+                              "last_contact_s": int(time.time() - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
+                              "age_s": int(time.time() - (c.get("created_ts") or time.time())),
+                              "team": (self.store.get("task", c["has_task"]) or {}).get("team_id") if c.get("has_task") else None})
         g = self.globalsvc
         return {"t": "state", "now": int(time.time()), "cases": out_cases,
                 "approvals": [a for a in self.store.all("approval") if a["status"] == "pending"],
@@ -530,7 +535,19 @@ class Hub:
                                                      "enabled": self.coordinator.use_model, "prompt": self.coordinator.prompt_source},
                 "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
                 "judges": self.store.all("judge"),
-                "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"]}
+                "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"],
+                "hq_queue": max(0, int(self.store.kv_get("chdb_version", 0)) - int(self.store.kv_get("last_synced_version", 0))),
+                "recent_approvals": sorted([a for a in self.store.all("approval") if a["status"] != "pending"], key=lambda a: a.get("decided_ts") or 0)[-10:]}
+
+    def _place(self, c: dict) -> str | None:
+        f = c.get("facts") or {}
+        label = (c.get("watch") or {}).get("sim_label") if isinstance(c.get("watch"), dict) else None
+        if f.get("location_text"):
+            return str(f["location_text"])
+        if label:
+            return str(label).replace("SIM: ", "").split(",")[0]
+        team = next((t for t in self.store.all("team") if c.get("node") and t.get("node") == c.get("node")), None)
+        return f"near Team {team['team_id']}" if team else None
 
     async def _dash_loop(self):
         while True:
@@ -576,12 +593,23 @@ class Hub:
             self.globalsvc.approve_update(op["update_id"], False)
         elif o == "model":
             self.coordinator.use_model = bool(op.get("on"))
+        elif o == "ask":  # human-issued question (operator owns the case); no validator: a human decided
+            c = self.store.case(op["case_id"])
+            if c and op.get("question_id") in QUESTIONS:
+                self.operator_ask(c, op["question_id"])
         elif o == "show_team":  # free text to a victim: typed by a human only (A2 by construction)
             c = self.store.case(op["case_id"])
             text = (op.get("text") or "")[:120]
             if c and text:
                 self._show_team(c, text)
         self.dash_dirty()
+
+    def operator_ask(self, c: dict, qid: str):
+        call = {"name": "ask_victim", "arguments": {"id": c["case_id"], "question_id": qid}}
+        executor.apply_call(self, c, call, "A0", time.time())
+        c["history"][-1] = c["history"][-1].replace("ask ", "you asked ")
+        self.store.save_case(c)
+        executor.route(self, {"decision_id": "operator"}, c, [call], [])
 
     def _show_team(self, c: dict, text: str):
         cmd = f"SHOW,TEAM,{text}"

@@ -101,6 +101,7 @@ def validate(calls: list[dict], case: dict, teams: list[dict], case_ids: set[str
     schemas = tools_schema()
     cid = case["case_id"]
     team_ids = {str(t["team_id"]) for t in teams}
+    free_ids = {str(t["team_id"]) for t in teams if t.get("status") in (None, "free")}
     lang = victim_lang(case)
     last_phrase = case.get("last_phrase_ts") or 0
     oq = case.get("open_question")
@@ -118,7 +119,7 @@ def validate(calls: list[dict], case: dict, teams: list[dict], case_ids: set[str
             if err:
                 verdict = f"rejected:schema:{err}"
         if verdict == "ok":
-            verdict = _rules(n, a, case, cid, team_ids, case_ids, lang, last_phrase, oq, q_recent, quiet, now)
+            verdict = _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq, q_recent, quiet, now)
         if verdict == "ok":
             if n == "play_phrase":
                 last_phrase = now
@@ -129,7 +130,7 @@ def validate(calls: list[dict], case: dict, teams: list[dict], case_ids: set[str
     return out
 
 
-def _rules(n, a, case, cid, team_ids, case_ids, lang, last_phrase, oq, q_recent, quiet, now) -> str:
+def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq, q_recent, quiet, now) -> str:
     # 2. grounding
     if n == "merge_reports":
         if a["a"] != cid:
@@ -143,6 +144,8 @@ def _rules(n, a, case, cid, team_ids, case_ids, lang, last_phrase, oq, q_recent,
         return "rejected:wrong_id"
     if n == "brief_team" and str(a["team"]) not in team_ids:
         return "rejected:unknown_team"
+    if n == "brief_team" and str(a["team"]) not in free_ids:
+        return "rejected:team_not_free"  # never propose a busy or offline team
     if n == "play_phrase" and a["lang"] != lang:
         return "rejected:wrong_lang"
     if n in VICTIM_TOOLS and case.get("channel") == "report":

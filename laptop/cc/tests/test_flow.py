@@ -144,19 +144,60 @@ def test_approved_update_reaches_phone_with_expiry(server):
     asyncio.run(go())
 
 
-def test_offline_outbox_redelivers_task(server):
+def test_offline_outbox_redelivers_update(server):
+    """task/update are never dropped while the phone is offline; delivered on reconnect."""
+    async def go():
+        ph = await connected(server)
+        await ph.close()
+        await asyncio.sleep(0.3)
+        server.hub.store.put("official_update", {"update_id": "u-2", "text": "Warnung", "source_url": "https://dwd.de/a",
+                                                 "fetched_ts": int(time.time()), "status": "pending", "expires_ts": None})
+        server.call(server.hub.dash_op, {"op": "update_approve", "update_id": "u-2"})
+        ph2 = MockPhone(server.url, "P1", verbose=False)
+        await ph2.connect()
+        await ph2.wait_for(lambda x: x["type"] == "update")
+        await ph2.close()
+    asyncio.run(go())
+
+
+def test_one_alert_per_case(server):
+    """Bug #1: P1 raise + request_human used to create two alerts for one case."""
     async def go():
         ph = await connected(server)
         await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.6)
+        alerts = [a for a in server.hub.store.all("alert") if not a["acked"] and a["case_id"] == "4DD0"]
+        assert len(alerts) == 1
         await ph.close()
+    asyncio.run(go())
+
+
+def test_never_propose_busy_team(server):
+    """Bug #4: once a team is busy, no brief for it is proposed, and stale proposals expire."""
+    async def go():
+        hub = server.hub
+        ph = await connected(server)
+        for wid in ("4DD0", "7A1C"):
+            s = snap()
+            s["device_id"] = wid
+            await ph.send("snapshot", {"watch": wid, "snapshot": s})
+        await asyncio.sleep(0.8)
+        aps = [a for a in hub.store.all("approval") if a["status"] == "pending" and a["call"]["name"] == "brief_team"]
+        assert {a["case_id"] for a in aps} == {"4DD0", "7A1C"} and all(a["call"]["arguments"]["team"] == "2" for a in aps)
+        server.call(hub.dash_op, {"op": "approve", "approval_id": aps[0]["approval_id"]})
         await asyncio.sleep(0.3)
-        ap = [a for a in server.hub.store.all("approval") if a["status"] == "pending"][0]
-        server.call(server.hub.dash_op, {"op": "approve", "approval_id": ap["approval_id"]})
-        ph2 = MockPhone(server.url, "P1", verbose=False)
-        await ph2.connect()
-        await ph2.wait_for(lambda x: x["type"] == "task")
-        await ph2.close()
+        assert hub.store.get("team", "2")["status"] == "busy"
+        other = hub.store.get("approval", aps[1]["approval_id"])
+        assert other["status"] == "expired" and other["by"] == "team busy"
+        # approving a stale card never creates a task for a busy team
+        assert server.call(hub.dash_op, {"op": "approve", "approval_id": aps[1]["approval_id"]}) is None
+        assert len(hub.store.all("task")) == 1
+        # a new event for the other case proposes no busy team
+        hub.coordinator.enqueue(aps[1]["case_id"], {"type": "sos", "detail": {}})
+        await asyncio.sleep(0.5)
+        assert not [a for a in hub.store.all("approval") if a["status"] == "pending" and a["call"]["name"] == "brief_team"
+                    and hub.store.get("team", str(a["call"]["arguments"]["team"]))["status"] != "free"]
+        await ph.close()
     asyncio.run(go())
 
 
