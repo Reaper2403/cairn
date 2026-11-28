@@ -158,7 +158,7 @@ def valley(table: str = TABLE, fresh: bool = False) -> dict:
         teams = (teams_by_site.get(site) or (0, []))[1] or []
         last_sync = pr_["last_sync_ts"] if pr_ and pr_["last_sync_ts"] and pr_["last_sync_ts"] > 0 else None
         posts[site] = {"post": site, "name": p["name"], "lat": p["lat"], "lng": p["lng"], "simulated": bool(pr_["simulated"]) if pr_ else p["simulated"],
-                       "has_data": bool(pr_), "rows": pr_["rows"] if pr_ else 0,
+                       "has_data": bool(pr_), "rows": pr_["rows"] if pr_ else 0, "live_feed": False,
                        "open_by_priority": {str(k): sum(1 for c in oc if c["priority"] == k) for k in (1, 2, 3)},
                        "p1_open": sum(1 for c in oc if c["priority"] == 1), "needs_human": sum(1 for c in oc if c["needs_human"]),
                        "located_total": sum(1 for c in cases if c["post"] == site),
