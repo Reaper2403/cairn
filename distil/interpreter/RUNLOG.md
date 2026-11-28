@@ -79,3 +79,4 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - Note: one hash check of test.jsonl read an empty file (transient); re-check matched the frozen hash and the commit. No change.
 - Training priced: Qwen3.5-0.8B **$0.04**, Qwen3-1.7B **$0.09** (dry run; platform balance still shows $200.00, so my running "spent" total is my own sum of dry-run prices).
 - Gemini dev baseline: first run died on a network timeout; restarted.
+- **Data correction after freeze (reviewer audit):** 1 dev victim row (`ARE_YOU_TRAPPED`, "ich äh [inaudible] nein... irgendwas kracht") had no `lang_hint` key → added `"lang_hint": null` (spec: key always present). Labels unchanged. Re-hashed `FROZEN.sha256`; train dataset re-uploaded as `f09e549c-0f0a-4eae-bae6-124485b4c568` with the corrected test split. Generation prompt + validator already require the key; clean train set has 0 victim rows without it; sealed draft 0.
