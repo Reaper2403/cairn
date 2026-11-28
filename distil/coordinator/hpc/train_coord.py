@@ -93,6 +93,8 @@ for ep in range(a.epochs):
             opt.step(); sch.step(); opt.zero_grad(); step += 1
             if step % 10 == 0 or step == 1:
                 print(f"ep {ep} step {step}/{steps} loss {loss.item()*a.accum:.4f} lr {sch.get_last_lr()[0]:.2e} {time.time()-t0:.0f}s", flush=True)
+            if step % 50 == 0:
+                model.save_pretrained(f"{a.out}/ckpt"); print(f"checkpoint saved at step {step}", flush=True)
 
 os.makedirs(a.out, exist_ok=True)
 model.save_pretrained(f"{a.out}/lora")
