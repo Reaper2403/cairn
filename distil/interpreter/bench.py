@@ -37,6 +37,14 @@ ENUMS = {"answer": {"yes", "no", "unclear"}, "trapped": {"yes", "no", "unknown"}
          "needs": {"medical", "cutting_tools", "boat", "lifting", "more_people", "other"}}
 
 
+def read_rows(p):
+    """Read a jsonl file; fail loudly if it reads empty (iCloud can evict files and return nothing)."""
+    t = Path(p).read_text()
+    if not t.strip():
+        sys.exit(f"{p} read as EMPTY (iCloud eviction?). Re-run once the file is downloaded.")
+    return [json.loads(l) for l in t.splitlines() if l.strip()]
+
+
 def family(user):
     return "rescuer" if json.loads(user).get("speaker") == "rescuer" else "victim"
 
@@ -158,8 +166,8 @@ def client_for(a):
 
 
 def cmd_run(a):
-    system = json.load(open(HERE / "job_description.json"))["task_description"]
-    rows = [json.loads(l) for l in open(a.test)][:a.limit]
+    system = json.loads((HERE / "job_description.json").read_text() or sys.exit("job_description.json read EMPTY"))["task_description"]
+    rows = read_rows(a.test)[:a.limit]
     client, model = client_for(a)
     RES.mkdir(exist_ok=True)
     preds, times = [], []
@@ -206,7 +214,7 @@ def report(name, preds, model=None, median_s=None):
 
 def cmd_score(a):
     RES.mkdir(exist_ok=True)
-    report(a.name, [json.loads(l) for l in open(a.pred)])
+    report(a.name, read_rows(a.pred))
 
 
 def cmd_table(a):
