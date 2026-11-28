@@ -13,8 +13,8 @@ def hhmm(ts: float | None = None) -> str:
 
 def add_history(case: dict, text: str, ts: float | None = None):
     h = case.setdefault("history", [])
-    h.append(f"{hhmm(ts)} {text}"[:80])
-    del h[:-20]
+    h.append(f"{hhmm(ts)} {text}"[:120])
+    del h[:-200]
 
 
 def watch_command(call: dict) -> str | None:

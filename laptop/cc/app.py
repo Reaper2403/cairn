@@ -313,6 +313,7 @@ class Hub:
         executor.merge_facts(c, detail)
         if p.get("transcript"):
             c["last_transcript"] = p["transcript"][:200]
+            self._transcript(c, node, p.get("speaker"), p["transcript"])
         self.store.save_case(c)
         self.coordinator.enqueue(cid, {"type": "facts", "detail": detail})
 
@@ -331,14 +332,25 @@ class Hub:
                 f[k] = p[k]
         if p.get("transcript"):
             c["last_transcript"] = p["transcript"][:200]
+            self._transcript(c, node, p.get("speaker"), p["transcript"])
         executor.add_history(c, f"report: {(p.get('location_text') or '')[:50]}")
         self.store.save_case(c)
         self.coordinator.enqueue(cid, {"type": "report", "detail": detail})
+
+    def _transcript(self, c: dict, node, speaker, text: str):
+        """Case file: every transcript the phone sends (not just the newest), capped at 100."""
+        t = c.setdefault("transcripts", [])
+        if t and t[-1]["text"] == text[:1000]:
+            return
+        t.append({"ts": int(time.time()), "node": node, "speaker": speaker, "text": text[:1000]})
+        del t[:-100]
 
     def up_clip(self, node, p):
         c = self.store.case(p.get("watch") or "")
         if c:
             c.setdefault("clips", []).append({**p, "node": node, "ts": int(time.time())})
+            if p.get("transcript"):
+                self._transcript(c, node, p.get("speaker") or p.get("dir"), p["transcript"])
             self.store.save_case(c)
 
     def up_local_decision(self, node, p):
@@ -542,9 +554,9 @@ class Hub:
             out_cases.append({"id": c["case_id"], "channel": c.get("channel"), "node": c.get("node"), "priority": c.get("priority"),
                               "reason": c.get("reason"), "needs_human": c.get("needs_human"), "autopilot": c.get("autopilot"),
                               "owner": c.get("owner"), "state": c.get("state"), "band": w["proximity"], "lost": c.get("lost"),
-                              "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-12:],
+                              "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-60:], "transcripts": c.get("transcripts", [])[-30:],
                               "open_question": c.get("open_question"), "missed_checkins": c.get("missed_checkins"),
-                              "clips": c.get("clips", [])[-5:], "gemini": c.get("gemini_flag"),
+                              "clips": c.get("clips", [])[-20:], "gemini": c.get("gemini_flag"),
                               "judge": c.get("channel") == "virtual", "transcript": c.get("last_transcript"),
                               "answers": c.get("answers") or {}, "place": self._place(c),
                               "label": self.label(c), "taken_s": int(time.time() - c["taken_ts"]) if c.get("taken_ts") and not c.get("autopilot", True) else None, "journey": c.get("journey") or [],
