@@ -83,6 +83,10 @@ class Hub:
         self.sim = Sim(self)
         self.globalsvc = GlobalSvc(self)
         await self.coordinator.refresh_model_version()
+        for c in self.store.cases(include_closed=True):  # teams held by cases closed before this fix
+            if c.get("state") == "closed" and c.get("has_task"):
+                self._release_team(c, "case closed")
+                self.store.save_case(c)
         self.bg.append(asyncio.create_task(scheduler.run(self)))
         self.bg.append(asyncio.create_task(self.coordinator.model_loop()))
         self.bg.append(asyncio.create_task(self._dash_loop()))
@@ -462,10 +466,29 @@ class Hub:
             self.store.save_case(c)
             self.coordinator.enqueue(cid, {"type": "released", "detail": {}})
 
+    def _release_team(self, c: dict, why: str):
+        """Closing a case frees its team: task cancelled, team free, phone told to drop the card (task_cancel)."""
+        t = self.store.get("task", c.get("has_task")) if c.get("has_task") else None
+        if not t or t.get("status") in ("done", "declined", "cancelled"):
+            return
+        t["status"], t["note"] = "cancelled", why
+        self.store.put("task", t)
+        self.log.log("task", t, case_id=c["case_id"])
+        team = self.store.get("team", t["team_id"])
+        if team and team.get("task_id") == t["task_id"]:
+            team.update(status="free" if team.get("status") != "offline" else "offline", task_id=None)
+            self.store.put("team", team)
+            if team.get("node") and not team.get("simulated"):
+                self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why})
+        c["has_task"] = None
+        executor.journey(c, "done", "operator", f"Team {t['team_id']} released: {why}")
+        self.dash_dirty()
+
     def close_case(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
         if c:
             c["state"], c["closed_by"] = "closed", by
+            self._release_team(c, "case closed")
             self.store.save_case(c)
             for a in self.store.all("alert"):
                 if a["case_id"] == cid:

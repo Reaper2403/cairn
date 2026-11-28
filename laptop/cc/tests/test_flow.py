@@ -280,3 +280,23 @@ def test_unacked_task_resent_on_hello(server):
         assert t["payload"]["task_id"] == "t-x1" and t["payload"]["brief"] == "4DD0: check victim"
         await ph.close()
     asyncio.run(go())
+
+
+def test_close_case_releases_team(server):
+    hub = server.hub
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap()})
+        await asyncio.sleep(0.5)
+        server.call(hub.dash_op, {"op": "send_team", "case_id": "4DD0", "team": "2"})
+        await ph.wait_for(lambda x: x["type"] == "task")
+        server.call(hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        m = await ph.wait_for(lambda x: x["type"] == "task_cancel")
+        assert m["payload"]["watch"] == "4DD0"
+        t = hub.store.get("team", "2")
+        assert t["status"] == "free" and t["task_id"] is None
+        assert hub.store.all("task")[-1]["status"] == "cancelled"
+        await ph.close()
+    asyncio.run(go())
