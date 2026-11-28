@@ -59,6 +59,7 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 | `preposition` | `resource` enum `rescue_team\|boat\|medic\|satellite_terminal\|generator\|other`, `from_post`, `to_post`, `reason` ≤ 160, `expected_effect` ≤ 120, `confidence` 0–1 | Move a resource between posts |
 | `blind_spot` | `post` or `area` polygon, `reason` ≤ 160, `suggestion` ≤ 120 | Stale data, or reports without beacons |
 | `situation_summary` | `text` ≤ 400 | The head-of-operations summary |
+| `finding` | `text` ≤ 160, `based_on` [source ids and/or query-tool names] | One key finding, stated before proposing (2–4 per run). Proposals may carry `because` [finding ids f1…] (added 2026-11-28) |
 
 **Rules for HQ to enforce** (validator, like COMMAND §9):
 - Every proposal cites numbers from tool results, or a source id.
@@ -145,6 +146,7 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 - **Demo connectivity:** HQ needs the uplink; rehearse with the uplink switch on.
 
 ## 12. Change log
+- 2026-11-28: **Neon as the HQ hero** (user direction via the reviewer chat): new output function `finding` and optional `because` on proposals; a query tool `search_official_sources` (Tavily, allowlisted, ≤ 3/run) that Neon calls at its own discretion; the dashboard shows a full-width "AI situation assessment" panel (inputs → findings → proposals) and "How Neon reached this", built only from the recorded tool calls, attached/filtered sources and validator verdicts.
 - 2026-11-28: **HQ relay loop, user-approved** (via the reviewer chat): §4 delivery rewritten (outbox → post Approve/Decline → `hq_requests` back up, offline-first link state, simulated-post states, escalation, one live case journey); §6 adds the `hq_outbox` shape, `/api/live_case/<id>` and `relay` on proposals; G8 is no longer optional.
 - 2026-11-28: **FROZEN.** The user approved the scope and the dashboard design.
 - 2026-11-28: initial draft (reviewer chat). Scope: G-A hero, G-B pitch story, G-C concept only, per the user.

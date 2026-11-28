@@ -168,3 +168,22 @@ sup.fn{color:var(--accent);font-size:10px}
 .journey li.hq_request:before,.journey li.synced:before{background:var(--accent)}.journey li.accepted:before,.journey li.done:before,.journey li.reached:before{background:var(--p3)}
 .journey li.declined:before,.journey li.sos:before{background:var(--p1)}
 #plan .sent.no{color:var(--p2)}
+
+/* Neon hero */
+.hero{border:1px solid #78a9ff;padding:12px 16px 10px;background:linear-gradient(180deg,#1c2230,#1f1f1f 70px)}
+.hero-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.hero-h h2{margin:0;font-size:20px;font-weight:700}
+.neon{font-size:12px;font-weight:700;letter-spacing:.06em;color:#0b1020;background:linear-gradient(90deg,#78a9ff,#be95ff);padding:2px 8px;border-radius:2px;text-transform:uppercase}
+.hero-meta{margin-left:auto;font-size:13px;color:var(--fg2)}
+.hero-sum{font-size:17px;line-height:1.45;color:var(--fg);margin:8px 0 10px;max-width:1400px}
+.hero #stamp{font-size:12px;margin:2px 0 0}.hero #hqbarwrap .hqbar{margin:6px 0 0}
+.hero-cols{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:16px}.hc h4{margin:0 0 6px;font-size:13px;color:#78a9ff;text-transform:uppercase;letter-spacing:.05em}
+.hero .chips{display:flex;flex-wrap:wrap;gap:6px}.ichip{border:1px solid var(--border);background:var(--s2);padding:3px 8px;font-size:12px;color:var(--fg2);max-width:100%}
+.ichip.src{border-color:#4a5a78}.ichip.search{border-color:#be95ff;color:#e0d0ff}.ichip .k{color:var(--muted);margin-right:4px}
+.findings{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.findings li{background:var(--s2);border-left:3px solid #be95ff;padding:5px 10px;font-size:14px;color:var(--fg)}
+.findings li .fid{color:#be95ff;font-weight:700;margin-right:6px}.findings li .based{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.hero .plan #plan li .why{white-space:normal}.because{font-size:11px;color:#be95ff;margin-left:4px}
+.how{margin-top:8px}.how summary{font-size:13px;color:var(--fg2)}.how ol{font-size:12px;color:var(--fg2);margin:6px 0;padding-left:20px}.how h5{margin:8px 0 2px;font-size:12px;color:var(--muted)}
+.hero-foot{margin:6px 0 0;font-size:12px;color:var(--muted)}
+main{height:560px !important}
+@media (max-width:1100px){.hero-cols{grid-template-columns:1fr}}

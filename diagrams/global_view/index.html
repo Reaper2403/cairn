@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAIRN Global View</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="config.example.js"></script>
 <script src="config.js"></script>
 <script src="http://localhost:8010/api/maps_config.js"></script>
@@ -29,6 +29,18 @@
 </section>
 <p id="foot" class="foot"></p>
 
+<section id="hero" class="card hero" aria-label="AI situation assessment">
+  <div class="hero-h"><h2>AI situation assessment</h2><span class="neon">Gemini Neon</span><span class="muted" id="hqmode"></span><span id="herometa" class="hero-meta"></span></div>
+  <p id="situation" class="hero-sum"></p>
+  <div class="hero-cols">
+    <div class="hc"><h4>① What Neon read</h4><div id="inputs" class="chips"></div><p id="sources"></p></div>
+    <div class="hc"><h4>② What Neon found</h4><ol id="findings" class="findings"></ol></div>
+    <div class="hc plan"><h4>③ What Neon proposes</h4><ol id="plan"></ol></div>
+  </div>
+  <details id="how" class="how"><summary>How Neon reached this ▸</summary><div id="howbody"></div></details>
+  <p class="hero-foot">AI proposals only: a human approves at HQ; each post decides locally.</p>
+</section>
+
 <main>
   <div class="mapwrap card">
     <div id="map"></div>
@@ -45,12 +57,6 @@
     <div class="card">
       <h3>Command posts <span class="muted">most severe first · click for cases</span></h3>
       <div id="postlist"></div>
-    </div>
-    <div class="card plan">
-      <h3>AI assessment <span class="muted" id="hqmode">simulated</span><span class="credit">powered by Gemini</span></h3>
-      <p id="situation"></p>
-      <p id="sources"></p>
-      <ol id="plan"></ol>
     </div>
     <details class="card concept">
       <summary>Missing-person matching <span class="muted">· concept demo · not running · fictional names</span></summary>

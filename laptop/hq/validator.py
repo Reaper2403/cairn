@@ -9,7 +9,7 @@ HAZARDS = {"water", "structural", "fire", "gas", "electrical", "access", "other"
 LEVELS, OUTLOOKS = {"low", "medium", "high"}, {"now", "next_hour", "next_6h"}
 RESOURCES = {"rescue_team", "boat", "medic", "satellite_terminal", "generator", "other"}
 NEEDS_SOURCE = {"water", "fire", "gas"}
-OUTPUTS = {"risk_zone", "reprioritise", "preposition", "blind_spot", "situation_summary"}
+OUTPUTS = {"finding", "risk_zone", "reprioritise", "preposition", "blind_spot", "situation_summary"}
 # Nothing may promise a rescue/arrival time (victims or posts). Hazard outlooks ('next hour') are fine.
 PROMISE = [re.compile(p, re.I) for p in (r"\beta\b", r"\barriv\w*\s+(in|within)\s+\d", r"\b(rescue[sd]?|reach(ed)?|extract(ed)?|evacuat\w*)\s+(with)?in\s+\d+\s*(min|h\b|hour)",
                                          r"\bwill be (rescued|reached|there)\b", r"\bgleich da\b", r"\bin \d+\s*minuten\b")]
@@ -66,7 +66,19 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
     a = dict(a)
     posts, stale = ctx["posts"], ctx["stale"]
     text = ""
-    if name == "risk_zone":
+    if name != "finding" and a.get("because") is not None:
+        if not isinstance(a["because"], list) or any(f not in ctx.get("findings", {}) for f in a["because"]):
+            return "rejected:because:unknown_finding", a
+    if name == "finding":
+        e = _str(a, "text", 160)
+        if e:
+            return "rejected:" + e, a
+        based = a.get("based_on")
+        tools = {"posts_overview", "cases_in_area", "trend", "team_status", "data_age", "search_official_sources"}
+        if not isinstance(based, list) or not based or any(b not in ctx["sources"] and b not in tools for b in based):
+            return "rejected:based_on:unknown", a
+        text = a["text"]
+    elif name == "risk_zone":
         for k, allowed in (("hazard", HAZARDS), ("level", LEVELS), ("outlook", OUTLOOKS)):
             if a.get(k) not in allowed:
                 return f"rejected:{k}:enum", a

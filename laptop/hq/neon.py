@@ -24,8 +24,11 @@ Work like this:
    archive page or one with an unknown publication date (treat "unknown" like archive), search for a current official
    source before relying on it. If the search finds nothing current, say the figure is from an archive report.
    Check publication dates: say "archive report" for old pages; never present an old page as a current warning.
-3. Output at most 5 proposals, most important first, with the output functions (risk_zone, reprioritise, preposition, blind_spot),
-   then call situation_summary exactly once.
+3. State 2-4 key findings with `finding` (plain words, each citing the tool results or source ids it rests on).
+4. Output at most 5 proposals, most important first (risk_zone, reprioritise, preposition, blind_spot), each with
+   `because` = the finding ids that led to it. Then call situation_summary exactly once (max 400 characters).
+   You have at most 6 rounds: gather data in 1-3 rounds, then make ALL finding, proposal and situation_summary calls
+   together in one turn (findings first; reference them as f1, f2... in the order you state them). Findings ≤ 160 chars.
 
 Rules (proposals that break them are rejected):
 - Every proposal cites numbers from tool results or a source id. water/fire/gas zones need at least one source id.
@@ -155,6 +158,25 @@ def _store(name: str, a: dict, run_id: str, rank: int) -> str:
     return pid
 
 
+def _brief(name: str, args: dict, out) -> str:
+    """One-line summary of a real tool result (shown as an input chip)."""
+    try:
+        if name == "posts_overview":
+            ps = out["posts"]
+            return f"{len(ps)} posts' synced cases: " + ", ".join(f"{p['name'].split('-')[0].replace('Bad Neuenahr', 'Bad Neuenahr')} {p['p1_open']} P1" for p in ps)
+        if name == "data_age":
+            return "Data age per post: " + ", ".join(f"{config.POSTS[p['post']]['name'].split('-')[0]} {p.get('connection') or ('stale' if p['stale'] else 'ok')}" for p in out["posts"])
+        if name == "team_status":
+            return "Teams: " + ", ".join(f"{config.POSTS[p['post']]['name'].split('-')[0]} {sum(t['status'] == 'free' for t in p['teams'])} free" for p in out["posts"])
+        if name == "cases_in_area":
+            return f"Cases in area: {out['count']} open"
+        if name == "trend":
+            return f"Trend {config.POSTS.get(args.get('post'), {}).get('name', args.get('post'))}: {sum(r['new_p1'] for r in out['series'])} new P1 in {args.get('minutes', 120)} min"
+    except Exception:
+        pass
+    return name
+
+
 def run_fusion(trigger: str = "manual") -> dict:
     """One situation-fusion run. Returns a summary dict; everything is logged to hq.sqlite and ClickHouse (kind hq_decision)."""
     from google.genai import types
@@ -167,7 +189,11 @@ def run_fusion(trigger: str = "manual") -> dict:
     try:
         v = tools_ch.valley(fresh=True)
         ctx_text, ctx = _context(v)
+        prev_ts = (db.kv_get("last_fusion") or {}).get("ts", 0)
         src_parts, src_list = sources.parts_for_neon()
+        filtered = list(sources.LAST_FILTERED)
+        new_sources = [s_["id"] for s_ in src_list if (db.one("SELECT fetched_ts FROM doc WHERE id=?", (s_["id"],)) or {}).get("fetched_ts", 0) > prev_ts]
+        tool_log = []
         ctx["sources"] = {s["id"] for s in src_list}
         user_parts = [types.Part.from_text(text="Static context (JSON):\n" + ctx_text),
                       types.Part.from_text(text="Sources (JSON list; each is attached below in the same order):\n" + json.dumps(src_list, ensure_ascii=False))]
@@ -176,7 +202,8 @@ def run_fusion(trigger: str = "manual") -> dict:
         contents = [types.Content(role="user", parts=user_parts)]
         cfg = gen_config(FUNCS["query_tools"] + FUNCS["output_functions"], SYSTEM)
         cli = client()
-        n_out, n_search, searches = 0, 0, []
+        n_out, n_search, searches, findings = 0, 0, [], {}
+        ctx["findings"] = findings
         for rnd in range(config.MAX_TOOL_ROUNDS):
             r0 = time.time()
             resp = cli.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
@@ -202,17 +229,24 @@ def run_fusion(trigger: str = "manual") -> dict:
                         except Exception as e:
                             out = {"error": f"search failed: {type(e).__name__}"}
                         searches.append({"query": args.get("query"), "why": args.get("why"), "found": [f["id"] for f in out.get("results", [])] if isinstance(out, dict) else []})
+                        tool_log.append({"round": rnd, "name": c.name, "args": args, "brief": f"searched: {args.get('query')} → {len(searches[-1]['found'])} official pages"})
                 elif c.name in QUERY_NAMES:
                     try:
                         out = tools_ch.TOOLS[c.name](**args)
                     except Exception as e:
                         out = {"error": f"{type(e).__name__}: {e}"[:300]}
                     trace[-1].setdefault("results", []).append({"name": c.name, "bytes": len(json.dumps(out, default=str))})
+                    tool_log.append({"round": rnd, "name": c.name, "args": args, "brief": _brief(c.name, args, out)})
                 else:
                     verdict, clean = validator.validate(c.name, args, ctx)
-                    if verdict == "ok" and c.name != "situation_summary" and n_out >= config.MAX_PROPOSALS:
+                    if verdict == "ok" and c.name not in ("situation_summary", "finding") and n_out >= config.MAX_PROPOSALS:
                         verdict = "rejected:max_5_proposals"
-                    if verdict == "ok" and c.name == "situation_summary":
+                    if verdict == "ok" and c.name == "finding":
+                        fid = f"f{len(findings) + 1}"
+                        findings[fid] = clean
+                        ctx["findings"] = findings
+                        out = {"accepted": True, "finding_id": fid}
+                    elif verdict == "ok" and c.name == "situation_summary":
                         summary = clean["text"]
                         out = {"accepted": True}
                     elif verdict == "ok":
@@ -227,14 +261,19 @@ def run_fusion(trigger: str = "manual") -> dict:
                 if getattr(c, "id", None):
                     parts[-1].function_response.id = c.id
             contents.append(types.Content(role="user", parts=parts))
-        if summary:   # stamp the data snapshot the AI saw, so the dashboard can show the same figures and their age
-            db.kv_set("summary", {"text": summary, "ts": time.time(), "run_id": run_id, "data_ts": v["ts"], "searches": searches,
-                                  "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
-                                  "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()}})
+        withdrawn = 0
         if accepted or summary:   # the new assessment replaces older open proposals that it did not re-confirm
+            withdrawn = db.one("SELECT count(*) n FROM proposal WHERE status='pending' AND run_id != ?", (run_id,))["n"]
             db.ex("UPDATE proposal SET status='superseded', decided_ts=? WHERE status='pending' AND run_id != ?", (time.time(), run_id))
             db.ex("UPDATE risk_zone SET status='superseded', decided_ts=? WHERE status='proposed' AND proposal_id IN "
                   "(SELECT id FROM proposal WHERE status='superseded')", (time.time(),))
+        if summary or findings or accepted:   # stamp the data snapshot the AI saw, so the dashboard can show the same figures and their age
+            db.kv_set("summary", {"text": summary or (db.kv_get("summary") or {}).get("text", ""), "ts": time.time(), "run_id": run_id, "data_ts": v["ts"], "searches": searches,
+                                  "findings": findings, "tools": tool_log, "sources_used": src_list, "filtered": filtered,
+                                  "new_sources": new_sources, "withdrawn": withdrawn, "rounds": len(trace), "model": config.GEMINI_MODEL,
+                                  "rejected": [{"name": r["name"], "verdict": r["verdict"]} for r in rejected],
+                                  "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
+                                  "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()}})
         ok = True
     except Exception as e:
         ok = False

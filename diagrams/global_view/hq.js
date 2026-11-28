@@ -177,7 +177,7 @@
       const a = p.args || {};
       const why = p.type === 'preposition' ? (costLine(p) ? costLine(p) + ' · ' : '') + a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
       return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p),
-        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null, relayText: p.relay ? p.relay.text : '' };
+        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null, relayText: p.relay ? p.relay.text : '', because: a.because || [] };
     });
     return { summary: plain(d.summary || '', fn), items };
   }
@@ -188,6 +188,36 @@
       '<details class="hqmenu"><summary aria-label="More actions">⋯</summary><div class="mi"><button class="btn" data-hq="upload" type="button">Add a source (map, PDF)…</button>' +
       '<button class="btn" data-hq="demomap" type="button">Add simulated satellite flood map</button><button class="btn" data-hq="tavily" type="button">Pull official updates</button></div></details>' +
       (st || HQ.busy ? '<span class="hqmeta">' + esc([st, HQ.busy].filter(Boolean).join(' · ')) + '</span>' : '') + (d.uplink ? '' : '<span class="hqmeta">no connection to the cloud</span>') + '</div>';
+  }
+  // ---------- Neon hero: what it read, what it found, how it got there (only what really happened in the call) ----------
+  const TOOLN = { posts_overview: 'all posts\u2019 synced cases', cases_in_area: 'cases in a map area', trend: 'trend of a post', team_status: 'team status',
+    data_age: 'data age per post', search_official_sources: 'official-source search' };
+  const short = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+  function heroBlock(lv, fn) {
+    const A = lv ? (HQ.data.assessment || {}) : {};
+    if (!lv) { setH($('herometa'), 'simulated replay'); setH($('inputs'), '<span class="ichip">Start the HQ API to see Neon\u2019s real inputs</span>'); setH($('findings'), ''); setH($('howbody'), ''); return; }
+    const age = A.data_ts ? Math.round((Date.now() / 1000 - A.data_ts) / 60) : null;
+    setH($('herometa'), A.ts ? 'Re-assessed ' + hm(A.ts) + ' · ' + (A.new_sources || []).length + ' new source' + ((A.new_sources || []).length === 1 ? '' : 's') + ' · ' +
+      (A.withdrawn || 0) + ' proposal' + (A.withdrawn === 1 ? '' : 's') + ' withdrawn · data from ' + hm(A.data_ts) + (age != null ? ' (' + age + ' min old)' : '') : 'not assessed yet');
+    const chips = [], tools = A.tools || [], areas = tools.filter((t) => t.name === 'cases_in_area').length;
+    tools.forEach((t) => { if (t.name === 'cases_in_area' || t.name === 'search_official_sources') return; chips.push('<span class="ichip"><span class="k">data</span>' + esc(plain(t.brief)) + '</span>'); });
+    if (areas) chips.push('<span class="ichip"><span class="k">data</span>looked into ' + areas + ' map area' + (areas > 1 ? 's' : '') + ' (anonymised cases)</span>');
+    (A.sources_used || []).forEach((x) => chips.push('<span class="ichip src">' + fn(x.id) + ' ' + esc(x.publisher) + ' · ' + esc(short(x.title, 46)) + ' · ' +
+      (x.simulated ? 'simulated' : x.archive ? 'archive ' + x.year : x.year || 'date unknown') + '</span>'));
+    (A.searches || []).forEach((x) => chips.push('<span class="ichip search"><span class="k">searched</span>“' + esc(x.query) + '” → ' + (x.found || []).length + ' official pages</span>'));
+    setH($('inputs'), chips.join('') || '<span class="ichip">no inputs recorded</span>');
+    const F = A.findings || {};
+    setH($('findings'), Object.keys(F).length ? Object.entries(F).map(([id, f]) => '<li><span class="fid">' + esc(id) + '</span>' + plain(esc(f.text), fn) +
+      '<span class="based">based on: ' + (f.based_on || []).map((b) => /^s\d+$/.test(b) ? fn(b).trim() : esc(TOOLN[b] || b)).join(', ') + '</span></li>').join('')
+      : '<li><span class="based">No findings recorded for this assessment (older run).</span></li>');
+    // how: the actual tool calls per round, sources attached, sources filtered out, outputs rejected by the validator
+    const byRound = {}; tools.forEach((t) => { (byRound[t.round] = byRound[t.round] || []).push(t); });
+    setH($('howbody'), '<h5>' + (A.rounds || 0) + ' reasoning rounds with ' + esc(A.model || 'Gemini') + ' (function calling; HQ runs every query, Neon never writes SQL)</h5><ol>' +
+      Object.keys(byRound).map((r) => '<li>Round ' + (+r + 1) + ': ' + byRound[r].map((t) => esc(TOOLN[t.name] || t.name) + (t.name === 'search_official_sources' ? ' “' + esc(t.args.query) + '”' : '') + ' → ' + esc(plain(t.brief))).join(' · ') + '</li>').join('') +
+      '<li>Then: ' + Object.keys(F).length + ' findings, ' + ((HQ.data.proposals || []).filter((p) => p.status === 'pending').length) + ' proposals and a summary, all checked by HQ\u2019s validator</li></ol>' +
+      '<h5>Sources attached (' + (A.sources_used || []).length + ')</h5><ol>' + (A.sources_used || []).map((x) => '<li>' + esc(x.publisher + ' · ' + x.title) + (x.simulated ? ' · simulated' : '') + '</li>').join('') + '</ol>' +
+      ((A.filtered || []).length ? '<h5>Filtered out before Neon saw them (off-topic or outdated): ' + A.filtered.length + '</h5><ol>' + A.filtered.map((x) => '<li>' + esc(x.publisher + ' · ' + x.title) + '</li>').join('') + '</ol>' : '') +
+      ((A.rejected || []).length ? '<h5>Outputs rejected by the validator and retried</h5><ol>' + A.rejected.map((x) => '<li>' + esc(x.name) + ': ' + esc(String(x.verdict).replace('rejected:', '').replace(/_/g, ' ')) + '</li>').join('') + '</ol>' : ''));
   }
   function panel(S) {
     const lv = live(), src = sources();
@@ -205,6 +235,7 @@
         SIM.POSTS.filter((p) => fig[p.id] != null).map((p) => esc(p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr')) + ' ' + fig[p.id]).join(' · ') + (age > 2 ? ' · the table shows current figures' : ''));
     } else setH(stamp, '');
     setH($('situation'), lv ? (r.summary || 'No assessment yet. Press Refresh assessment.') : esc(r.summary));
+    heroBlock(lv, fn);
     // sources: collapsed, numbered like the footnotes in the text
     const order = fnIds.concat(src.map((x) => x.id).filter((id) => !fnIds.includes(id)));
     const srcHtml = '<details class="srcs"><summary>' + src.length + ' sources ▸</summary><ol>' + order.map((id) => src.find((x) => x.id === id)).filter(Boolean).map((x) =>
@@ -213,7 +244,7 @@
     setH($('sources'), srcHtml); if (wasOpen) $('sources').querySelector('details').open = true;
     setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);
       const actH = it.ids && it.ids.length ? esc(it.act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(it.post) + '" data-ids="' + esc(it.ids.join(',')) + '">$1</span>') : esc(it.act);
-      return '<li class="pcard' + (it.status === 'approved' ? ' done' : '') + '" data-pid="' + esc(it.id || '') + '" tabindex="0" title="Click for the full proposal"><span class="act">' + actH + '</span><span class="btns">' +
+      return '<li class="pcard' + (it.status === 'approved' ? ' done' : '') + '" data-pid="' + esc(it.id || '') + '" tabindex="0" title="Click for the full proposal"><span class="act">' + actH + ((it.because || []).length ? '<span class="because">← ' + esc(it.because.join(', ')) + '</span>' : '') + '</span><span class="btns">' +
       (it.status === 'approved' ? '<span class="sent' + (/declined/.test(it.relayText || '') ? ' no' : '') + '">' + esc(it.relayText || ('Approved ' + hm(it.decided))) + '</span>' :
         '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
       '</span><span class="why" title="' + esc(String(it.why).replace(/<[^>]+>/g, '')) + '">' + esc(it.type) + ' · ' + (lv ? it.why : esc(it.why)) + (cw ? ' · ' + cw : '') + '</span></li>'; }).join('')

@@ -98,6 +98,31 @@
  ],
  "output_functions": [
   {
+   "name": "finding",
+   "description": "State one key finding about the valley BEFORE proposing (2-4 per assessment). Each finding cites the numbers or source ids it rests on. Returns a finding id (f1, f2...) that proposals reference in 'because'.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "Plain words, e.g. 'Sinzig stretched: 4 life-threatening, 1 free team'"
+     },
+     "based_on": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "source ids (s1...) and/or tool names (posts_overview, cases_in_area, trend, team_status, data_age, search_official_sources)"
+     }
+    },
+    "required": [
+     "text",
+     "based_on"
+    ]
+   }
+  },
+  {
    "name": "risk_zone",
    "description": "Propose a danger area to show on the HQ map and act on (a human approves).",
    "parameters": {
@@ -162,6 +187,13 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -202,6 +234,13 @@
      "zone_id": {
       "type": "string",
       "description": "optional id of a risk zone"
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -247,6 +286,13 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [
@@ -289,6 +335,13 @@
      "suggestion": {
       "type": "string",
       "maxLength": 120
+     },
+     "because": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the findings (f1...) that led to this proposal"
      }
     },
     "required": [

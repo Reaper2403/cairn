@@ -169,11 +169,16 @@ def _age(d) -> dict:
     return {"year": year, "archive": bool(year and year < int(time.strftime("%Y")))}
 
 
+LAST_FILTERED: list = []   # off-topic / outdated sources dropped before the last assessment (shown in "How Neon reached this")
+
+
 def parts_for_neon():
     """→ (genai parts, metadata list) for the newest MAX_ACTIVE active sources (uploads/images first)."""
     from google.genai import types
-    docs = sorted([d for d in db.rows("SELECT * FROM doc WHERE active=1") if d["simulated"] or json.loads(d["meta"] or "{}").get("uploaded")
-                   or relevant(d["title"], d["text"] or "", d["url"] or "")], key=_rank, reverse=True)[:MAX_ACTIVE]
+    alld = db.rows("SELECT * FROM doc WHERE active=1")
+    keep = [d for d in alld if d["simulated"] or json.loads(d["meta"] or "{}").get("uploaded") or relevant(d["title"], d["text"] or "", d["url"] or "")]
+    LAST_FILTERED[:] = [{"id": d["id"], "title": d["title"][:90], "publisher": d["publisher"]} for d in alld if d not in keep]
+    docs = sorted(keep, key=_rank, reverse=True)[:MAX_ACTIVE]
     parts, meta = [], []
     for d in docs:
         m = json.loads(d["meta"] or "{}")
