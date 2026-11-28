@@ -85,6 +85,7 @@
 #define ANSWER_SENT_MS 2000
 #define ANSWER_MIN_PRESS_MS 150
 #define MSG_AUTOCLOSE_S 120
+#define PHRASE_HOLD_MS 4000   // PLAY phrase text stays this long after the clip ends
 #define TALK_IDLE_S 30
 #define TALK_MIN_MS 500
 #define VERYCLOSE_SHOW_MS 6000
