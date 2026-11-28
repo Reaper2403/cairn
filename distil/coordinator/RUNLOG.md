@@ -14,3 +14,29 @@ Skipped for speed (hackathon skill): blind review of smokes (I read them myself)
 
 ## Lineage / jobs
 (none yet)
+- 2026-11-28 15:41 root Dataset r1 07daefb9-0633-4760-b31c-d5d8bfb6ff6a (prompt v1, 3 seed rows). User approved prompt + open decisions (NO_ACTION, owner/state, near_watches).
+- 2026-11-28 15:42 test synthgen full-1 (120 rows, dry-run $0.83) → 3e6d44fc-a75e-4a8d-96ab-9d2fd7d5b28f. Spent: $0.83
+- test full-1 output: 136 rows. Local fixes (script inline, logged): cut each row to [user, first assistant] (47 rows had invented tool results/follow-ups); open_question set null on 14 answer events (CC clears it on answer, §11). check_rules.py: 1 order error (row 90). My review of 19 sampled rows: ~5 label errors (3: skipped BREATHING_OK; 13: WE_HEARD_YOU/set_checkin before contact; 40: MOVE_IF_HEAR instead of BREATHING_OK; 61: ANYONE_WITH_YOU not asked; 90: merge before brief). Sheet: test_review_r1.md.
+- TODO generation prompt + validator: "the row ends after the first assistant turn; no tool results"; answer events have open_question null.
+- 2026-11-28 test-r1 Dataset b2935cac-7437-47e0-ad65-dcc8e98e473a (136 test rows). Teacher eval round 1 ×2 (dry-run $2.99 each): f2f11301-e480-4393-b1cd-9e895eed4271, b37d2979-ab09-4e78-9c61-193dbde357ae. Spent: $6.81
+- Round 1 teacher (prompt v1): judge 0.478 / 0.463 (noise ±0.015), tool_call_equivalence 0.243 / 0.301, ref-free judge 0.625 / 0.691. Error sort (diff_preds.py): fields added freely or {} (34), ask_victim/set_checkin dropped (44), brief_team missing (9), request_human missing (10). All conventions the prompt left loose.
+- Prompt v2: fields only on ARE_YOU_TRAPPED answers + facts events (never {}); every autopilot non-quiet victim decision has ask_victim or set_checkin; brief_team "always" for P1 incl. report cases. Generation prompt: rows end after one assistant turn; open_question null on answers.
+- Test labels: test inputs re-labelled under v2 instead of hand-fixing (keeps labels consistent with the prompt). root-r2 ffba426e-0bed-43b9-816b-b2204547eaf5 (136 test inputs as traces). relabel-traces-test (dry-run $0.62) → 84a3d870-4d15-4717-a9a3-446441bd9245. Spent: $7.43
+- test-r2 a9418e39-e8a6-4869-9805-00c55ee0d40d (136 rows, v2 labels, local fix: 1 row cut, 1 row reordered). Round 2 teacher ×2 ($3.06 each): c6e516de-3649-41f7-a74f-a3f45d6bde5f, 8ba83c7d-237d-4460-966d-19c016605179. Spent: $13.55
+- Round 2 teacher (v2): judge 0.456 / 0.500 (mean 0.478 vs r1 0.471: within noise), tce 0.309 / 0.301. Remaining errors are teacher sloppiness (reasoning names calls then omits them; fields:{} despite rule) and judge strictness on fields:{}. Per skill: within noise → freeze. **Prompt v2 FROZEN.**
+- Judge v2 (pre-freeze): "an empty fields object counts the same as no fields; argument key order doesn't matter".
+- FROZEN Dataset b3b54d33-1493-4bad-a878-d667754b0727 (prompt v2, judge v2, test 136 rows, 3 seeds). Teacher re-eval with judge v2: a8be5f56-ae46-4025-a83b-8d0702efe67c ($3.06).
+- Train smoke-1 128 rows (dry-run $0.89) → 5d2771e9-3287-4794-a633-1fcc8affca17. Spent: $17.50
+- Reviewer audit: "dust" isn't in the hazards enum → prompt v2.1: "structural hazard (collapse, dust) -> COVER_MOUTH". No test label uses COVER_MOUTH (0/136), so the labels and teacher scores stay valid. FROZEN Dataset v2.1: 423b75ab-d694-4b5f-9a17-ac280ceb9673 (supersedes b3b54d33). tools.json not regenerated.
+- Teacher re-eval with judge v2 (a8be5f56): judge 0.522, tce 0.301. **Teacher target ≈ 0.49–0.52.**
+- User reviewed the 18 test rows (test_review_v2.md): "looks right". **Test set agreed.**
+- Smoke-1 (144 rows): all single-turn, 3 bad-JSON inputs, 2 re-asks; mix short on facts (1), released (0), approval (2). Event weights raised: facts 6/5, approval 3, tool_failed 3, released 4, report 2.
+- Train full-1: 1500 rows on FROZEN v2.1 423b75ab (dry-run $10.35) → 5a962359-f8c6-4cf7-bb4f-3c638eded6e4. Spent: $31.77
+- Reviewer: the frozen test set has 0 `released` events and 0 `resume_autopilot` calls, so **the test score doesn't measure them**. Training full-1 already weights `released` at 4/52 (about 115 rows); I'll count them in the output. Canonical test set: `distil/coordinator/test.jsonl` (= dataset-uploads/test-r2-frozen/test.jsonl, 136 rows, prompt v2.1).
+- Train full-1 output (5a962359): 1516 rows. Local filter (check_rules.py + inline script): dropped 34 bad-JSON inputs, 22 re-asks, 1 ETA, 2 victim calls on quiet. Normalised: fields:{} → omitted, string arguments → objects, calls sorted into prompt order. Kept 1457 (released 58, resume_autopilot 58, facts 33, team_free 27), + 3 seeds = 1460.
+- train-1 Dataset fb74b942-d7bf-4978-bb23-6d604e4922f3 (upload, no platform parent; frozen test 136). Copy re-downloaded into dataset-uploads/train-1 after the iCloud move.
+- Training iter 1 (dry-run $0.36 each): 4B 2b0b549f-239c-45ad-91ee-8edd9d433914 · 2B 0f1e3487-0b15-4de9-b8fe-e2e4c52efb91. Spent: $32.49
+- 2026-11-28 ~19:00: the iCloud Desktop & Documents move took the repo away; it's now at ~/Developer/BBH 2026. Platform jobs unaffected.
+- score_coord.py (deterministic metrics, same for every model). Teacher on the frozen test: exact 0.441/0.500, tools 0.596/0.610, priority 0.934, request_human recall 0.769/0.782, rule errors 2.2%.
+- Base Qwen3.5-2B (untrained, Q4_K_M, llama-server, thinking off) on the frozen test: exact 0.059, tools 0.096, priority 0.507, request_human recall 0.103, rule errors 10.3%.
+- Base Qwen3.5-4B (untrained, Q4_K_M): exact 0.081, tools 0.081, priority 0.765, request_human recall 0.090, rule errors 16.2%.
