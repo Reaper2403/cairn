@@ -1,0 +1,15 @@
+{
+  "schema": "cairn.watch.v1",
+  "device_id": "4DD0", "seq": 812, "uptime_s": 5321, "mode": "LINKED",
+  "body_state": {"label": "still_long", "confidence": 0.6, "source": "rule", "model_version": "rule-v1"},
+  "gesture":    {"label": "none", "confidence": 1.0, "source": "rule", "model_version": "rule-v1"},
+  "audio_class":{"label": "silence", "confidence": 0.7, "source": "rule", "model_version": "rule-v1"},
+  "vitals": {"hr_bpm": 118, "hr_trend": 1, "hr_source": "garmin"},
+  "motion": {"still_s": 742, "motion_rms": 0.01, "impact_g_max_60s": 1.1, "fall_recent": false},
+  "audio":  {"vad": false, "rms": 21},
+  "proximity": {"band": "near", "rssi": -68, "trend": 1, "source": "ble"},
+  "interaction": {"screen": "SOS", "sos_active": true, "sos_count": 1, "last_answer": "yes",
+                  "last_answer_mode": "wrist", "last_question_id": "ARE_YOU_TRAPPED",
+                  "missed_checkins": 2, "lang": "de"},
+  "device": {"battery_pct": 64, "fw": "cairn-watch-0.2.0"}
+}

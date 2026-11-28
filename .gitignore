@@ -21,3 +21,9 @@ models/
 
 # local scratch / logs
 *.log
+
+# watch activation key
+firmware/lifeline_watch_ui/secrets.h
+
+# bench outputs
+laptop/out/

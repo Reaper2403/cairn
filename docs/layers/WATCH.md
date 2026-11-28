@@ -396,7 +396,7 @@ All intervals are constants in one config block.
 | `STILL_CHECK_S` | 30 demo / 120 real | `#define DEMO_MODE 1` |
 | `CHECK_TIMEOUT_S` | 20 | |
 | `HOLD_SOS_MS` / `HOLD_CANCEL_MS` / `BOOT_SOS_MS` | 3000 / 3000 / 2000 | |
-| `WRIST_ROLL_AXIS` / `WRIST_PITCH_AXIS` | set by calibration (e.g. `0`=x, `1`=y) | §6.4 |
+| `WRIST_ROLL_AXIS` / `WRIST_PITCH_AXIS` | 1 (y) / 0 (x) | §6.4. W7 calibration (handkerchief mount, screen up; still accel 0.03/0.16/−0.91 g): gentle twists put 20–100× more gyro energy on y than x/z; gentle up-downs 6–10× more on x than y |
 | `WRIST_PEAK_DPS` | 60 | Threshold for a deliberate movement |
 | `WRIST_QUIET_MS` / `WRIST_WINDOW_MS` | 400 / 2500 | Gesture window |
 | `WRIST_MIN_REVERSALS` | 2 | |
