@@ -1,0 +1,79 @@
+{
+ "all": {
+  "n": 177,
+  "score": 0.959,
+  "exact_row": 0.7062,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 0.9661,
+  "needs_human_false_alarm": 0.0254,
+  "rows_with_invention": 0.0678,
+  "per_field": {
+   "answer": 0.9744,
+   "trapped": 0.9487,
+   "injury": 0.9557,
+   "others_present": 1.0,
+   "conscious": 0.9661,
+   "distress": 0.8547,
+   "lang": 0.9915,
+   "needs_human": 0.9718,
+   "people": 0.95,
+   "location_text": 0.9167,
+   "hazards": 0.9833,
+   "needs": 0.9833,
+   "urgency": 0.9167,
+   "mentions_watch": 1.0
+  }
+ },
+ "victim": {
+  "n": 117,
+  "score": 0.9621,
+  "exact_row": 0.7265,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 0.975,
+  "needs_human_false_alarm": 0.026,
+  "rows_with_invention": 0.0598,
+  "per_field": {
+   "answer": 0.9744,
+   "trapped": 0.9487,
+   "injury": 0.953,
+   "others_present": 1.0,
+   "conscious": 1.0,
+   "distress": 0.8547,
+   "lang": 0.9915,
+   "needs_human": 0.9744
+  }
+ },
+ "rescuer": {
+  "n": 60,
+  "score": 0.9531,
+  "exact_row": 0.6667,
+  "valid_json": 1.0,
+  "keys_ok": 1.0,
+  "fenced": 0,
+  "needs_human_recall": 0.9474,
+  "needs_human_false_alarm": 0.0244,
+  "rows_with_invention": 0.0833,
+  "per_field": {
+   "people": 0.95,
+   "location_text": 0.9167,
+   "conscious": 0.9,
+   "injury": 0.9611,
+   "hazards": 0.9833,
+   "needs": 0.9833,
+   "urgency": 0.9167,
+   "mentions_watch": 1.0,
+   "needs_human": 0.9667
+  }
+ },
+ "meta": {
+  "name": "dev-teacher-r2-1",
+  "model": null,
+  "median_latency_ms": null,
+  "test_rows": 177,
+  "date": "2026-11-28 16:31"
+ }
+}

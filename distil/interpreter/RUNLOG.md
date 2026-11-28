@@ -56,3 +56,18 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - Wrong in both runs, sorted: 4 **test labels wrong** under rules set earlier today (husband bleeding → injury; danger alone ≠ needs_human x2; "maybe it's hard" → breathing) → corrected in test.jsonl (round-1 files kept in runs/). Conventions never stated → **round 2 rules**: smoke/cough alone ≠ breathing; distress anchors (bleeding/pinned high, small injury med); rescuer urgency (garbled → med, injured ≥ med, live electricity high); rescuer needs_human for "not breathing". Left alone: mixed-language lang, hedged injury, conscious on partly inaudible.
 - Bug fixed in bench.py: a list where a scalar belongs crashed the scorer (base model output).
 - Root v6 `7526971d-a2d1-4621-8e6c-5a1a6daa1399` (round-2 prompt + corrected dev). Teacher eval priced $2.00/run.
+
+## 2026-11-28: teacher round 2 (root v6, $2.00 x 2) → FROZEN
+- Round 2 judge 0.933 / 0.941 (round 1: 0.915 / 0.911). Bench 0.959 / 0.961.
+- Distress dropped (0.86 vs 0.89) because 7 dev labels predated the round-2 rules → corrected (3 pinned → distress high; husband bleeding, wife+kids+head bleeding → high; 2 garbled rescuer reports urgency low → med). Ambiguous rows left (smoke/gas without injury; "water all around").
+- Final scores on the frozen dev set (all rescored against the same labels):
+
+| model | bench | exact | NH recall | invent |
+|---|---|---|---|---|
+| base Qwen3.5-0.8B | 0.565 | 0.000 | 0.56 | 0.80 |
+| teacher round 1 (mean of 2) | 0.949 | 0.64 | 0.91 | 0.09 |
+| **teacher round 2 (mean of 2)** | **0.965** | **0.75** | **0.97** | **0.07** |
+
+- **Kept round 2. Prompt, judge and dev test set frozen** (`FROZEN.sha256`). Root frozen `91458b50-72e3-440a-bcd6-8881649f2ef9`.
+- Iteration that worked (slide): stating 4 conventions (smoke ≠ breathing, distress anchors, rescuer urgency floor, not-breathing → human) raised the teacher 0.949 → 0.965 and needs_human recall 0.91 → 0.97.
+- Full generation 1500 rows priced **$3.10**.
