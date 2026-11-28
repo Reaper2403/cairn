@@ -1,0 +1,7 @@
+{"schema":"cairn.hq.v1","site":"cc-1","ts":1795867200,"uplink":true,
+ "kpis":{"located":7,"p1_open":2,"reached_5min_pct":71,"events_total":1840},
+ "cases":[{"id":"4DD0","channel":"watch","priority":1,"state":"open","needs_human":true,"autopilot":true,
+           "band":"near","last_seen_s":4,"first_contact_s":95}],
+ "teams":[{"id":"2","status":"busy","simulated":false},{"id":"1","status":"free","simulated":true}],
+ "decisions":{"A0":31,"A1":6,"A2":3},
+ "events_per_min":42}

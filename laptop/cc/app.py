@@ -61,6 +61,8 @@ class Hub:
         self.globalsvc = None
         self.bg: list[asyncio.Task] = []
         self.started = time.time()
+        from collections import deque
+        self.event_times: deque = deque(maxlen=20000)
         self._seed_teams()
 
     def _seed_teams(self):
@@ -154,6 +156,7 @@ class Hub:
         if not m.get("id") or not self.dedup.check_and_add(m["id"]):
             return
         node, t, p = link.node, m.get("type"), m.get("payload") or {}
+        self.event_times.append(time.time())
         if t == "hello":
             await self.on_hello(link, p)
             return
@@ -254,6 +257,8 @@ class Hub:
             c.setdefault("answers", {})[qid] = ans
             if ans in ("yes", "no"):
                 c["last_answer_ts"] = now
+                if not c.get("first_contact_ts"):
+                    c["first_contact_ts"] = now
                 c["unanswered_q"], c["missed_checkins"], c["q_since_checkin"] = 0, 0, False
             if qid == "ARE_YOU_TRAPPED" and ans in ("yes", "no"):
                 c.setdefault("facts", {})["trapped"] = ans
@@ -269,6 +274,8 @@ class Hub:
             event = {"type": "check", "detail": {"result": res}}
             if res == "ok":
                 c["last_answer_ts"], c["missed_checkins"], c["unanswered_q"] = now, 0, 0
+                if not c.get("first_contact_ts"):
+                    c["first_contact_ts"] = now
             executor.add_history(c, f"check {res}")
         elif name == "sos" and args[:1] == ["no_response"]:
             event = {"type": "check", "detail": {"result": "no_response"}}
@@ -363,6 +370,7 @@ class Hub:
 
     # ---- virtual watches ------------------------------------------------------------------------------------------
     def virtual_frame(self, id4: str, frame: dict):
+        self.event_times.append(time.time())
         if frame.get("t") == "snap":
             snap = dict(frame.get("data") or {})
             snap["device_id"] = id4
@@ -474,6 +482,31 @@ class Hub:
                         "reason": case.get("reason")})
         if self.globalsvc:
             self.globalsvc.maybe_second_opinion(d, case)
+
+    def hq_feed(self, now: float | None = None) -> dict:
+        """COMMAND §14.6 cairn.hq.v1: aggregates + case summaries only (no transcripts, facts text or voice)."""
+        now = time.time() if now is None else now
+        cases = self.store.cases()
+        contacted = [c for c in cases if c.get("first_contact_ts")]
+        fast = [c for c in contacted if c["first_contact_ts"] - (c.get("created_ts") or 0) <= 300]
+        dec = {"A0": 0, "A1": 0, "A2": 0}
+        for d in self.store.all("decision"):
+            for v in d.get("validator") or []:
+                if v.get("verdict") == "ok" and v.get("autonomy") in dec:
+                    dec[v["autonomy"]] += 1
+        g = self.globalsvc
+        return {"schema": "cairn.hq.v1", "site": config.SITE, "ts": int(now), "uplink": bool(g and g.uplink),
+                "kpis": {"located": len(cases), "p1_open": sum(1 for c in cases if c.get("priority") == 1 and c.get("state") == "open"),
+                         "reached_5min_pct": round(100 * len(fast) / len(contacted)) if contacted else 0,
+                         "events_total": int(self.store.kv_get("chdb_version", 0))},
+                "cases": [{"id": c["case_id"], "channel": c.get("channel"), "priority": c.get("priority"), "state": c.get("state"),
+                           "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
+                           "band": watch_state(c)["proximity"], "last_seen_s": int(now - (c.get("last_seen_ts") or c.get("created_ts") or now)),
+                           "first_contact_s": int(c["first_contact_ts"] - (c.get("created_ts") or 0)) if c.get("first_contact_ts") else None}
+                          for c in sorted(cases, key=lambda c: (c.get("priority") or 3, c.get("created_ts") or 0))],
+                "teams": [{"id": str(t["team_id"]), "status": t.get("status"), "simulated": bool(t.get("simulated"))} for t in self.store.all("team")],
+                "decisions": dec,
+                "events_per_min": sum(1 for t in self.event_times if now - t <= 60)}
 
     def dash_state(self) -> dict:
         cases = sorted(self.store.cases(), key=lambda c: (c.get("priority") or 3, -(1 if c.get("needs_human") else 0), c.get("created_ts") or 0))
@@ -723,6 +756,10 @@ def create_app(data_dir=None, enable_chdb=True, use_model=True, start_bg=True) -
             sql += " WHERE " + " AND ".join(where)
         sql += f" ORDER BY version DESC LIMIT {int(limit)}"
         return await asyncio.to_thread(hub.log.query, sql)
+
+    @app.get("/api/hq_feed")
+    async def hq_feed():
+        return JSONResponse(hub.hq_feed(), headers={"Access-Control-Allow-Origin": "*"})
 
     @app.get("/healthz")
     async def healthz():
