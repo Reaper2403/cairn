@@ -97,7 +97,7 @@ static void openOverlay(const OvReq &r) {
       askId = r.a; askText = r.b; askMask = r.mask; askUnclearRun = 0; askPressed = 0; askLastPlay = millis();
       if (!playPhrase(askId, false)) playTone(T_CHIME);
       break;
-    case OV_MSG: msgKind = r.a; msgText = r.b; msgAt = millis(); playTone(T_CHIME); break;
+    case OV_MSG: msgKind = r.a; msgText = r.b; msgAt = millis(); if (msgKind != "PHRASE") playTone(T_CHIME); break;   // PLAY already chimed
     case OV_TALK: talkMaxS = r.mask; playTone(T_CHIME); if (r.a.length()) talkStartPlayUrl(r.a); break;
     case OV_CONNECTED: if (!everLinked) { everLinked = true; playPhrase("WE_HEARD_YOU", false); } break;
     case OV_VERYCLOSE: playPhrase("RESCUERS_CLOSE", false); break;
@@ -109,6 +109,8 @@ static void requestOverlay(int type, const String &a = "", const String &b = "",
   OvReq r{type, a, b, mask};
   if (type == OV_CONNECTED && ov == OV_CONNECTING) { openOverlay(r); return; }
   if (ov == OV_NONE) { openOverlay(r); return; }
+  // PLAY phrase text must show while its clip plays: it replaces transient link screens and an older phrase
+  if (type == OV_MSG && a == "PHRASE" && (ov == OV_CONNECTING || ov == OV_CONNECTED || ov == OV_VERYCLOSE || (ov == OV_MSG && msgKind == "PHRASE"))) { ov = OV_NONE; openOverlay(r); return; }
   if (ovqN < OVQ_N) ovq[ovqN++] = r;
 }
 static void closeOverlay() {
@@ -186,7 +188,10 @@ static void logicTick() {
       } else if (now - askLastPlay > ASK_REPEAT_S * 1000UL) { askLastPlay = now; playPhrase(askId, false); }
       break;
     case OV_ASKSENT: if (now - ovAt > ANSWER_SENT_MS) closeOverlay(); break;
-    case OV_MSG: if (now - ovAt > MSG_AUTOCLOSE_S * 1000UL) closeOverlay(); break;
+    case OV_MSG:
+      if (msgKind == "PHRASE") { if (audioBusy()) msgAt = now; else if (now - msgAt > PHRASE_HOLD_MS) closeOverlay(); }   // text stays while the clip plays, then a short hold
+      else if (now - ovAt > MSG_AUTOCLOSE_S * 1000UL) closeOverlay();
+      break;
     case OV_CONNECTING: if (mode == M_LINKED) { ov = OV_NONE; openOverlay({OV_CONNECTED, "", "", 0}); } else if (now - ovAt > CONNECTING_TIMEOUT_MS) closeOverlay(); break;
     case OV_CONNECTED: if (now - ovAt > CONNECTED_SHOW_MS) closeOverlay(); break;
     case OV_VERYCLOSE: if (now - ovAt > VERYCLOSE_SHOW_MS) closeOverlay(); break;

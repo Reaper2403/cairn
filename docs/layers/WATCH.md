@@ -231,7 +231,7 @@ Parsing rules:
 | `ASK,<question_id>,<answer_mode_mask>[,<text>]` | Show ASK; play phrase `<question_id>` if stored; mask bits: 1 touch, 2 wrist, 4 voice | `EVT,answer,<question_id>,<yes/no/unclear>,<answer_mode>` |
 | `ASKTEXT,<text>` | Legacy free-text YES/NO (keep `ASK <text>` working for the old serial tooling) | as above, with `question_id` = `CUSTOM`. **The old `EVT,answer,YES,<text>` format is dropped**: `rescuer.py` only prints answers, so nothing parses it. |
 | `ACK` | Same as `PING`; also sets `rescuer_ip` when it arrives over UDP (what `rescuer.py` sends). No reply. | none |
-| `PLAY,<phrase_id>` | Chime + play stored clip in device `lang` | `EVT,played,<phrase_id>` or `EVT,error,no_clip` |
+| `PLAY,<phrase_id>` | Chime + play stored clip in device `lang`; shows the §10 English text (FROM RESCUE TEAM card) while it plays, closing 4 s after the clip ends or on tap (no `msg_read`); it replaces a CONNECTING/CONNECTED/VERY CLOSE screen or an older phrase, otherwise it queues. Added 2026-11-28, user-approved. | `EVT,played,<phrase_id>` or `EVT,error,no_clip` |
 | `SHOW,<kind>,<text>` | MSG screen; kind `TEAM` or `OFFICIAL` | `EVT,msg_read` on dismiss |
 | `CHECKIN` | Open the CHECK screen now | `EVT,check,ok` / `EVT,sos,no_response` |
 | `SOS` / `CLEAR` | Force SOS / reset to HOME | `EVT,screen,...` |
@@ -308,6 +308,7 @@ Stored as WAV, 16 kHz, mono, 16-bit, ≤ 4 s, in FFat `/phrases/<lang>/<ID>.wav`
 | `WE_HEARD_YOU` | "We heard you. Help is on the way." |
 | `SPEAK_NOW` | "Speak after the tone." |
 | `CHECKING_AGAIN` | "We will check on you again soon." |
+- **On screen:** `PLAY,<id>` also shows the text above on the MSG card while the clip plays and 4 s after (English, the only on-screen language for now).
 - **Never promise a time.** No phrase states minutes or ETAs. The model and command centre use `SHOW,TEAM,<text>` for anything time-specific, after human approval.
 - **Questions (`ASK,<question_id>`)** are the IDs starting with `ARE_`, `CAN_`, `ANYONE_`, `BREATHING_`, `MOVE_IF_`. If a clip is missing, the watch shows the text only and still emits answers.
 
@@ -377,6 +378,7 @@ All intervals are constants in one config block.
 
 ## 16. Change log
 - 2026-11-28: cross-branch audit (no interface change): §9.3 lists the events/error codes the firmware already emits (`join_request`, `phrases_synced`, `battery`, `time`, `upload_incomplete`); `answer_mode` documents `none` (already used by COMMAND §7.1a); `DBG` lines are debug only.
+- 2026-11-28: PLAY also shows phrase text (user-approved). §8.3 `PLAY` row and §10: the existing MSG card layout (WATCH_UI.md, FROM RESCUE TEAM header) shows the §10 text in `lang` (English fallback) while the clip plays and for 4 s after; it replaces transient link screens (CONNECTING/CONNECTED/VERY CLOSE) or an older phrase, otherwise it queues; no `msg_read`.
 - 2026-11-28: integration pass (no interface change): title marked FROZEN; §8.4 says the phone hosts the real HTTP :8000 server and `laptop/street_server.py` is a test stub.
 - 2026-11-28: correction (no interface change): §8.2's HMAC scope now matches App. F (only the 11-byte message is signed). Found by the phone-spec review.
 - 2026-11-28: **FROZEN.** Decisions recorded (§15: dormant demo path, 30 s stillness, worn with a handkerchief on a power bank, no scope cuts). UI behaviour rules and strings merged from WATCH_UI.md. `SIMBATT` debug command added.

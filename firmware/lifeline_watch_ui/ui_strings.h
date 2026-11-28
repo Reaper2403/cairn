@@ -70,6 +70,17 @@
 #define S_CONNECTED2 "CONNECTED"
 #define S_WRIST_HINT "twist wrist = yes, up-down = no"
 
+// Phrase text shown while PLAY,<id> runs (WATCH.md §10 English text; Arabic falls back to en)
+static const char *P_STRINGS[][2] = {
+  {"HELP_COMING", "Help is coming. You are not alone."}, {"STAY_STILL", "Stay where you are if it is safe."},
+  {"MOVE_IF_HEAR", "If you can hear me, move your wrist."}, {"ARE_YOU_OK", "Are you okay?"}, {"ARE_YOU_TRAPPED", "Are you trapped?"},
+  {"ARE_YOU_HURT", "Are you hurt?"}, {"CAN_YOU_MOVE", "Can you move?"}, {"ANYONE_WITH_YOU", "Is anyone with you?"},
+  {"BREATHING_OK", "Are you breathing normally?"}, {"RESCUERS_CLOSE", "Rescuers are close. Knock or shout when you hear them."},
+  {"RESCUERS_MINUTES", "Rescuers are on their way."}, {"COVER_MOUTH", "Cover your mouth and nose from dust."},
+  {"GO_UP", "If water is rising and you can move, go upstairs."}, {"SAVE_ENERGY", "Rest and save your energy. We are checking on you."},
+  {"WE_HEARD_YOU", "We heard you. Help is on the way."}, {"SPEAK_NOW", "Speak after the tone."}, {"CHECKING_AGAIN", "We will check on you again soon."},
+};
+static const char *phraseText(const String &id) { for (auto &p : P_STRINGS) if (id == p[0]) return p[1]; return nullptr; }
 struct QStr { const char *id; const char *text; };
 static const QStr Q_STRINGS[] = {
   {"ARE_YOU_OK", "ARE YOU OK?"}, {"ARE_YOU_TRAPPED", "ARE YOU TRAPPED?"}, {"ARE_YOU_HURT", "ARE YOU HURT?"},

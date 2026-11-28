@@ -244,7 +244,7 @@ static void handleCommand(String in, int src) {
     requestOverlay(OV_ASK, qid, txt, mask);
   }
   else if (name == "ASKTEXT") requestOverlay(OV_ASK, "CUSTOM", args, 3);
-  else if (name == "PLAY") { if (mode == M_DORMANT) { evt("error,dormant"); return; } playPhrase(args, true); }
+  else if (name == "PLAY") { if (mode == M_DORMANT) { evt("error,dormant"); return; } if (playPhrase(args, true)) { const char *t = phraseText(args); if (t) requestOverlay(OV_MSG, "PHRASE", t); } }
   else if (name == "SHOW") { int n = splitFields(args, f, 2); String k = f[0]; if (n < 2 || (k != "TEAM" && k != "OFFICIAL")) { evt("error,bad_args"); return; } requestOverlay(OV_MSG, k, f[1]); }
   else if (name == "CHECKIN" || name == "CHECK") startCheck(false);
   else if (name == "SOS") { startSos("cmd", true); forceScreenEvt = true; }

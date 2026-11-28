@@ -242,12 +242,13 @@ static void drawMsg() {
   String L[9]; int n = wrapLines(msgText, 18, 6, L);
   if (n >= 0) for (int i = 0; i < n; i++) ctext(136 + 34 * i, 3, WHITE, L[i].c_str());
   else { n = wrapLines(msgText, 28, 9, L); if (n < 0) { n = 0; ctext(136, 2, WHITE, msgText.substring(0, 28).c_str()); } for (int i = 0; i < n; i++) ctext(136 + 24 * i, 2, WHITE, L[i].c_str()); }
+  if (msgKind == "PHRASE") { gfx->fillRoundRect(16, 384, 336, 48, 16, tDown && inRect(tX, tY, 16, 384, 336, 48) ? GREY : DGREY); ctext(400, 2, WHITE, S_TAP_CLOSE); return; }
   char t[12], b[32]; uint32_t age = millis() - msgAt;
   if (age < 10000) snprintf(b, sizeof b, S_SENT_JUST_NOW); else { fmtMSS(t, sizeof t, age); snprintf(b, sizeof b, S_SENT_AGO, t); }
   text(16, 344, 2, GREY, b);
   gfx->fillRoundRect(16, 384, 336, 48, 16, tDown && inRect(tX, tY, 16, 384, 336, 48) ? GREY : DGREY); ctext(400, 2, WHITE, S_TAP_CLOSE);
 }
-static void touchMsg() { if (released() && inRect(tX, tY, 16, 384, 336, 48) && millis() - ovAt > 500) { evt("msg_read"); closeOverlay(); } }
+static void touchMsg() { if (released() && inRect(tX, tY, 16, 384, 336, 48) && millis() - ovAt > 500) { if (msgKind != "PHRASE") evt("msg_read"); closeOverlay(); } }
 
 // ---------- BATTERY LOW ----------
 static void drawBattLow() {
