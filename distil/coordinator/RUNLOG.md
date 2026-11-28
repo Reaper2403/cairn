@@ -33,3 +33,7 @@ Skipped for speed (hackathon skill): blind review of smokes (I read them myself)
 - Smoke-1 (144 rows): all single-turn, 3 bad-JSON inputs, 2 re-asks; mix short on facts (1), released (0), approval (2). Event weights raised: facts 6/5, approval 3, tool_failed 3, released 4, report 2.
 - Train full-1: 1500 rows on FROZEN v2.1 423b75ab (dry-run $10.35) → 5a962359-f8c6-4cf7-bb4f-3c638eded6e4. Spent: $31.77
 - Reviewer: the frozen test set has 0 `released` events and 0 `resume_autopilot` calls, so **the test score doesn't measure them**. Training full-1 already weights `released` at 4/52 (about 115 rows); I'll count them in the output. Canonical test set: `distil/coordinator/test.jsonl` (= dataset-uploads/test-r2-frozen/test.jsonl, 136 rows, prompt v2.1).
+- Train full-1 output (5a962359): 1516 rows. Local filter (check_rules.py + inline script): dropped 34 bad-JSON inputs, 22 re-asks, 1 ETA, 2 victim calls on quiet. Normalised: fields:{} → omitted, string arguments → objects, calls sorted into prompt order. Kept 1457 (released 58, resume_autopilot 58, facts 33, team_free 27), + 3 seeds = 1460.
+- train-1 Dataset fb74b942-d7bf-4978-bb23-6d604e4922f3 (upload, no platform parent; frozen test 136). Copy re-downloaded into dataset-uploads/train-1 after the iCloud move.
+- Training iter 1 (dry-run $0.36 each): 4B 2b0b549f-239c-45ad-91ee-8edd9d433914 · 2B 0f1e3487-0b15-4de9-b8fe-e2e4c52efb91. Spent: $32.49
+- 2026-11-28 ~19:00: the iCloud Desktop & Documents move took the repo away; it's now at ~/Developer/BBH 2026. Platform jobs unaffected.

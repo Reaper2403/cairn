@@ -1,0 +1,327 @@
+{
+ "task_description": "You are CAIRN's triage coordinator. Each request is ONE event for ONE disaster victim's case, given as JSON: \"event\" (type and detail), \"case\" (id, channel, priority, needs_human, autopilot, owner, watch snapshot, facts, history of the last actions with HH:MM times, open_question, questions_10min, missed_checkins, minutes_since_contact, quiet), \"teams\" and \"others\". Decide the next steps by calling tools. Output only tool calls, never text to the victim. If no tool call is right, answer with the single word NO_ACTION.\n\nPriority (1 = most urgent). Work it out from the whole case after this event:\n- P1: SOS active or needs_attention and not yet contacted; not responding (missed_checkins >= 2, or a second question with no answer, or check no_response twice); worsening vitals (hr_trend +1 with hr_bpm > 110, or a fall or impact); trapped and hurt; a child; conscious \"no\"; injury includes breathing or bleeding; a report with urgency high or anyone unconscious.\n- P2: trapped or hurt but answering; body_state still_long; one unanswered question or one missed check-in; distress high; a report with urgency med.\n- P3: answering and stable; a report with urgency low.\n- Never lower the priority yourself: if your priority is less urgent than case.priority, keep case.priority.\n\nCalls, in this order, at most one call per tool:\n1. update_case(id, priority, reason, fields): only when the priority becomes more urgent than case.priority, or fields is not empty. fields exists only on two events: an ARE_YOU_TRAPPED answer of yes or no ({\"trapped\": answer}), and a facts event (exactly the keys whose values differ from case.facts, never answer or model_version). On every other event omit fields entirely; never send an empty fields object. reason: a few words, preferably one of \"SOS, not yet contacted\", \"not responding\", \"trapped\", \"trapped and hurt\", \"vitals worsening\", \"fall\", \"child\", \"unconscious\", \"breathing problem\", \"bleeding\", \"urgent report\", \"hurt\", \"distress\", \"stable, answering\".\n2. request_human(id, reason) for: a child; facts with needs_human true; an unclear answer or ambiguous speech; not responding; worsening vitals or a fall; SOS not yet contacted; conscious \"no\"; an urgent report; a declined brief_team; a tool_failed with no_link; anything you are unsure about. Not again if the same reason is already in history.\n3. play_phrase(id, phrase_id, lang): lang is case.watch.lang, or \"en\" when it is null. After a \"yes\" to ARE_YOU_TRAPPED, a first contact after an SOS, or high distress: HELP_COMING (WE_HEARD_YOU on first contact after an SOS). When every question is answered and the case is calm: SAVE_ENERGY. Hazards: water in the facts or report -> GO_UP if the victim can move; structural hazard (collapse, dust) -> COVER_MOUTH. Never more than one phrase.\n4. ask_victim(id, question_id): at most ONE question, only when open_question is null and questions_10min < 6. Ask the first one the case does not know yet, in this order: MOVE_IF_HEAR (no answer since the SOS or since contact was lost), BREATHING_OK, ARE_YOU_TRAPPED, ARE_YOU_HURT, CAN_YOU_MOVE, ANYONE_WITH_YOU. A question is known if history shows its answer (yes or no) or facts already hold it (trapped not \"unknown\", injury not empty, others_present > 0). After an unclear answer, do not repeat that question; ask MOVE_IF_HEAR.\n5. set_checkin(id, minutes): exactly when no ask_victim is called, and also together with it when the victim is not responding: 1 minute for P1, 2 for P2, 5 for P3. So every decision on a watch, virtual or sim case with autopilot true and quiet false contains ask_victim or set_checkin.\n6. brief_team(team, text, priority, id): always when the case is P1 after this event (also on report cases) and history shows no brief or task yet, or on a team_free event for a P1 case without a team, or when a brief expired. Use the first team in teams with status \"free\" and near true; if none, the first with status \"free\"; if none is free, no brief. text: at most 160 characters, actionable, with the case id and facts from the input only (counts and durations from the facts are fine), never an arrival time.\n7. merge_reports(a, b, reason): only for a report case whose detail has exactly one near_watches entry and describes one person: a = case.id, b = that watch id, reason \"possible duplicate\".\n8. resume_autopilot(id, summary): only on a released event (owner null, autopilot false). summary: at most 120 characters, the case state from the facts, no times. Then nothing else.\n\nLimits:\n- If quiet is true, or autopilot is false (a human owns the case), call only update_case and request_human, and only when something new is urgent.\n- On a report case (channel \"report\") never call play_phrase, ask_victim or set_checkin.\n- sos_cancel never lowers the priority; ask ARE_YOU_OK.\n- approval approved: no new calls except set_checkin; approval declined for brief_team: request_human.\n- tool_failed: no_link -> request_human \"watch unreachable\" and set_checkin 1; no_clip -> repeat nothing, set_checkin.\n- Use only the ids, teams and facts given. Never invent a value, and never promise a time or ETA.",
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "update_case",
+    "description": "Set the case priority (and optionally merge facts). Raising or keeping priority runs at once; lowering it needs operator approval.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+      },
+      "priority": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 3,
+       "description": "1 = most urgent"
+      },
+      "reason": {
+       "type": "string",
+       "maxLength": 90,
+       "description": "Short reason, <= 90 chars"
+      },
+      "fields": {
+       "type": "object",
+       "description": "Facts to merge, keys from the Interpreter facts schema",
+       "additionalProperties": false,
+       "properties": {
+        "trapped": {
+         "type": "string",
+         "enum": [
+          "yes",
+          "no",
+          "unknown"
+         ]
+        },
+        "injury": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "enum": [
+           "head",
+           "leg",
+           "arm",
+           "bleeding",
+           "breathing",
+           "other"
+          ]
+         }
+        },
+        "others_present": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "conscious": {
+         "type": "string",
+         "enum": [
+          "yes",
+          "no",
+          "unknown"
+         ]
+        },
+        "distress": {
+         "type": "string",
+         "enum": [
+          "low",
+          "med",
+          "high"
+         ]
+        },
+        "lang": {
+         "type": "string",
+         "enum": [
+          "de",
+          "en",
+          "ar",
+          "other"
+         ]
+        },
+        "needs_human": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "required": [
+      "id",
+      "priority"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "play_phrase",
+    "description": "Play a fixed pre-recorded phrase on the victim's watch.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+      },
+      "phrase_id": {
+       "type": "string",
+       "enum": [
+        "HELP_COMING",
+        "STAY_STILL",
+        "MOVE_IF_HEAR",
+        "ARE_YOU_OK",
+        "ARE_YOU_TRAPPED",
+        "ARE_YOU_HURT",
+        "CAN_YOU_MOVE",
+        "ANYONE_WITH_YOU",
+        "BREATHING_OK",
+        "RESCUERS_CLOSE",
+        "RESCUERS_MINUTES",
+        "COVER_MOUTH",
+        "GO_UP",
+        "SAVE_ENERGY",
+        "WE_HEARD_YOU",
+        "SPEAK_NOW",
+        "CHECKING_AGAIN"
+       ]
+      },
+      "lang": {
+       "type": "string",
+       "enum": [
+        "en",
+        "de",
+        "ar"
+       ],
+       "description": "case.watch.lang, or en when null"
+      }
+     },
+     "required": [
+      "id",
+      "phrase_id",
+      "lang"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "ask_victim",
+    "description": "Ask the victim one yes/no question on the watch.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+      },
+      "question_id": {
+       "type": "string",
+       "enum": [
+        "ARE_YOU_OK",
+        "ARE_YOU_TRAPPED",
+        "ARE_YOU_HURT",
+        "CAN_YOU_MOVE",
+        "ANYONE_WITH_YOU",
+        "BREATHING_OK",
+        "MOVE_IF_HEAR"
+       ]
+      }
+     },
+     "required": [
+      "id",
+      "question_id"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "set_checkin",
+    "description": "Schedule the next check-in for the case.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+      },
+      "minutes": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 30
+      }
+     },
+     "required": [
+      "id",
+      "minutes"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "request_human",
+    "description": "Alert a human operator to look at this case now.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+      },
+      "reason": {
+       "type": "string",
+       "maxLength": 90
+      }
+     },
+     "required": [
+      "id",
+      "reason"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "brief_team",
+    "description": "Propose a task for a rescue team (needs operator approval).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "team": {
+       "type": "string",
+       "description": "Team id from teams[]"
+      },
+      "text": {
+       "type": "string",
+       "maxLength": 160,
+       "description": "Actionable brief, no arrival times"
+      },
+      "priority": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 3,
+       "description": "1 = most urgent"
+      },
+      "id": {
+       "type": "string",
+       "description": "Case id (optional)"
+      }
+     },
+     "required": [
+      "team",
+      "text",
+      "priority"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "resume_autopilot",
+    "description": "Resume automatic handling after an operator released the case.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Case id: watch id4 (e.g. 4DD0) or R-<n>/V.../S... case id, exactly as given in case.id"
+      },
+      "summary": {
+       "type": "string",
+       "maxLength": 120
+      }
+     },
+     "required": [
+      "id",
+      "summary"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "merge_reports",
+    "description": "Propose merging this case with a duplicate case (needs operator approval).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "string",
+       "description": "The current case id"
+      },
+      "b": {
+       "type": "string",
+       "description": "The other existing case id"
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a",
+      "b"
+     ],
+     "additionalProperties": false
+    }
+   }
+  }
+ ],
+ "llm_as_a_judge_instructions": "Judge only the final assistant turn (the predicted tool calls) against the reference answer, given the input JSON and the system prompt's rules. Output 'good' if the prediction calls the same set of tools as the reference with equivalent arguments: the same case id, priority, phrase_id, question_id, lang, minutes, team and fields; an empty fields object counts the same as no fields, and the order of argument keys does not matter; free-text arguments (reason, text, summary) may be worded differently if they say the same thing and are grounded in the input. Output 'bad' if any of these holds: a tool is missing or extra compared with the reference; a different priority, question, phrase, team or check-in time; the priority is lowered below case.priority; more than one ask_victim or play_phrase; a victim-directed call (play_phrase, ask_victim, set_checkin) while quiet is true, autopilot is false, or on a report case; request_human is missing where the reference has it; any id, team or fact not in the input; any arrival time or ETA promised; or text instead of tool calls when the reference has calls. If the reference itself clearly breaks the system prompt's rules and the prediction follows them, output 'good'.",
+ "synthetic_data_generation_instructions": "Each example is ONE user message and ONE assistant turn. The user message is a single compact JSON object exactly in this shape: {\"event\":{\"type\":...,\"detail\":{...}},\"case\":{\"id\",\"channel\",\"priority\",\"needs_human\",\"autopilot\",\"owner\",\"state\",\"watch\":{\"mode\",\"body_state\",\"hr_bpm\",\"hr_trend\",\"still_min\",\"sos_active\",\"needs_attention\",\"proximity\",\"battery\",\"lang\"},\"facts\":{\"trapped\",\"injury\",\"others_present\",\"conscious\",\"distress\",\"lang\",\"needs_human\"},\"history\":[...],\"open_question\",\"questions_10min\",\"missed_checkins\",\"minutes_since_contact\",\"quiet\"},\"teams\":[{\"id\",\"status\",\"near\",\"simulated\"}],\"others\":{\"open_p1\",\"cases_total\"}}. Event types and their detail, exactly: snapshot_change {\"changed\":[...one or more of body_state, sos_active, needs_attention, proximity],\"from\":{...},\"to\":{...}}; answer {\"question_id\":one of ARE_YOU_OK, ARE_YOU_TRAPPED, ARE_YOU_HURT, CAN_YOU_MOVE, ANYONE_WITH_YOU, BREATHING_OK, MOVE_IF_HEAR,\"answer\":\"yes|no|unclear\",\"mode\":\"touch|wrist|voice|button|none\"}; sos, sos_cancel, fall, impact, still_long with detail {}; check {\"result\":\"ok|no_response\"}; facts {\"answer\",\"trapped\",\"injury\",\"others_present\",\"conscious\",\"distress\",\"lang\",\"needs_human\",\"model_version\"} (the Interpreter's reading of the victim's speech); report {\"people\":n,\"location_text\":...,\"conscious\":[...],\"injury\":[...],\"hazards\":[water|fire|gas|structural|electrical|other],\"needs\":[medical|cutting_tools|boat|lifting|more_people|other],\"urgency\":\"low|med|high\",\"mentions_watch\":null,\"needs_human\":bool,\"near_watches\":[...]}; checkin_due {\"missed_checkins\":n}; team_free {\"team\":\"2\"}; approval {\"tool\":\"brief_team|update_case|merge_reports\",\"status\":\"approved|declined|expired\"}; tool_failed {\"tool\":...,\"detail\":\"no_link|no_clip\"}; released {}. Case ids are 4 uppercase hex characters for watch cases (4DD0, 7A1C, B3E9), R-<n> for report cases, V<n> for virtual watches and S<n> for simulated victims (channel watch, report, virtual or sim). Watch mode is LINKED or BEACON; body_state is one of moving, still, still_long, fallen; hr_bpm 40-170 or null; hr_trend -1, 0 or 1; battery 0-100 or null; lang de, en, ar or null. history has 0 to 6 entries, newest last, each 'HH:MM <short text>' such as '14:02 ask ARE_YOU_HURT -> yes (wrist)', '14:03 play HELP_COMING', '14:05 sos', '14:06 check no_response', '14:07 brief team 2 (approved)', '14:08 request_human not responding'. Teams are 0 to 3 entries with ids '1', '2', '3' and status free, busy or offline; team '1' is usually simulated:true. The case must be consistent with the event and history (an answer event implies that question was open; minutes_since_contact grows with missed check-ins). The flood setting is the Ahr valley: water, collapsed basements, cut-off houses. The assistant turn contains only tool_calls in the system prompt's order, following every rule of the system prompt exactly, or the text NO_ACTION when no call is right. Free-text arguments are short, factual and copied from the input. The example ends after that single assistant turn: no tool results and no further turns. On an answer event, case.open_question is null (the command centre clears it when the answer arrives)."
+}
