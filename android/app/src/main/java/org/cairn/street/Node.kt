@@ -631,7 +631,7 @@ class Node(private val ctx: Context) {
         main.post { transcribeClip(id4, clipId, f) }
     }
 
-    data class VictimClip(val id4: String, val clipId: String, val file: File, val transcript: String?, val facts: VictimFacts?)
+    data class VictimClip(val id4: String, val clipId: String, val file: File, val transcript: String?, val facts: VictimFacts?, val ms: Long? = null)
     val lastVictimClip = MutableStateFlow<VictimClip?>(null)
 
     /**
@@ -673,9 +673,11 @@ class Node(private val ctx: Context) {
 
     private fun onVictimTranscript(id4: String, clipId: String, f: File, text: String) = scope.launch {
         val c = store.get(id4)
+        val t0 = System.currentTimeMillis()
         val facts = interpreter.victim(c?.lastAskQid, text, c?.lang)
-        lastVictimClip.value = VictimClip(id4, clipId, f, text, facts)
-        store.mutate(id4) { it.copy(facts = facts, lastAskAnswer = if (it.lastAskAnswer == null && facts.answer != "unclear") facts.answer else it.lastAskAnswer)
+        val ms = System.currentTimeMillis() - t0
+        lastVictimClip.value = VictimClip(id4, clipId, f, text, facts, ms)
+        store.mutate(id4) { it.copy(facts = facts, factsLatencyMs = ms, lastAskAnswer = if (it.lastAskAnswer == null && facts.answer != "unclear") facts.answer else it.lastAskAnswer)
             .withEvent("Victim", "“$text”", "interpreter") }
         cmd.send("facts", facts.toJson().let { JsonObject(it + mapOf("watch" to JsonPrimitive(id4), "speaker" to JsonPrimitive("victim"), "transcript" to JsonPrimitive(text))) })
         if (!cmd.state.value.connected) runLocal(id4, CoordEvent.Facts(facts))

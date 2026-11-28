@@ -70,7 +70,8 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
             SectionLabel("Facts")
             val f = c.facts
             if (f == null) Text("No facts yet.", color = C.dim, fontSize = 14.sp)
-            else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (f != null && f.source in setOf("model", "rule") && f.model_version != "rescuer-override") { InterpChip(f.source, c.factsLatencyMs, victimFactsLine(f)); Spacer(Modifier.height(6.dp)) }
+            if (f != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 factChips(f).forEach { (k, label) -> Chip(label, C.interpBg, C.interpText, Modifier.clickable { editKey = k }) }
                 Text("${f.source}/${f.model_version}", color = C.dim, fontSize = 11.sp)
             }
@@ -185,7 +186,7 @@ fun TalkScreen(node: Node, id: String, nav: NavController) {
                 Text("VICTIM CLIP · ${"%.1f".format(Wav.durationS(v.file))} s", color = C.dim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 TextButton({ Player.play(v.file) }) { Text("▶ play", color = C.talk) }
                 Text(v.transcript?.let { "“$it”" } ?: "transcribing…", color = C.text, fontSize = 15.sp)
-                v.facts?.let { f -> Text(factChips(f).joinToString(" · ") { it.second } + " · answer ${f.answer}", color = C.interpText, fontSize = 13.sp) }
+                v.facts?.let { f -> Spacer(Modifier.height(6.dp)); InterpChip(f.source, v.ms, victimFactsLine(f)) }
             }
         }
         last?.let { Text("Last sent: $it", color = C.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
@@ -223,12 +224,17 @@ fun ReportScreen(node: Node, nav: NavController) {
     var report by remember { mutableStateOf<RescuerReport?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var holding by remember { mutableStateOf(false) }
+    var reportMs by remember { mutableStateOf<Long?>(null) }
     val pieces = remember { mutableListOf<String>() }
     DisposableEffect(Unit) { onDispose { node.speech.stop(); node.setMic(false) } }
     val scope = rememberCoroutineScope()
     fun finish(t: String) {
         text = t; phase = "thinking"
-        scope.launch { report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { node.interpreter.rescuer(t) }; phase = "confirm" }
+        scope.launch {
+            val t0 = System.currentTimeMillis()
+            report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { node.interpreter.rescuer(t) }
+            reportMs = System.currentTimeMillis() - t0; phase = "confirm"
+        }
     }
     Screen(if (phase == "confirm") "Confirm report" else "Report", if (phase == "confirm") "Tap a fact to fix it" else "Say what you see", cmd, hs, onBack = { nav.popBackStack() }, bottom = {
         if (phase == "confirm") {
@@ -274,6 +280,7 @@ fun ReportScreen(node: Node, nav: NavController) {
         } else report?.let { r ->
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("“$text”", color = C.dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                InterpChip(r.source, reportMs, reportFactsLine(r))
                 SectionLabel("Facts found")
                 val rows = listOf("People" to "${r.people}", "Location" to (r.location_text ?: "–"), "Conscious" to r.conscious.joinToString().ifEmpty { "–" },
                     "Injury" to r.injury.joinToString().ifEmpty { "–" }, "Hazards" to r.hazards.joinToString().ifEmpty { "–" },
