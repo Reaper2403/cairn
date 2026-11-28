@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import config, executor, scheduler
-from .coordinator import Coordinator
+from .coordinator import Coordinator, model_display
 from .protocol import Dedup, Orderer, Outbox, ack, envelope, parse_evt
 from .rules import watch_state
 from .store import EventLog, Store, new_id
@@ -84,6 +84,7 @@ class Hub:
         self.globalsvc = GlobalSvc(self)
         await self.coordinator.refresh_model_version()
         self.bg.append(asyncio.create_task(scheduler.run(self)))
+        self.bg.append(asyncio.create_task(self.coordinator.model_loop()))
         self.bg.append(asyncio.create_task(self._dash_loop()))
         self.bg.append(asyncio.create_task(self.globalsvc.run()))
         self.bg.append(asyncio.create_task(self.hqlink.run()))
@@ -496,7 +497,7 @@ class Hub:
         victim = [c for c in calls if c["name"] in ("play_phrase", "ask_victim") and c["verdict"] == "ok"]
         rescuer = [c for c in calls if c["name"] in ("brief_team", "request_human") and c["verdict"] == "ok"]
         self.buddy_add({"saw": saw(d), "checks": checks(d), "model_version": d.get("model_version"), "ts": d["ts"], "case": case["case_id"], "channel": case.get("channel"), "event": ev.get("type"),
-                        "detail": ev.get("detail"), "source": d["source"], "fallback_reason": d.get("fallback_reason"),
+                        "detail": ev.get("detail"), "source": d["source"], "fallback_reason": d.get("fallback_reason"), "model_rejected": d.get("model_rejected") or [],
                         "latency_ms": d["latency_ms"], "calls": calls, "victim": victim, "rescuer": rescuer,
                         "reason": case.get("reason")})
         if self.globalsvc:
@@ -565,7 +566,8 @@ class Hub:
                 "teams": [{**t, "task": self.store.get("task", t.get("task_id")) if t.get("task_id") else None} for t in self.store.all("team")],
                 "buddy": self.buddy[-40:], "notes": self.notes[-10:],
                 "links": list(self.links), "model": {"ok": self.coordinator.model_ok, "version": self.coordinator.model_version,
-                                                     "enabled": self.coordinator.use_model, "prompt": self.coordinator.prompt_source},
+                                                     "enabled": self.coordinator.use_model,
+                                                     "display": model_display(self.coordinator.model_version, self.coordinator.model_ok and self.coordinator.use_model), "prompt": self.coordinator.prompt_source},
                 "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
                 "judges": self.store.all("judge"),
                 "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"],

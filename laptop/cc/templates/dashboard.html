@@ -17,13 +17,36 @@ button.yes{border-color:var(--p3);color:var(--p3)}button.no{color:var(--fg2)}but
 #top .brand{font-weight:700;font-size:15px}
 #exercise{background:var(--p2);color:#000;font-weight:700;padding:1px 8px;display:none}
 #clock{font-size:18px;font-weight:600;margin-left:auto}
-#hero{display:flex;gap:18px;align-items:center;padding:7px 14px;background:linear-gradient(90deg,rgba(90,200,140,.14),transparent);border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap}
-#hero.rules{background:linear-gradient(90deg,rgba(230,180,60,.16),transparent)}
-#hero .h1{font-size:15px;font-weight:700;color:var(--fg)}#hero .dotl{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4fd18b;margin-right:6px}
-#hero.rules .dotl{background:var(--p2)}#hero .st b{color:var(--fg);font-size:15px}
-.rc{border-bottom:1px dashed #2f2f2f;padding:6px 0;font-size:12.5px;color:var(--fg2)}.rc .rh{color:var(--fg)}.rc .k{display:inline-block;min-width:62px;color:var(--fg2)}
-.rc .src{font-size:11px;padding:0 5px;border-radius:3px;background:#1f3a2c;color:#4fd18b}.rc .src.rule{background:#3a321a;color:var(--p2)}
-.rc .ok{color:#4fd18b}.feed .rc div{border:0;padding:1px 0;font-size:12.5px}
+/* AI status in the top strip */
+#ai{display:flex;align-items:center;gap:8px;color:var(--fg)}
+.sdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--p3);flex:none}.sdot.test,.sdot.rules{background:var(--p2)}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+/* hero: local Coordinator */
+#hero{flex:1}#hero .hbody{padding:16px;display:flex;flex-direction:column;gap:16px;min-height:0;flex:1;overflow:auto}
+#hero .h1{font-size:20px;font-weight:600;line-height:1.3;display:flex;align-items:center;gap:8px}#hero .h1 .sdot{width:10px;height:10px}
+#hero .sub{color:var(--fg2);margin-top:4px}
+#hero .testnote{margin-top:8px;padding:8px;border-left:3px solid var(--p2);background:var(--s2);color:var(--fg2);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kpi{background:var(--s2);border:1px solid var(--border);padding:12px 16px}
+.kpi .v{font-size:32px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;margin-top:4px}.kpi .v small{font-size:16px;color:var(--fg2);font-weight:400}
+.kpi .d{font-size:12px;color:var(--muted);margin-top:4px}.kpi .v.bad{color:var(--p1)}.kpi .v.wait{color:var(--p2)}
+.rows{border-top:1px solid var(--border)}
+.row{display:grid;grid-template-columns:48px 56px 1fr auto 48px;gap:8px;align-items:baseline;padding:8px;border-bottom:1px solid var(--border);cursor:pointer}
+.row:hover{background:var(--s2)}.row.open{background:var(--s2)}
+.row .t{color:var(--muted);font-variant-numeric:tabular-nums}.row .c{font-weight:600}.row .lat{text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.row .s{min-width:0}.row .net{display:block;font-size:12px;color:var(--p2);margin-top:2px}.row.quiet .s{color:var(--muted)}
+.row .s .blk{color:var(--p1)}.row .s .ask{color:var(--p2)}
+.chips2{display:flex;gap:4px;white-space:nowrap}
+.chip{font-size:11px;padding:1px 6px;border:1px solid var(--border);border-radius:2px;color:var(--fg2)}
+.chip.ok2{color:var(--p2);border-color:var(--p2)}.chip.rul{color:var(--p2)}.chip.mod{color:var(--p3)}.chip.hq{color:#5aa9e6;border-color:#5aa9e6}
+.xp{grid-column:3/-1;display:grid;grid-template-columns:96px 1fr;gap:4px 16px;padding:8px 0 4px;font-size:13px;cursor:default}
+.xp .k{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;padding-top:2px}.xp .vv{color:var(--fg2)}.xp .vv b{color:var(--fg);font-weight:600}
+/* slim hero once a victim is open */
+#hero.slim{flex:none}#hero.slim .hbody{display:none}
+#slim{display:none;align-items:center;gap:16px;padding:8px 12px;font-size:13px;color:var(--fg2);white-space:nowrap;overflow:hidden}#hero.slim #slim{display:flex}
+#slim b{color:var(--fg);font-variant-numeric:tabular-nums}#slim .nm{color:var(--fg);font-weight:600;display:flex;align-items:center;gap:8px}#slim button{margin-left:auto}
+.by{font-size:12px;color:var(--muted);margin:2px 0 6px}.by b{color:var(--fg2);font-weight:600}
+.ok{color:var(--p3)}
 /* columns */
 main{flex:1;display:grid;grid-template-columns:35% 40% 25%;gap:8px;padding:8px;min-height:0}
 .col{display:flex;flex-direction:column;gap:8px;min-height:0}
@@ -76,21 +99,21 @@ details .scroll{max-height:240px}
 <body>
 <div id="top">
   <span class="brand">CAIRN · <span id="post">Post Sinzig (cc-5)</span></span>
-  <span id="exercise">EXERCISE – simulated victims</span>
+  <span id="ai"><span class="sdot rules"></span><span id="ai-name">Local AI: –</span></span>
   <span id="hq" class="muted">HQ link: –</span>
-  <span id="ai" class="muted">AI: –</span>
+  <span id="exercise">EXERCISE – simulated victims</span>
   <span id="clock" class="num">--:--</span>
 </div>
-<div id="hero"><span class="h1"><span class="dotl"></span><span id="h-title">Local AI · CAIRN Coordinator</span></span><span id="h-sub" class="muted"></span>
-  <span class="st">decisions (10 min) <b id="h-d10">0</b></span><span class="st">median latency <b id="h-lat">–</b></span>
-  <span class="st">total <b id="h-dt">0</b> · blocked by checker <b id="h-rej">0</b> · approved by you <b id="h-ap">0</b></span></div>
 <main>
   <div class="col"><div class="card" style="flex:1"><h2><span>Victims · most dangerous first</span><span id="vcount" class="muted"></span></h2><div class="scroll" id="victims"></div></div></div>
-  <div class="col"><div class="card" style="flex:1" id="detail"><div class="scroll"><span class="muted">Select a victim on the left.</span></div></div></div>
   <div class="col">
-    <div class="card" style="flex:1.3"><h2><span>Decide now</span><span id="dcount"></span></h2><div class="scroll" id="decide"></div></div>
-    <div class="card" style="flex:.7"><h2>Teams</h2><div class="scroll" id="teams"></div></div>
-    <div class="card" style="flex:1"><h2>AI decisions · what it saw, did, checked</h2><div class="scroll feed" id="feed"></div></div>
+    <div class="card" id="hero"><div id="slim"></div><div class="hbody"><div id="h-head"></div><div class="kpis" id="h-kpis"></div>
+      <div><div class="lbl" style="margin-bottom:8px">What the AI is doing now</div><div class="rows" id="h-rows"></div></div></div></div>
+    <div class="card" style="flex:1;display:none" id="detail"></div>
+  </div>
+  <div class="col">
+    <div class="card" style="flex:1.4"><h2><span>Decide now</span><span id="dcount"></span></h2><div class="scroll" id="decide"></div></div>
+    <div class="card" style="flex:.6"><h2>Teams</h2><div class="scroll" id="teams"></div></div>
   </div>
 </main>
 <footer>
@@ -108,7 +131,7 @@ const P={HELP_COMING:"Help is coming",STAY_STILL:"Stay where you are",MOVE_IF_HE
 const PRIO={1:"Life-threatening (P1)",2:"Urgent (P2)",3:"Stable (P3)"};
 const REASON={"SOS, not yet contacted":"SOS – not reached yet","not responding":"Not responding","vitals":"Heart rate / fall","still / unanswered":"Not moving or not answering","urgent report":"Urgent report from a rescuer","trapped":"Trapped","SOS, answering":"SOS – answering","not breathing normally":"Not breathing normally","reached by team":"Reached by team"};
 const ANS={yes:"Yes",no:"No",unclear:"Unclear"};
-let S=null,sel=null,ws,lastHtml={},hidden=new Set(),optimisticBusy={},undoTimer=null,undoFn=null,spoken=new Set();
+let openRow=null,S=null,sel=null,ws,lastHtml={},hidden=new Set(),optimisticBusy={},undoTimer=null,undoFn=null,spoken=new Set();
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const hm=ts=>ts?new Date(ts*1000).toTimeString().slice(0,5):"–";
@@ -171,12 +194,7 @@ function render(){if(!S)return;const g=S.global||{};
   $('exercise').style.display=S.sim.running||S.cases.some(c=>c.channel==="sim")?"inline":"none";
   $('clock').textContent=hm(S.now);if(S.post)$('post').textContent=`Post ${S.post.name} (${S.post.site})`;
   $('hq').textContent=g.uplink?`HQ link: on – sent ${g.synced_total||0} reports`:`HQ link: off – ${S.hq_queue} reports waiting`;
-  $('ai').innerHTML=S.model.ok?`AI: <b>Coordinator ${esc((S.model.version||"").replace(/\.gguf$/,""))}</b>`:"AI: standard rules (safe)";
-  {const co=S.coord||{},on=S.model.ok;$('hero').className=on?"":"rules";
-   $('h-title').textContent=on?`Local AI · CAIRN Coordinator ${(S.model.version||"").replace(/\.gguf$/,"")}`:"Local AI · CAIRN Coordinator – model loading / unavailable";
-   $('h-sub').textContent=on?"running offline on this laptop · every action checked before it runs":"using standard rules (safe) · every action still checked before it runs";
-   $('h-d10').textContent=co.decisions_10min??0;$('h-lat').textContent=co.latency_ms!=null?(co.latency_ms/1000).toFixed(1)+" s":"–";
-   $('h-dt').textContent=co.decisions??0;$('h-rej').textContent=co.rejections??0;$('h-ap').textContent=co.human_approvals??0;}
+  renderAIStatus();
   // victims
   $('vcount').textContent=S.cases.length+" total";
   set('victims',S.cases.map(c=>{const lc=lastContact(c),t=c.team?`<span class="team">Team ${c.team}${c.state==="reached"?" · reached":""}</span>`:"";
@@ -188,17 +206,7 @@ function render(){if(!S)return;const g=S.global||{};
       <div class="r"><span class="${lc.hot?"hot":""}">${lc.txt}</span>${ignored?'<br><span class="hot">no one on it</span>':""}<br>${c.autopilot?"AI talking":'<b>You talking</b>'}</div></div>`;}).join("")||'<span class="muted">No victims located yet.</span>');
   renderDetail();renderDecide();
   set('teams',S.teams.map(t=>{const st=teamStatus(t);return `<div class="tm"><b>Team ${esc(t.team_id)}</b>${t.simulated?'<span class="tag">SIM</span>':""} – <span class="${st.cls}">${esc(st.txt)}</span>${t.task&&t.status==="busy"?`<div class="muted">${esc(t.task.brief)}</div>`:""}</div>`;}).join(""));
-  // AI did feed
-  const lines=[];const AUT={A0:"done automatically",A1:"done, you were told",A2:"needs your OK"};
-  for(const b of S.buddy.slice().reverse().slice(0,25)){const cs=caseById(b.case);const calls=b.calls||[];
-    const did=calls.map(c=>{const ok=c.verdict==="ok"||c.verdict==="executed on phone";return `<div>· ${esc(plainCall(c,cs))} <span class="muted">[${ok?(AUT[c.autonomy]||"phone"):'<span class="rej">blocked: '+esc(String(c.verdict).replace("rejected:",""))+"</span>"}]</span></div>`;}).join("")||'<div>· no action needed</div>';
-    lines.push({ts:b.ts,l:`<div class="rc"><div class="rh">${hm(b.ts)} <b>${esc(b.case)}</b> <span class="src ${b.source==="model"?"":"rule"}">${b.source==="model"?"local model":"standard rules"}</span>${b.source==="model"&&b.latency_ms!=null?` <span class="muted">${(b.latency_ms/1000).toFixed(1)} s</span>`:""}</div>
-      <div><span class="k">Saw</span>${esc(b.saw||b.event)}</div><div><span class="k">Did</span></div>${did}<div><span class="k">Checked</span><span class="ok">✓</span> ${esc((b.checks||[]).join(" · "))}</div></div>`});}
-  for(const r of (S.hq&&S.hq.requests)||[]){if(r.status==="pending")continue;const who=r.by||"operator";
-    const what=r.status==="declined"?`declined (${esc(r.reason||"")}) by ${esc(who)}`:r.kind==="team"?`Team ${esc(r.team)} briefed (approved by ${esc(who)})${r.status==="done"?" · done":""}`:r.kind==="priority"?`priority raised (approved by ${esc(who)})`:`acknowledged by ${esc(who)}`;
-    lines.push({ts:r.ts,l:`<div class="rc">${hm(r.ts)} <span class="tag hq">HQ</span> HQ request → ${what}</div>`});}
-  const L=lines.sort((a,b)=>(b.ts||0)-(a.ts||0));
-  set('feed',L.map(x=>x.l).join("")||'<span class="muted">Nothing yet.</span>');
+  renderHero();
   // audit
   set('audit',S.buddy.slice().reverse().map(b=>`<div class="log">${hm(b.ts)} <b>${esc(b.case)}</b> · ${b.event==="snapshot_change"?"watch update":esc(b.event)} · ${b.source==="model"?"AI model":"standard rules"} → ${(b.calls||[]).map(c=>`<span class="${c.verdict==="ok"||c.verdict==="executed on phone"?"":"rej"}">${esc(plainCall(c,caseById(b.case)))} [${c.autonomy==="A0"?"done automatically":c.autonomy==="A1"?"you were told":c.autonomy==="A2"?"needs your OK":"phone"}${c.verdict!=="ok"&&c.verdict!=="executed on phone"?", blocked: "+esc(c.verdict.replace("rejected:","")):""}]</span>`).join("; ")||"no action"}</div>`).join("")||'<span class="muted">empty</span>');
   // HQ
@@ -214,7 +222,8 @@ function render(){if(!S)return;const g=S.global||{};
   S.buddy.forEach(b=>{const k=b.ts+b.case+b.event;if(spoken.has(k))return;spoken.add(k);});
 }
 function renderDetail(){const c=caseById(sel);const d=$('detail');
-  if(!c){set('detail','<div class="scroll"><span class="muted">Select a victim on the left.</span></div>');return;}
+  $('hero').classList.toggle('slim',!!c);d.style.display=c?"flex":"none";
+  if(!c){set('detail','');return;}
   const lc=lastContact(c);
   const head=`<div class="head"><span class="id">${esc(c.id)}</span>${chanTag(c)} <span class="prio p${c.priority}">${PRIO[c.priority]}</span> · ${esc(plainReason(c.reason))}
     <div class="muted">${esc(c.place||"")} ${c.team?`· <span class="team">Team ${c.team} ${c.state==="reached"?"reached victim":c.state==="closed"?"– case closed":"on the way"}</span>`:""} · <span class="${lc.hot?"hot":""}">${lc.txt}</span>${c.open_question?` · waiting for answer to “${esc(Q[c.open_question.qid]||c.open_question.qid)}”`:""}</div></div>`;
@@ -232,7 +241,7 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
   const jr=(c.journey||[]).length?`<div class="muted" style="padding:6px 12px 0">Journey · phone → post → HQ</div><div class="jr">${c.journey.map(j=>`<div class="${j.step==="hq_request"||j.hq_id?"hqs":""}">${hm(j.ts)} <b>${STEP[j.step]||j.step}</b> · ${esc(j.by)}${j.text?" – "+esc(j.text):""}</div>`).join("")}</div>`:"";
   const ftm=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
   const send=!c.team&&c.state==="open"&&ftm.length?`<div style="padding:4px 12px">${ftm.map(t=>`<button data-send="${c.id}" data-team="${t.team_id}">Send Team ${esc(t.team_id)}…</button>`).join(" ")}</div>`:"";
-  const html=`<h2><span>${esc(c.label||c.id)}</span><button class="no" data-act="close" title="Only when the victim is safe">Close case…</button></h2><div class="scroll">${head}${send}${facts}${jr}<div class="muted" style="padding:6px 12px 0">What happened (newest first)</div>${tl}</div>${talk}`;
+  const html=`<h2><span>${esc(c.label||c.id)}</span><span><button class="no" data-act="close" title="Only when the victim is safe">Close case…</button> <button data-act="overview" title="Back to the AI overview">×</button></span></h2><div class="scroll">${head}${send}${facts}${jr}<div class="muted" style="padding:6px 12px 0">What happened (newest first)</div>${tl}</div>${talk}`;
   set('detail',html);}
 function hqCards(){const reqs=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pending"&&!hidden.has(r.hq_id));
   const free=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
@@ -245,13 +254,13 @@ function hqCards(){const reqs=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pe
 function renderDecide(){const cards=[];
   for(const a of S.approvals){if(hidden.has(a.approval_id))continue;const c=caseById(a.case_id)||{};const x=a.call.arguments;
     if(a.call.name==="brief_team"){const tm=teamOf(x.team);if(!tm||tm.status!=="free"||optimisticBusy[x.team])continue;const hr=c.watch&&c.watch.hr_bpm?`, HR ${c.watch.hr_bpm}`:"";
-      cards.push({alarm:c.priority===1,html:`<div class="what">Send Team ${esc(x.team)} to ${esc(a.case_id)} (${esc(plainReason(c.reason))}${hr})?</div><div class="eff">“${esc(x.text)}”. Team ${esc(x.team)} gets this on its phone.</div>${a.saw?`<div class="eff"><b>${a.source==="model"?"Local model":"Standard rules"}</b> saw: ${esc(a.saw)} · <span class="ok">✓ team free, no ETA promise</span></div>`:""}`,id:a.approval_id,team:x.team,cid:a.case_id,undo:true});}
-    else if(a.call.name==="update_case")cards.push({html:`<div class="what">Lower ${esc(a.case_id)} to ${PRIO[x.priority]}?</div><div class="eff">${esc(plainReason(x.reason))}. It moves down the list.</div>`,id:a.approval_id,cid:a.case_id});
-    else if(a.call.name==="merge_reports")cards.push({html:`<div class="what">Is ${esc(x.b)} the same victim as ${esc(x.a)}?</div><div class="eff">Approve merges the two into one case.</div>`,id:a.approval_id,cid:a.case_id});}
+      cards.push({alarm:c.priority===1,html:`<div class="what">Send Team ${esc(x.team)} to ${esc(a.case_id)} (${esc(plainReason(c.reason))}${hr})?</div><div class="eff">“${esc(x.text)}”. Team ${esc(x.team)} gets this on its phone.</div><div class="by">Proposed by: <b>${a.source==="model"?"local model":"safety rule"}</b>${a.saw?` · saw: ${esc(a.saw)}`:""} · <span class="ok">✓ team free, no ETA promise</span></div>`,id:a.approval_id,team:x.team,cid:a.case_id,undo:true});}
+    else if(a.call.name==="update_case")cards.push({html:`<div class="what">Lower ${esc(a.case_id)} to ${PRIO[x.priority]}?</div><div class="eff">${esc(plainReason(x.reason))}. It moves down the list.</div>${byLine(a.source)}`,id:a.approval_id,cid:a.case_id});
+    else if(a.call.name==="merge_reports")cards.push({html:`<div class="what">Is ${esc(x.b)} the same victim as ${esc(x.a)}?</div><div class="eff">Approve merges the two into one case.</div>${byLine(a.source)}`,id:a.approval_id,cid:a.case_id});}
   const seen=new Set(cards.map(c=>c.cid));
   for(const al of S.alerts){if(seen.has(al.case_id))continue;seen.add(al.case_id);const c=caseById(al.case_id);if(!c)continue;
     const ft=S.teams.find(t=>t.status==="free"&&!optimisticBusy[t.team_id]);const canSend=c.priority===1&&!c.team&&ft;
-    cards.push({alarm:c.priority===1,html:`<div class="what">${esc(al.case_id)}: ${esc(plainReason(al.reason))}</div><div class="eff">${canSend?`Send Team ${esc(ft.team_id)} to ${esc(al.case_id)}?`:"The AI flagged this for you. Open it, or mark it as seen."}</div>`,alert:al.alert_id,cid:al.case_id,send:canSend?ft.team_id:null});}
+    cards.push({alarm:c.priority===1,html:`<div class="what">${esc(al.case_id)}: ${esc(plainReason(al.reason))}</div><div class="eff">${canSend?`Send Team ${esc(ft.team_id)} to ${esc(al.case_id)}?`:"Flagged for you. Open it, or mark it as seen."}</div><div class="by">${canSend?`Proposed by: <b>safety rule</b> (P1, no team on it, Team ${esc(ft.team_id)} free)`:`Flagged by: <b>${alertBy(al)}</b>`}</div>`,alert:al.alert_id,cid:al.case_id,send:canSend?ft.team_id:null});}
   for(const c of S.cases){if(c.taken_s!=null&&c.taken_s+(S.now-S.t0)>=300)cards.unshift({html:`<div class="what">Still talking to ${esc(c.id)}?</div><div class="eff">No input from you for ${mins(c.taken_s+(S.now-S.t0))} min.</div>`,nudge:c.id,cid:c.id});}
   const free=S.teams.some(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
   const offerable=a=>{const tm=teamOf(a.call.arguments.team);return a.call.name==="brief_team"&&!hidden.has(a.approval_id)&&tm&&tm.status==="free"&&!optimisticBusy[a.call.arguments.team];};
@@ -260,8 +269,87 @@ function renderDecide(){const cards=[];
   const nh=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pending"&&!hidden.has(r.hq_id)).length;
   $('dcount').innerHTML=cards.length+nh?`<span class="hot">${cards.length+nh}</span>`:"";
   set('decide',hqCards()+wait+cards.map(k=>`<div class="dec ${k.alarm?"alarm":""}">${k.html}${k.nudge?`<button class="yes" data-giveback="${k.nudge}">Give back to AI</button> <button data-touch="${k.nudge}">Still talking</button>`:k.alert?`${k.send?`<button class="yes" data-send="${k.cid}" data-team="${k.send}">Approve – send Team ${esc(k.send)}</button> `:""}<button data-open="${k.cid}">Open</button> <button class="no" data-seen="${k.alert}">Seen</button>`:`<button class="yes" data-yes="${k.id}" data-team="${k.team||""}" data-cid="${k.cid}">Approve</button> <button class="no" data-no="${k.id}">Decline</button>`}</div>`).join("")||(wait?"":'<span class="muted">Nothing waiting for you.</span>'));}
+
+/* ---- local Coordinator hero ---- */
+const RULE={eta:"no arrival-time promises",team_not_free:"only a free team",no_team_assigned:"no “help is coming” before a team is assigned",question_rate:"question limit per minute",question_open:"one question at a time",phrase_rate:"phrase limit per minute",quiet:"victim asked for quiet",autopilot_off:"you are talking to this victim",owner_set:"a rescuer owns this case",not_released:"not handed back yet",wrong_lang:"victim's language",unknown_team:"team must exist",wrong_id:"case id must match",unknown_case:"case must exist",report_channel:"a report can't be spoken to",unknown_tool:"known actions only"};
+const ruleTxt=v=>{const k=String(v||"").replace("rejected:","");return RULE[k.split(":")[0]]||k.replace(/_/g," ");};
+const okCall=c=>c.verdict==="ok"||c.verdict==="executed on phone";
+const isBase=()=>/^Base /.test((S.model||{}).display||"");
+const modelName=()=>(S.model&&S.model.display)||"Standard rules (safe)";
+const dotCls=()=>!S.model.ok?"rules":isBase()?"test":"";
+function byLine(src){return `<div class="by">Proposed by: <b>${src==="model"?"local model":"safety rule"}</b></div>`;}
+function alertBy(al){if(al.kind==="stopped_responding")return "safety rule (stopped responding)";
+  const b=S.buddy.slice().reverse().find(b=>b.case===al.case_id&&(b.calls||[]).some(c=>okCall(c)&&(c.name==="request_human"||c.name==="update_case")));
+  return b?(b.source==="model"?"local model":"safety rule"):"safety rule";}
+function act(c,cid){const a=c.args||c.arguments||{};switch(c.name){
+  case"ask_victim":return `Asked ${cid} “${Q[a.question_id]||a.question_id}”`;
+  case"play_phrase":return `Told ${cid} “${P[a.phrase_id]||a.phrase_id}”`;
+  case"set_checkin":return `Will check ${cid} again in ${a.minutes} min`;
+  case"update_case":return `Marked ${cid} P${a.priority}${a.reason?" – "+plainReason(a.reason):""}`;
+  case"request_human":return `Flagged ${cid} for you: ${plainReason(a.reason)}`;
+  case"brief_team":return `Proposed: send Team ${a.team} to ${cid}`;
+  case"resume_autopilot":return `Took ${cid} back on autopilot`;
+  case"merge_reports":return `Proposed: ${a.b} is the same victim as ${a.a}`;default:return c.name;}}
+const lc1=s=>s.charAt(0).toLowerCase()+s.slice(1);
+const AUTC={A0:["auto",""],A1:["told you",""],A2:["needs OK","ok2"]};
+/* who proposes the pending send-team for a case (safety-net check: did the model miss it?) */
+function ruleSendFor(cid){const c=caseById(cid);if(!c)return null;
+  const ap=S.approvals.find(a=>a.case_id===cid&&a.call.name==="brief_team"&&a.status==="pending");if(ap)return ap.source==="rule"?ap.call.arguments.team:null;
+  const al=S.alerts.find(a=>a.case_id===cid);const ft=S.teams.find(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  return al&&c.priority===1&&!c.team&&c.state==="open"&&ft?ft.team_id:null;}
+function heroRows(){const B=S.buddy.slice().reverse();const out=[];const net=new Set();
+  for(const b of B){const calls=b.calls||[],ok=calls.filter(okCall),blk=[...calls.filter(c=>!okCall(c)),...(b.model_rejected||[])];
+    const key=b.ts+"|"+b.case+"|"+b.event;
+    if(!ok.length&&!blk.length){const prev=out[out.length-1];
+      if(prev&&prev.quiet&&prev.case===b.case){prev.n++;prev.since=b.ts;prev.items.push(b);continue;}
+      out.push({quiet:true,case:b.case,n:1,ts:b.ts,since:b.ts,items:[b],key,b});continue;}
+    out.push({case:b.case,ts:b.ts,key,b,ok,blk});}
+  // safety-net note on the newest model decision of each case where a rule proposes the team the model didn't
+  for(const r of out){if(net.has(r.case))continue;net.add(r.case);const t=ruleSendFor(r.case);
+    if(t&&r.b.source==="model"&&!(r.ok||[]).some(c=>c.name==="brief_team"))r.net=`Safety rule added: send Team ${t} (model didn't)`;}
+  for(const q of (S.hq&&S.hq.requests)||[]){if(q.status==="pending")continue;const who=q.by||"operator";
+    const what=q.status==="declined"?`HQ request declined (${q.reason||""}) by ${who}`:q.kind==="team"?`HQ request: Team ${q.team} briefed (approved by ${who})${q.status==="done"?" · done":""}`:q.kind==="priority"?`HQ request: priority raised (approved by ${who})`:`HQ request acknowledged by ${who}`;
+    out.push({case:"HQ",ts:q.ts,key:"hq|"+q.hq_id,b:{source:"hq"},hq:what});}
+  return out.sort((a,b)=>(b.ts||0)-(a.ts||0));}
+function rowHtml(r){const b=r.b,cid=esc(r.case),open=openRow===r.key;
+  const src=b.source==="model"?'<span class="chip mod">model</span>':b.source==="hq"?'<span class="chip hq">HQ</span>':'<span class="chip rul">rules</span>';
+  const lat=b.source==="model"&&b.latency_ms!=null?(b.latency_ms/1000).toFixed(1)+" s":"";
+  let sent,aut="";
+  if(r.hq){sent=esc(r.hq);}
+  else if(r.quiet){sent=r.n>1?`checked ${r.n}× since ${hm(r.since)} · no change`:"checked · no action needed";}
+  else{const parts=r.ok.map(c=>esc(act(c,r.case))+(c.autonomy==="A2"?' <span class="ask">— needs your OK</span>':""));
+    const bl=r.blk.map(c=>`<span class="blk">Blocked: tried to ${esc(lc1(act(c,r.case)))} (rule: ${esc(ruleTxt(c.verdict))})</span>`);
+    const all=[...bl,...parts];sent=all.slice(0,2).join(" · ")+(all.length>2?` <span class="muted">+${all.length-2} more</span>`:"");
+    if(b.model_rejected&&b.model_rejected.length&&parts.length)sent+=`<span class="net">Safety rule took over: ${parts.length} action${parts.length>1?"s":""} from the standard rules</span>`;
+    const lvl=["A2","A1","A0"].find(l=>r.ok.some(c=>c.autonomy===l));if(lvl)aut=`<span class="chip ${AUTC[lvl][1]}">${AUTC[lvl][0]}</span>`;else if(r.ok.length)aut='<span class="chip">on phone</span>';}
+  if(r.net)sent+=`<span class="net">${esc(r.net)}</span>`;
+  let xp="";
+  if(open&&!r.hq){const its=r.quiet?r.items:[b];
+    xp=`<div class="xp">${its.slice(0,6).map((x,i)=>`${r.quiet&&its.length>1?`<div class="k">${hm(x.ts)}</div><div class="vv">${esc(x.saw||x.event)}</div>`:`
+      <div class="k">Saw</div><div class="vv">${esc(x.saw||x.event)}</div>
+      <div class="k">Did</div><div class="vv">${(x.calls||[]).map(c=>`${okCall(c)?"":'<span class="rej">blocked · </span>'}${esc(act(c,x.case))}${c.autonomy?` <span class="muted">(${AUTC[c.autonomy]?AUTC[c.autonomy][0]:c.autonomy})</span>`:""}`).join("<br>")||"no action needed"}</div>
+      ${(x.model_rejected||[]).length?`<div class="k">Model tried</div><div class="vv">${x.model_rejected.map(c=>`${esc(act(c,x.case))} <span class="rej">blocked: ${esc(ruleTxt(c.verdict))}</span>`).join("<br>")}</div>`:""}
+      <div class="k">Checked</div><div class="vv"><span class="ok">✓</span> ${esc((x.checks||[]).join(" · "))}</div>
+      <div class="k">Decided by</div><div class="vv"><b>${x.source==="model"?"local model":"standard rules"}</b> ${esc(x.model_version||"")}${x.fallback_reason?` · rules because: ${esc(x.fallback_reason)}`:""}${x.source==="model"&&x.latency_ms!=null?` · ${(x.latency_ms/1000).toFixed(1)} s`:""}</div>`}`).join("")}</div>`;}
+  return `<div class="row ${r.quiet?"quiet":""} ${open?"open":""}" data-row="${esc(r.key)}"><span class="t">${hm(r.ts)}</span><span class="c">${cid}</span><span class="s">${sent}</span><span class="chips2">${aut}${src}</span><span class="lat">${lat}</span>${xp}</div>`;}
+function renderAIStatus(){const nm=modelName();
+  $('ai').innerHTML=`<span class="sdot ${dotCls()}"></span><span>Local AI: <b>${esc(nm)}</b></span>`;}
+function renderHero(){const co=S.coord||{},nm=modelName(),on=S.model.ok;
+  const lat=co.latency_ms!=null?(co.latency_ms/1000).toFixed(1):"–";const pend=S.approvals.length;
+  set('slim',`<span class="nm"><span class="sdot ${dotCls()}"></span>Local AI · ${esc(nm)}</span><span><b>${co.decisions_10min??0}</b> decisions (10 min)</span><span><b>${lat}${co.latency_ms!=null?" s":""}</b> median</span><span><b>${co.rejections??0}</b> blocked</span><span><b>${co.human_approvals??0}</b> approved by you</span><button data-act="overview">AI overview</button>`);
+  set('h-head',`<div class="lbl">Coordinator · decides for every victim, every event</div><div class="h1"><span class="sdot ${dotCls()}"></span>Local AI · ${esc(nm)} · ${on?"offline on this laptop":"model not answering"}</div>
+    <div class="sub">Every action checked before it runs · you approve anything risky</div>
+    ${!on?'<div class="testnote">The model is not answering, so the standard safety rules decide. Every action is still checked.</div>':isBase()?'<div class="testnote">Test model: not trained on CAIRN yet. The safety rules still check every action and add what it misses.</div>':""}`);
+  const tile=(l,v,d,cls="")=>`<div class="kpi"><div class="lbl">${l}</div><div class="v ${cls}">${v}</div><div class="d">${d}</div></div>`;
+  set('h-kpis',tile("Decisions · 10 min",co.decisions_10min??0,`${co.model_10min??0} by the model · ${(co.decisions_10min??0)-(co.model_10min??0)} by rules`)+
+    tile("Median latency",co.latency_ms!=null?`${lat}<small> s</small>`:"–","model calls, last 10 min")+
+    tile("Blocked by the checker",co.rejections??0,`of ${co.decisions??0} decisions total`,co.rejections?"bad":"")+
+    tile("Approved by you",co.human_approvals??0,pend?`${pend} waiting for your OK`:"nothing waiting",pend?"wait":""));
+  const rows=heroRows().slice(0,6);
+  set('h-rows',rows.map(rowHtml).join("")||'<div class="muted" style="padding:8px">No decisions yet. Start the exercise in Setup or wait for a victim.</div>');}
 /* events */
-document.addEventListener('click',e=>{const t=e.target.closest('[data-send],[data-giveback],[data-touch],[data-hqa],[data-hqd],[data-id],[data-yes],[data-no],[data-seen],[data-open],[data-act],[data-ask],[data-up],[data-ur]');if(!t)return;const d=t.dataset;
+document.addEventListener('click',e=>{const rw=e.target.closest('[data-row]');if(rw&&!e.target.closest('.xp')){openRow=openRow===rw.dataset.row?null:rw.dataset.row;render();return;}
+  const t=e.target.closest('[data-send],[data-giveback],[data-touch],[data-hqa],[data-hqd],[data-id],[data-yes],[data-no],[data-seen],[data-open],[data-act],[data-ask],[data-up],[data-ur]');if(!t)return;const d=t.dataset;
   if(d.send){op({op:"send_team",case_id:d.send,team:d.team});optimisticBusy[d.team]=d.send;toast(`Team ${d.team} sent to ${d.send}`);render();setTimeout(()=>{delete optimisticBusy[d.team];},3000);}
   else if(d.giveback){op({op:"release",case_id:d.giveback});toast(`${d.giveback} given back to AI`);}
   else if(d.touch){op({op:"touch",case_id:d.touch});}
@@ -280,6 +368,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-send],[dat
   else if(d.act==="take_over"){op({op:"take_over",case_id:sel});toast(`You are talking to ${sel}`);}
   else if(d.act==="release"){op({op:"release",case_id:sel});toast(`${sel} given back to AI`);}
   else if(d.act==="msg"){const v=$('msgtxt').value;if(v){op({op:"show_team",case_id:sel,text:v});$('msgtxt').value="";toast("Message shown on the watch");}}
+  else if(d.act==="overview"){sel=null;render();}
   else if(d.act==="close"){if(confirm(`Close ${sel}? Only when the victim is safe.`))op({op:"close",case_id:sel});}
 });
 $('newjudge').onclick=()=>{op({op:"new_judge"});$('d-setup').open=true;};

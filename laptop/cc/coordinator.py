@@ -133,9 +133,10 @@ class Coordinator:
         else:
             fallback_reason = "model disabled"
         case_ids = {c["case_id"] for c in hub.store.cases()}
-        verdicts = None
+        verdicts, model_rejected = None, []
         if calls is not None:
             verdicts = validate(calls, case, teams, case_ids)
+            model_rejected = [{"name": v["call"]["name"], "args": v["call"].get("arguments"), "verdict": v["verdict"]} for v in verdicts if v["verdict"] != "ok"]
             if verdicts and all(v["verdict"] != "ok" for v in verdicts):
                 fallback_reason = "all calls rejected"
                 calls = None
@@ -148,7 +149,8 @@ class Coordinator:
                     "calls": [v["call"] for v in verdicts], "source": source,
                     "model_version": self.model_version if source == "model" else "rule-v1", "latency_ms": latency,
                     "validator": [{"name": v["call"]["name"], "verdict": v["verdict"], "autonomy": v["autonomy"]} for v in verdicts],
-                    "executed": [], "out_msg_id": None, "ts": int(time.time()), "fallback_reason": fallback_reason}
+                    "executed": [], "out_msg_id": None, "ts": int(time.time()), "fallback_reason": fallback_reason,
+                    "model_rejected": model_rejected if source == "rule" else []}
         decision["executed"] = execute(hub, decision, case, verdicts)
         hub.store.put("decision", decision)
         hub.log.log("decision", decision, case_id=case_id, node=case.get("node") or "", source=source, model_version=decision["model_version"])
@@ -165,6 +167,12 @@ class Coordinator:
             await self.refresh_model_version()
         msg = d["choices"][0]["message"]
         return json.dumps(msg), parse_model_output(msg)
+
+    async def model_loop(self, every_s: float = 10):
+        """Keep model_version current when llama-server is swapped to another GGUF (dashboard label follows /props)."""
+        while True:
+            await asyncio.sleep(every_s)
+            await self.refresh_model_version()
 
     async def refresh_model_version(self):
         """model_version = the GGUF file name (COMMAND §7.3), from llama-server /props."""
@@ -184,3 +192,16 @@ class Coordinator:
             return True
         except Exception:
             return False
+
+
+def model_display(version: str | None, ok: bool = True) -> str:
+    """Honest display name for what llama-server actually has loaded (dashboard hero)."""
+    if not ok or not version:
+        return "Standard rules (safe)"
+    v = version.lower()
+    m = re.search(r"(\d+(?:\.\d+)?)b", v)
+    size = (m.group(1) + "B") if m else ""
+    if re.search(r"cairn|coord|distil|ft|tuned|lora|student", v):
+        return f"CAIRN Coordinator {size} (distilled)".replace("  ", " ")
+    base = re.sub(r"(-q\d.*|-f16.*|-bf16.*)?\.gguf$", "", version, flags=re.I)
+    return f"Base {base} (untrained · test only)"
