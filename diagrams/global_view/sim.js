@@ -428,7 +428,7 @@
   window.addEventListener('resize', resize); resize();
   if (window.CAIRN_MAPS_KEY) {
     const s = document.createElement('script');
-    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(window.CAIRN_MAPS_KEY) + '&callback=__cairnMapsReady';
+    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(window.CAIRN_MAPS_KEY) + '&loading=async&callback=__cairnMapsReady';
     s.async = true; document.head.appendChild(s);
   }
   requestAnimationFrame(frame);
