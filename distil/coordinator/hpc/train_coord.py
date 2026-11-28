@@ -77,10 +77,14 @@ for ep in range(a.epochs):
     random.shuffle(ex)
     for b in range(0, len(ex), a.bs):
         batch = ex[b:b + a.bs]; L = max(len(x[0]) for x in batch)
-        ids = torch.tensor([x[0] + [pad] * (L - len(x[0])) for x in batch], device="cuda")
-        lab = torch.tensor([x[1] + [-100] * (L - len(x[1])) for x in batch], device="cuda")
-        att = torch.tensor([[1] * len(x[0]) + [0] * (L - len(x[0])) for x in batch], device="cuda")
-        loss = model(input_ids=ids, attention_mask=att, labels=lab).loss / a.accum
+        # left padding: every target ends at the last position, so only the tail needs logits
+        ids = torch.tensor([[pad] * (L - len(x[0])) + x[0] for x in batch], device="cuda")
+        lab = torch.tensor([[-100] * (L - len(x[1])) + x[1] for x in batch], device="cuda")
+        att = torch.tensor([[0] * (L - len(x[0])) + [1] * len(x[0]) for x in batch], device="cuda")
+        K = int(max((l != -100).sum().item() for l in lab)) + 1
+        logits = model(input_ids=ids, attention_mask=att, logits_to_keep=K).logits[:, -K:, :]
+        tgt = lab[:, -K:]
+        loss = torch.nn.functional.cross_entropy(logits[:, :-1].float().reshape(-1, logits.size(-1)), tgt[:, 1:].reshape(-1), ignore_index=-100) / a.accum
         loss.backward()
         if (b // a.bs + 1) % a.accum == 0 or b + a.bs >= len(ex):
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
