@@ -90,18 +90,18 @@ def score_row(user, ref_text, pred_text):
     for k, kind in spec.items():
         p, r = pred.get(k), ref.get(k)
         if kind == "s":
-            s = float(norm(p) == norm(r))
+            s = float(type(p) is type(r) and norm(p) == norm(r)) if not isinstance(p, (list, dict)) else 0.0
         elif kind == "loc":
             s = loc_match(p, r)
         elif kind == "list":
             s = float(isinstance(p, list) and [norm(x) for x in p] == [norm(x) for x in r])
         else:  # set
-            ps = {norm(x) for x in p} if isinstance(p, list) else None
+            ps = {norm(x) for x in p if isinstance(x, str)} if isinstance(p, list) else None
             rs = {norm(x) for x in r}
             s = 0.0 if ps is None else (1.0 if not ps and not rs else len(ps & rs) / len(ps | rs))
             if ps:
                 out["inventions"] += [f"{k}:{x}" for x in ps - rs]
-        if k in ENUMS and kind in ("s",) and norm(p) not in ENUMS[k]:
+        if k in ENUMS and kind in ("s",) and (not isinstance(p, str) or norm(p) not in ENUMS[k]):
             enum_ok = False
         if k in ENUMS and kind in ("set", "list") and (not isinstance(p, list) or any(norm(x) not in ENUMS[k] for x in p)):
             enum_ok = False

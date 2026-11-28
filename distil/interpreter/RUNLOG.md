@@ -44,3 +44,15 @@ Budget: $200 Distil credits (balance $200.00 on 2026-11-28, before any job).
 - Root v5 `390e2add-ae96-4a40-9ec2-00e3e8d9d359` = seeds + 177-row dev test + current prompt.
 - Sealed draft: 98 rows after removing any transcript also in dev (incl. the 6 hand rows) → 60 sampled (36 victim / 24 rescuer) in `sealed/sealed_draft.jsonl`. To be labelled by the user and hashed before training.
 - Teacher evaluation priced: **$1.90 per run**.
+
+## 2026-11-28: teacher round 1 (root v5, $1.90 x 2)
+| model on dev (177) | bench score | exact | NH recall | invent | platform judge |
+|---|---|---|---|---|---|
+| base Qwen3.5-0.8B (untuned, local Q8_0) | 0.561 | 0.000 | 0.56 | 0.80 | – |
+| teacher run 1 | 0.951 | 0.661 | 0.89 | 0.10 | 0.915 |
+| teacher run 2 | 0.951 | 0.661 | 0.87 | 0.11 | 0.911 |
+- Noise: judge 0.004, bench < 0.001.
+- Weakest fields: urgency 0.82, distress 0.90, location 0.90, needs 0.93, injury 0.94, needs_human 0.94.
+- Wrong in both runs, sorted: 4 **test labels wrong** under rules set earlier today (husband bleeding → injury; danger alone ≠ needs_human x2; "maybe it's hard" → breathing) → corrected in test.jsonl (round-1 files kept in runs/). Conventions never stated → **round 2 rules**: smoke/cough alone ≠ breathing; distress anchors (bleeding/pinned high, small injury med); rescuer urgency (garbled → med, injured ≥ med, live electricity high); rescuer needs_human for "not breathing". Left alone: mixed-language lang, hedged injury, conscious on partly inaudible.
+- Bug fixed in bench.py: a list where a scalar belongs crashed the scorer (base model output).
+- Root v6 `7526971d-a2d1-4621-8e6c-5a1a6daa1399` (round-2 prompt + corrected dev). Teacher eval priced $2.00/run.
