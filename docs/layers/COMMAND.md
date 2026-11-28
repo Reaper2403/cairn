@@ -362,6 +362,20 @@ CREATE TABLE IF NOT EXISTS events (
 - **SMS:** on uplink-on, one summary SMS to the configured HQ number.
 - `VONAGE_*` keys from `.env`. **The secret is still missing in `.env`.**
 
+### 14.6 HQ live feed (for the global HQ view; added 2026-11-28 at the user's request)
+`GET /api/hq_feed` on the cc server (:8001). Read-only, **aggregates and case summaries only, no transcripts, facts text or voice**. Sends `Access-Control-Allow-Origin: *` so the standalone HQ dashboard (`diagrams/global_view/`) can poll it every 5 s. It is served regardless of the uplink switch, because it's the demo bridge on the local network.
+```json
+{"schema":"cairn.hq.v1","site":"cc-1","ts":1795867200,"uplink":true,
+ "kpis":{"located":7,"p1_open":2,"reached_5min_pct":71,"events_total":1840},
+ "cases":[{"id":"4DD0","channel":"watch","priority":1,"state":"open","needs_human":true,"autopilot":true,
+           "band":"near","last_seen_s":4,"first_contact_s":95}],
+ "teams":[{"id":"2","status":"busy","simulated":false},{"id":"1","status":"free","simulated":true}],
+ "decisions":{"A0":31,"A1":6,"A2":3},
+ "events_per_min":42}
+```
+- `channel` is `watch|virtual|sim|report`. The HQ view draws `sim` cases from this feed too, but labels them as simulated.
+- **No coordinates:** the HQ view places live cases at illustrative positions from its own config (the demo narrative, Sinzig).
+
 ## 15. Phrase clips (build time, overlap)
 `laptop/tools/gen_phrases.py`:
 - Reads the WATCH.md §10 phrase table (copy the IDs and English texts into `laptop/tools/phrases_en.json` as the single source).
@@ -443,6 +457,7 @@ Test sets are owned by the distillation work (`distil/coordinator/`, `distil/int
 - **Decisions:** C-D1…C-D6 approved (§2).
 
 ## 20. Change log
+- 2026-11-28: added §14.6 `GET /api/hq_feed` (user-requested addition, read-only, no change to existing interfaces) for the HQ global view's live post.
 - 2026-11-28: **FROZEN.** C-D1…C-D6 approved by the user.
 - 2026-11-28: `update_case.reason` optional (compatible with PHONE §7.3 rule-v1 without a frozen-spec change). Judges' page confirmed as base scope. Both mocks kept: `mock_cc.py` (fake command centre for phone tests) and `mock_street.py` (fake phone for command-centre tests).
 - 2026-11-28: initial draft (reviewer chat).

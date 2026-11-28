@@ -130,7 +130,7 @@ Overlays (ASK/MSG/TALK) return to the previous base screen (HOME or SOS) when do
 - `gesture`: `none`, `wrist_yes`, `wrist_no`, `wrist_unclear`, `shake_sos`
 - `audio_class`: `silence`, `speech`, `shout`, `knock`, `water_noise`, `other`
 - `answer`: `none`, `yes`, `no`, `unclear`
-- `answer_mode` (how a victim answered): `touch`, `wrist`, `voice`, `button`
+- `answer_mode` (how a victim answered): `touch`, `wrist`, `voice`, `button`, `none` (`none` = no answer before the ASK timeout; the answer is then `unclear`, matching COMMAND §7.1a)
 - `mode`: `DORMANT`, `RESCUE`, `LINKED`
 
 **Wrist answer convention:** shown on screen, and said in every question phrase: "**Twist your wrist for yes. Move your hand up and down for no.**" `wrist_yes` = yes, `wrist_no` = no, `wrist_unclear` = unclear. Why wrist, not taps: a trapped or injured person can often still move one wrist when they can't reach the screen or tap a surface. The movement is large and low-effort, and the gyro separates the two axes well.
@@ -284,7 +284,7 @@ The HTTP side is hosted by the **street node (rescuer phone, `docs/layers/PHONE.
 `{"t":<uptime_s>,"bs":"still_long","hr":118,"mr":0.01,"vad":0,"scr":"SOS"}` plus event records `{"t":..,"ev":"fall"|"sos"|"check_timeout"|"answer","v":"..."}`.
 
 ### 9.3 Events (serial + GATT + UDP), canonical list
-`mode, prox, screen, answer, played, msg_read, check, sos, sos_cancel, impact, fall, still_long, link, wifi_ip, wifi_fail, rescuer, clip_uploaded, history_uploaded, lang, status, error`. Format `EVT,<name>[,<args>]`. **Existing names stay** (consumers already parse `EVT,screen`, `EVT,answer`, `EVT,impact`, `EVT,still_long`, `EVT,sos`, `EVT,link...`, `EVT,wifi_ip`, `EVT,rescuer`). Note the current firmware emits `EVT,linkState,...`. Keep it, and add `EVT,mode,...`.
+`mode, prox, screen, answer, played, msg_read, check, sos, sos_cancel, impact, fall, still_long, link, linkState, join_request, wifi_ip, wifi_fail, rescuer, clip_uploaded, history_uploaded, phrases_synced, lang, battery, time, status, error`. Error codes include `bad_tag`, `replay`, `no_clip`, `bad_wav`, `ffat_full`, `upload_incomplete`. Serial-only `DBG,...` lines are debug output and not part of the interface. The history record value `unanswered` (for an ASK timeout) is a history label, not an `answer` enum value. Format `EVT,<name>[,<args>]`. **Existing names stay** (consumers already parse `EVT,screen`, `EVT,answer`, `EVT,impact`, `EVT,still_long`, `EVT,sos`, `EVT,link...`, `EVT,wifi_ip`, `EVT,rescuer`). Note the current firmware emits `EVT,linkState,...`. Keep it, and add `EVT,mode,...`.
 
 ## 10. Phrase library (frozen IDs; text per language)
 Stored as WAV, 16 kHz, mono, 16-bit, ≤ 4 s, in FFat `/phrases/<lang>/<ID>.wav`. About 20 IDs × 3 languages × ~100 KB ≈ 6 MB, which fits in 9 MB. Generated offline with Gradium TTS (`docs/PARTNERS.md`), or Gemini `gemini-3.8-flash-tts` for Arabic if needed.
@@ -376,6 +376,7 @@ All intervals are constants in one config block.
 5. **Scope:** nothing is cut. W1–W12 stay; scope down only if we struggle.
 
 ## 16. Change log
+- 2026-11-28: cross-branch audit (no interface change): §9.3 lists the events/error codes the firmware already emits (`join_request`, `phrases_synced`, `battery`, `time`, `upload_incomplete`); `answer_mode` documents `none` (already used by COMMAND §7.1a); `DBG` lines are debug only.
 - 2026-11-28: integration pass (no interface change): title marked FROZEN; §8.4 says the phone hosts the real HTTP :8000 server and `laptop/street_server.py` is a test stub.
 - 2026-11-28: correction (no interface change): §8.2's HMAC scope now matches App. F (only the 11-byte message is signed). Found by the phone-spec review.
 - 2026-11-28: **FROZEN.** Decisions recorded (§15: dormant demo path, 30 s stillness, worn with a handkerchief on a power bank, no scope cuts). UI behaviour rules and strings merged from WATCH_UI.md. `SIMBATT` debug command added.
