@@ -163,7 +163,7 @@ class PostGen:
             "proximity": w["band"], "battery": w["battery"], "lang": c.lang}
         return {"event": event,
                 "case": {"id": c.cid, "channel": c.channel, "priority": c.priority, "needs_human": c.needs_human, "autopilot": True,
-                         "owner": c.owner, "state": c.state, "watch": watch, "facts": dict(c.facts), "history": [h[:80] for h in c.history[-6:]],
+                         "owner": c.owner, "state": c.state, "watch": watch, "facts": dict(c.facts), "history": [h[:80] for h in sorted(c.history, key=lambda h: h[:5])[-6:]],
                          "open_question": c.open_q, "questions_10min": len([q for q in c.q_times if t - q < 10]),
                          "missed_checkins": c.missed, "minutes_since_contact": int(t - (c.watch.get("last_contact") or c.t0)), "quiet": False},
                 "teams": self.teams_at(t, c), "others": self.others_at(t, c)}
@@ -276,7 +276,6 @@ class PostGen:
                 c.open_q = None
                 if unresp and rng.random() < 0.85:
                     self.watch_line(c, t, f"EVT,answer,{qid},unclear,none")
-                    c.missed += 1
                     w.update(last_answer="unclear", last_mode="none", last_q=qid)
                     c.history.append(f"{self.hhmm(t)} ask {qid} -> no answer")
                     calls = self.decide(c, t, {"type": "answer", "detail": {"question_id": qid, "answer": "unclear", "mode": "none"}})

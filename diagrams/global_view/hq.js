@@ -64,7 +64,8 @@
       const label = cap(z.hazard) + ' · ' + OUTLOOK[z.outlook] + (live() ? (prop ? ' · proposed' : ' · live HQ') : '');
       if (!live() && z.hazard === 'structural') c.fillText(label, Math.min(...xs) - c.measureText(label).width - 8, Math.max(...ys) + 14);
       else if (!live() && z.hazard === 'access') c.fillText(label, Math.min(...xs) + 4, Math.max(...ys) + 20);
-      else c.fillText(label, Math.max(...xs) + 8, Math.max(...ys) - 6);
+      else { const w = c.measureText(label).width, cw = c.canvas.width / (window.devicePixelRatio || 1); let lx = Math.max(...xs) + 8, ly = Math.max(...ys) - 6;
+        if (lx + w > cw - 8) { lx = Math.min(...xs) - w - 8; ly = Math.min(...ys) + 14; } if (lx < 8) { lx = 8; ly = Math.min(...ys) - 8; } c.fillText(label, lx, ly); }
     });
   }
   // hover / click tooltip

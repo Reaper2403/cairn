@@ -103,20 +103,22 @@ def upload(data: bytes, mime: str, title: str, publisher: str, georef: str = "",
     return add_doc(title or "Uploaded source", publisher or "Operator upload", url, kind, mime, data, georef, {"georef": georef, "uploaded": True})
 
 
+def _rank(d):
+    t = (d["title"] + " " + (d["text"] or "")[:600]).lower()
+    hits = sum(w in t for w in ("hochwasser", "pegel", "warnung", "flood", "starkregen", "lage", "überflut", "evaku"))
+    return (d["kind"] == "image" or bool(json.loads(d["meta"] or "{}").get("uploaded")), hits, d["fetched_ts"])
+
+
 def listing() -> list[dict]:
+    docs = sorted(db.rows("SELECT * FROM doc WHERE active=1"), key=_rank, reverse=True)[:20]
     return [{"id": d["id"], "title": d["title"], "publisher": d["publisher"], "url": d["url"], "fetched_ts": d["fetched_ts"], "kind": d["kind"],
-             "simulated": bool(d["simulated"])} for d in db.rows("SELECT * FROM doc WHERE active=1 ORDER BY fetched_ts DESC LIMIT 20")]
+             "simulated": bool(d["simulated"])} for d in docs]
 
 
 def parts_for_neon():
     """→ (genai parts, metadata list) for the newest MAX_ACTIVE active sources (uploads/images first)."""
     from google.genai import types
-    docs = db.rows("SELECT * FROM doc WHERE active=1")
-    def rank(d):
-        t = (d["title"] + " " + (d["text"] or "")[:600]).lower()
-        hits = sum(w in t for w in ("hochwasser", "pegel", "warnung", "flood", "starkregen", "lage", "überflut", "evaku"))
-        return (d["kind"] == "image" or bool(json.loads(d["meta"] or "{}").get("uploaded")), hits, d["fetched_ts"])
-    docs = sorted(docs, key=rank, reverse=True)[:MAX_ACTIVE]
+    docs = sorted(db.rows("SELECT * FROM doc WHERE active=1"), key=_rank, reverse=True)[:MAX_ACTIVE]
     parts, meta = [], []
     for d in docs:
         m = json.loads(d["meta"] or "{}")

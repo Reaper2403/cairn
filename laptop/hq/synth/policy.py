@@ -33,7 +33,8 @@ def target_priority(inp: dict) -> tuple[int, str]:
         return (2, "urgent report") if d.get("urgency") == "med" else (3, "stable, answering")
     if (w.get("sos_active") or w.get("needs_attention")) and not contacted:
         return 1, "SOS, not yet contacted"
-    if c.get("missed_checkins", 0) >= 2 or (t == "check" and d.get("result") == "no_response" and c.get("missed_checkins", 0) >= 1):
+    tail = [h for h in (c.get("history") or []) if " ask " in h or " check " in h][-2:]
+    if (len(tail) == 2 and all("no answer" in h or "no_response" in h for h in tail)) or c.get("missed_checkins", 0) >= 2 or (t == "check" and d.get("result") == "no_response" and c.get("missed_checkins", 0) >= 1):
         return 1, "not responding"
     if (w.get("hr_trend") == 1 and (w.get("hr_bpm") or 0) > 110) or t in ("fall", "impact"):
         return 1, "vitals worsening" if t not in ("fall", "impact") else "fall"
@@ -90,30 +91,42 @@ def reference_calls(inp: dict) -> list[dict]:
     report = c.get("channel") == "report"
     asked = False
     if not quiet and not report and t != "approval":
-        if t == "answer" and d.get("question_id") == "ARE_YOU_TRAPPED" and d.get("answer") == "yes":
-            calls.append({"name": "play_phrase", "arguments": {"id": cid, "phrase_id": "HELP_COMING", "lang": lang}})
-        elif t == "answer" and not any("->" in h for h in hist) and w.get("sos_active"):
-            calls.append({"name": "play_phrase", "arguments": {"id": cid, "phrase_id": "WE_HEARD_YOU", "lang": lang}})
+        phrase = None
+        answered_now = t == "answer" and d.get("answer") in ("yes", "no")
+        if answered_now and d.get("question_id") == "ARE_YOU_TRAPPED" and d.get("answer") == "yes":
+            phrase = "HELP_COMING"
+        elif answered_now and w.get("sos_active") and not any("->" in h and "no answer" not in h for h in hist):
+            phrase = "WE_HEARD_YOU"
+        elif f.get("distress") == "high" or (t == "facts" and d.get("distress") == "high"):
+            phrase = "HELP_COMING"
+        nxt, lost = None, False
         if c.get("open_question") is None and c.get("questions_10min", 0) < 6:
-            nxt = None
             unclear = t == "answer" and d.get("answer") == "unclear"
+            # MOVE_IF_HEAR only while contact is lost: no answer since the SOS, or a loss after the last answer
+            last_ans = max([i for i, h in enumerate(hist) if ("-> yes" in h or "-> no" in h and "no answer" not in h or "check ok" in h)] or [-1])
+            last_loss = max([i for i, h in enumerate(hist) if ("no answer" in h or "no_response" in h)] or [-1])
+            lost = unclear or (t == "check" and d.get("result") == "no_response") or last_loss > last_ans or \
+                (w.get("sos_active") and last_ans < 0 and not answered_now)
+            if answered_now:
+                lost = False
             for q in Q_ORDER:
                 if q == "MOVE_IF_HEAR":
-                    if unclear or (w.get("sos_active") and not any("->" in h for h in hist)) or c.get("missed_checkins", 0) >= 1:
-                        if not (t == "answer" and d.get("question_id") == "MOVE_IF_HEAR" and d.get("answer") != "unclear"):
-                            nxt = q
-                            break
+                    if lost:
+                        nxt = q
+                        break
                     continue
                 if unclear and d.get("question_id") == q:
                     continue
                 if not _known(c, q) and not (t == "answer" and d.get("question_id") == q):
                     nxt = q
                     break
-            if nxt:
-                calls.append({"name": "ask_victim", "arguments": {"id": cid, "question_id": nxt}})
-                asked = True
-            elif not any(x["name"] == "play_phrase" for x in calls) and pr >= 2:
-                calls.append({"name": "play_phrase", "arguments": {"id": cid, "phrase_id": "SAVE_ENERGY", "lang": lang}})
+        if nxt is None and phrase is None and pr >= 2 and f.get("distress") != "high" and not lost and not (t == "check" and d.get("result") == "no_response"):
+            phrase = "SAVE_ENERGY"
+        if phrase:
+            calls.append({"name": "play_phrase", "arguments": {"id": cid, "phrase_id": phrase, "lang": lang}})
+        if nxt:
+            calls.append({"name": "ask_victim", "arguments": {"id": cid, "question_id": nxt}})
+            asked = True
         if not asked:
             calls.append({"name": "set_checkin", "arguments": {"id": cid, "minutes": {1: 1, 2: 2}.get(pr, 5)}})
     elif not report and t == "approval":

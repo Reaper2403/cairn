@@ -286,5 +286,12 @@ def export_topups() -> dict:
         for it in items:
             calls = json.loads(it["corrected_calls"]) if it["corrected_calls"] else json.loads(it["neon_calls"])
             f.write(json.dumps(to_row(json.loads(it["input"]), calls), ensure_ascii=False) + "\n")
+    meta = path.with_suffix(".meta.json")
+    old = json.loads(meta.read_text()) if meta.exists() else {"rows": 0, "simulated_rows": 0, "decision_ids": []}
+    old["rows"] += len(items)
+    old["simulated_rows"] += sum(i["simulated"] for i in items)
+    old["decision_ids"] += [i["decision_id"] for i in items]
+    old["note"] = "Rows from simulated posts (source=sim) are exercise data: use them for pipeline tests or mutator seeds, not as real-world evidence."
+    meta.write_text(json.dumps(old, indent=1))
     db.ex(f"UPDATE audit_item SET exported=? WHERE id IN ({','.join('?' * len(items))})", (path.name, *[i["id"] for i in items]))
     return {"ok": True, "rows": len(items), "file": str(path.relative_to(config.REPO)), "simulated_rows": sum(i["simulated"] for i in items)}
