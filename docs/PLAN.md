@@ -20,7 +20,7 @@ Deadline **Sun 29 Nov 14:00**. Finalist pitches 15:30.
 - [ ] S7 `cairn.street.v1` WebSocket + outbox (`laptop/mock_cc.py`) · [ ] S8 mini-coordinator rule-v1 + executor · [ ] S9 Interpreter rule-v1 + REPORT + speech-to-text · [ ] S10 TALK (W9) · [ ] S11 activation (W2, W10) · [ ] S14 updates rebroadcast + alerts
 - [ ] S12 (P2) Interpreter 0.8B on the phone · [ ] S13 (P3) 2B mini-coordinator on the phone
 
-**Command centre (hub): spec `docs/layers/COMMAND.md` (DRAFT) + `diagrams/command_scope.png`. Decisions C-D1…C-D6 pending the user (autonomy levels, Gemini role, chDB, dashboard tech, global layer in-doc, simulated Team 1):**
+**Command centre (hub): spec `docs/layers/COMMAND.md` (FROZEN) + `diagrams/command_scope.png`. Decisions C-D1…C-D6 approved the user (autonomy levels, Gemini role, chDB, dashboard tech, global layer in-doc, simulated Team 1):**
 - [ ] C1 FastAPI skeleton + `/ws/street` protocol (`mock_street.py`) · [ ] C2 case store + `case_view` · [ ] C3 `tools.json` + validator · [ ] C4 rule fallback + executor/approvals · [ ] C5 llama-server runner + fallback · [ ] C6 scheduler
 - [ ] C7 dashboard (approvals, buddy log, take-over, QR) · [ ] C8 judges' virtual watch `/v/<code>` · [ ] C9 simulated victims `ahr_street.json` (SIM badge) · [ ] C10 chDB event log
 - [ ] C11 uplink switch + ClickHouse Cloud sync · [ ] C12 Tavily updates + approval · [ ] C13 Gemini second opinion + scoring harness · [ ] C14 `gen_phrases.py` · [ ] C15 (ext) Vonage, HQ summary, trace export

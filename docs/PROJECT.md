@@ -32,7 +32,7 @@ See `docs/PLAN.md` for live status. In short: watch firmware, emergency UI, sens
 - Watch: **BLE beacon by default, switches to Wi-Fi when contacted**, and stays on Wi-Fi for the demo (switching back is not shown).
 - Two distilled models: the **Coordinator** (4B on the laptop command centre, 2B copy on the phone) and the **Interpreter** (phone, ~0.8B). Spec in `docs/MODELS.md`.
 - The rescuer phone is a **native Android app** (street node `P1`, team `2`; `docs/layers/PHONE.md`, FROZEN). It does all Bluetooth, hosts the hotspot and the watch HTTP server (:8000), and talks `cairn.street.v1` to the laptop command centre (ws :8001). **Judges' phones as extra victims** use the virtual-watch page `/v/<code>` served by the laptop (:8001).
-- The command centre (`docs/layers/COMMAND.md`, DRAFT) is the **only component that goes online**, and only while the dashboard **uplink switch** is on. Its open decisions C-D1…C-D6 are pending the user.
+- The command centre (`docs/layers/COMMAND.md`, DRAFT) is the **only component that goes online**, and only while the dashboard **uplink switch** is on. Its open decisions C-D1…C-D6 approved the user.
 - Speech-to-text and text-to-speech are off-the-shelf (VAD + Distil-Whisper / whisper.cpp; Gradium Phonon or Piper). Distil only trains **text** models.
 - The demo uses **one real watch** (the ESP32 board + Garmin as one device) plus judges' phones as extra victims via QR.
 - **Honest claims only:** say "matches its teacher on our task", never "beats frontier models" in general. Label simulated victims as simulated.

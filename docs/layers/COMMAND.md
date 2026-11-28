@@ -1,4 +1,4 @@
-# Layer 2 — Command centre (local node) + global services · SCOPE: DRAFT FOR FREEZE
+# Layer 2 — Command centre (local node) + global services · SCOPE: FROZEN
 
 > Audience: an AI or human engineer building the command centre with no prior context.
 > Read with:
@@ -8,7 +8,7 @@
 > - `docs/MODELS.md` (Coordinator model)
 > - `diagrams/command_scope.png` (base vs extended scope)
 >
-> Status: **DRAFT**. Once approved: **FROZEN**; interface changes need the user's OK and a line in the change log (§20).
+> Status: **FROZEN (2026-11-28)**. Interface changes need the user's OK and a line in the change log (§20).
 
 ---
 
@@ -20,7 +20,7 @@
 - Send free text to victims without a human.
 - Dispatch people without a human.
 
-## 2. Decisions (proposed by the reviewer; user to confirm before FROZEN)
+## 2. Decisions (approved by the user, 2026-11-28)
 | # | Decision | Default proposed |
 |---|---|---|
 | C-D1 | Autonomy levels | A0 / A1 / A2 exactly as in §8 |
@@ -440,9 +440,10 @@ Test sets are owned by the distillation work (`distil/coordinator/`, `distil/int
 - **Libraries (Python 3.12 venv `laptop/.venv`; install only these without asking):** `fastapi`, `pydantic`, `uvicorn[standard]`, `websockets`, `httpx`, `chdb`, `clickhouse-connect`, `tavily-python`, `google-genai`, `pytest`, `qrcode`. Extended: `vonage`.
 - **Layout:** `laptop/cc/{app.py, protocol.py, store.py, coordinator.py, validator.py, rules.py, executor.py, scheduler.py, globalsvc.py, sim.py, config.py, tools.json, prompts/, scenarios/, static/, templates/, tests/}`, `laptop/eval/`, `laptop/tools/`, `laptop/mock_street.py`, `laptop/data/` (git-ignored).
 - **Secrets:** only via env vars loaded from `.env`; never logged.
-- **Open:** the user confirms C-D1…C-D6 (§2).
+- **Decisions:** C-D1…C-D6 approved (§2).
 
 ## 20. Change log
+- 2026-11-28: **FROZEN.** C-D1…C-D6 approved by the user.
 - 2026-11-28: `update_case.reason` optional (compatible with PHONE §7.3 rule-v1 without a frozen-spec change). Judges' page confirmed as base scope. Both mocks kept: `mock_cc.py` (fake command centre for phone tests) and `mock_street.py` (fake phone for command-centre tests).
 - 2026-11-28: initial draft (reviewer chat).
 - 2026-11-28: integration pass (command): header points to §20 change log; `merge_reports.reason` made optional (MODELS/PHONE use `(a,b)`); phrase/question enums spelled out from WATCH §10; compatibility note in §7.2.
