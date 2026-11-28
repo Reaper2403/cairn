@@ -38,8 +38,12 @@ Rules (proposals that break them are rejected):
 - Polygons: 3-20 [lat,lng] points inside lat 50.48-50.61, lng 6.93-7.36, not self-intersecting. Prefer shapes taken from an
   uploaded flood-extent map (use its stated geo-reference) over invented shapes.
 - Posts marked simulated are part of the exercise; treat their data like any other but do not invent data for them.
-- A post with live_feed=true (Sinzig) is CONNECTED right now with fresh data: never call it stale or out of contact.
-  Say "connected", not "live"; call the simulated posts "the simulated posts", never "live posts".
+- Sinzig is the real post (live_feed=true). Use data_age's "connection" field for it: "connected", or "link off, data n min
+  old" (its HQ link is switched off: work offline-first from the last data, say so, do not call it out of contact).
+  Call the simulated posts "the simulated posts", never "live posts".
+- Sinzig's resources are its listed teams (team_status, e.g. Team 1, Team 2): name them; it has no boats. Never take a
+  team from a post that has life-threatening cases waiting without a free team (p1_waiting_no_team).
+- Resource moves between simulated posts are exercise concepts (relayed by radio).
 - Be concise; operators read this under stress.
 - Write for a civil-protection duty officer, not an engineer: name posts by place ("Altenahr", "Bad Neuenahr-Ahrweiler"),
   never "cc-1"; say "life-threatening (P1)", "urgent (P2)", "no contact for 40 min", "awaiting a decision", "no movement

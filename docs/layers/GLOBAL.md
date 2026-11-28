@@ -71,9 +71,14 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 **Human loop:** every output is an `A2` proposal on the HQ dashboard (Approve / Dismiss, with the rationale and its sources one click away).
 - **Approved `risk_zone`:** drawn on the HQ map, and queued as an official update to the affected posts (see delivery below).
 - **Approved `reprioritise`/`preposition`:** queued for the target post. **The post's operator confirms again locally** (COMMAND A2 approvals); HQ cannot override a post.
-- **Delivery to posts (weekend):**
-  - **Hackathon path:** the post's command centre shows HQ items as **pending approvals** fetched from `GET :8010/api/hq_outbox?post=cc-5` while the uplink is on. This needs a small addition on the command-centre side (`hq_inbox` poller → approval rows). **That is a change to COMMAND, which is frozen, so ask the user before building it.**
-  - **Until then:** HQ items are shown at HQ only, and an operator relays them by radio. That's honest for the demo.
+- **Delivery to posts: HQ relay loop (user-approved 2026-11-28):**
+  - **Words:** an *AI proposal* becomes an *HQ request* once the HQ duty officer approves it. The post operator answers with **Approve/Decline**.
+  - **Down:** while its HQ link (uplink) is on, the live post's command centre polls `GET :8010/api/hq_outbox?post=cc-5` every 10 s and shows each item as a pending approval.
+  - **Up:** the answer travels back in the post's `/api/hq_feed` as `hq_requests: [{request_id, status: received|accepted|declined|done, ts, by, note, team, case_id}]`. HQ only takes it while the link is on (offline-first); with the link off HQ keeps the last copy and shows "Link off · last data hh:mm".
+  - **HQ card lifecycle:** "Sent to Post Sinzig · waiting for the post" → "Sinzig accepted hh:mm → Team 1 en route" / "Sinzig declined: <note>" / "Done hh:mm". Accepted-and-done or declined requests leave the outbox.
+  - **Simulated posts** have no operator. Their requests show "Approved (simulated) · sent to Post X", then "accepted (simulated)". Moves between simulated posts are labelled "relay by radio (concept)". Nothing sits at "awaiting confirmation" forever.
+  - **Escalation:** the feed's `p1_waiting_no_team` gives a red "Life-threatening waiting, no free team" status, and that post sorts first. Teams count as free only with status `free`. The validator rejects moves that take from such a post, and moves out of the live post that are not one of its free teams.
+  - **One live case:** HQ highlights the live post's real (non-simulated) case. Its *case journey* merges the command centre's `GET :8001/api/hq_case/<id>` hops (SOS → found by phone/team → triaged by the local AI → team assigned/en route → reached) with HQ's own hops from `GET :8010/api/live_case/<id>` ("reached HQ", "HQ request sent", "accepted/declined"). Real local time; structured facts only.
 
 **Model call:** Google GenAI SDK with function declarations converted from the schemas above, `automatic_function_calling` **off**, tool loop driven by HQ code (max 6 tool rounds), temperature 0.2, timeout 60 s. Log every request and response (minus secrets) to `hq.sqlite` and to ClickHouse kind `hq_decision`.
 
@@ -96,7 +101,9 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 ## 6. HQ API (`laptop/hq/app.py`, FastAPI on `:8010`, read-mostly)
 - `GET /api/hq_state` → `{"schema":"cairn.hqstate.v1","ts":…,"uplink":true,"summary":"…","risk_zones":[{id,polygon,hazard,level,outlook,rationale,sources,confidence,status}],"proposals":[{id,type,args,rationale,confidence,status}],"audit":{"posts":[{post,agreement_pct,flagged,confirmed,model_version}],"next_topup_rows":n},"sources":[{id,title,publisher,url,fetched_ts,kind:"pdf|html|image"}]}`. Sends `Access-Control-Allow-Origin: *` for the standalone dashboard.
 - `POST /api/proposal/<id>` `{"action":"approve|dismiss"}`, `POST /api/audit/<id>` `{"verdict":"edge|neon|both","corrected_calls":[…]}`, `POST /api/source` (upload an image/PDF), `POST /api/reassess`.
-- `GET /api/hq_outbox?post=cc-N` → approved items for that post (used only if the COMMAND change in §4 is approved).
+- `GET /api/hq_outbox?post=cc-N` → `{"post","items":[{request_id,kind,title,detail,case_ids,resource,from_post,to_post,approved_ts,approved_by}]}`: HQ requests for that post that are not yet done or declined (§4 relay loop). The live command centre may still sync as `cc-1`; the outbox treats it as cc-5.
+- `GET /api/live_case/<id>` → HQ-side hops of a live-post case (`{id, hops:[{t,hop,text,by}]}`).
+- Each approved proposal in `/api/hq_state` carries `relay: {status, text, ts, note, team, simulated}`.
 
 ## 7. Dashboard additions (`diagrams/global_view/`)
 - **Risk zones on the map:** hatched polygons in a neutral style (palette A: grey hatching; the outline turns P2 yellow / P1 red **only for high-level zones**, per the grey-first rule), labelled with the hazard + outlook ("Water · next hour"). Clicking shows the rationale and sources.
@@ -125,7 +132,7 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 | G5 | Approve/Dismiss + dashboard overlay of real zones/proposals | Approved zone appears on the dashboard map labelled "live HQ" |
 | G6 | Audit sampler + Neon re-decision + comparison (§5) | Disagreements listed with side-by-side calls for cc-5 decisions |
 | G7 | Review UI + export to `distil/coordinator/topups/` (Distil format, scrubbed) | Confirming 3 mistakes writes 3 valid rows; the Coordinator dataset validator accepts them |
-| G8 (opt) | `hq_outbox` + command-centre poller (**needs a COMMAND change, user approval first**) | Approved HQ item appears as a pending approval on the cc dashboard |
+| G8 | HQ relay loop: `hq_outbox` + command-centre poller + `hq_requests` statuses + live case journey (user-approved 2026-11-28) | An approved HQ request appears as a pending approval on the cc dashboard; its Approve/Decline shows on the HQ card; the live case journey shows the hops from watch to HQ |
 
 ## 10. Libraries and layout
 - **Libraries:** `fastapi`, `uvicorn[standard]`, `pydantic`, `httpx`, `clickhouse-connect`, `google-genai`, `tavily-python`, `pytest`, `shapely` (polygon validity). **Ask before adding others.**
@@ -138,5 +145,6 @@ Every command post triages **its own streets** with a small offline model. **HQ 
 - **Demo connectivity:** HQ needs the uplink; rehearse with the uplink switch on.
 
 ## 12. Change log
+- 2026-11-28: **HQ relay loop, user-approved** (via the reviewer chat): §4 delivery rewritten (outbox → post Approve/Decline → `hq_requests` back up, offline-first link state, simulated-post states, escalation, one live case journey); §6 adds the `hq_outbox` shape, `/api/live_case/<id>` and `relay` on proposals; G8 is no longer optional.
 - 2026-11-28: **FROZEN.** The user approved the scope and the dashboard design.
 - 2026-11-28: initial draft (reviewer chat). Scope: G-A hero, G-B pitch story, G-C concept only, per the user.

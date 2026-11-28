@@ -113,6 +113,12 @@ def validate(name: str, a: dict, ctx: dict) -> tuple[str, dict]:
         if not CITES.search(a["reason"]):
             return "rejected:no_citation", a
         give = posts.get(a["from_post"]) or {}
+        if give.get("live_feed") and a["resource"] != "rescue_team":
+            return "rejected:resource_not_at_post", a          # the live post only has its teams
+        if give.get("live_feed") and (give.get("teams_free") or 0) == 0:
+            return "rejected:no_free_team_to_send", a
+        if (give.get("p1_waiting_no_team") or 0) > 0:
+            return "rejected:giving_post_has_p1_waiting", a
         if a["resource"] == "rescue_team" and (give.get("p1_open") or 0) > 0 and (give.get("teams_free") or 0) <= 1:
             # the giving post is left with no free team for its own life-threatening cases: the cost must be stated
             name = config.POSTS.get(a["from_post"], {}).get("name", a["from_post"]).split("-")[0].split()[-1]

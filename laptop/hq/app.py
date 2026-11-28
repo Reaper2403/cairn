@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import audit, config, db, neon, sources, tools_ch
+from . import audit, config, db, neon, relay, sources, tools_ch
 
 app = FastAPI(title="CAIRN HQ", version="0.1")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
@@ -59,7 +59,7 @@ def retire_contradicted() -> None:
     for p in db.rows("SELECT id, type, args, status FROM proposal WHERE status IN ('pending','approved') AND type='blind_spot'"):
         post = json.loads(p["args"]).get("post")
         vp = v["posts"].get(post) if post else None
-        if vp and (vp.get("live_feed") or (vp["last_sync_age_min"] is not None and vp["last_sync_age_min"] < 5)):
+        if vp and (vp.get("connected") or (not vp.get("live_feed") and vp["last_sync_age_min"] is not None and vp["last_sync_age_min"] < 5)):
             db.ex("UPDATE proposal SET status=?, decided_ts=? WHERE id=?", ("superseded" if p["status"] == "pending" else "resolved", time.time(), p["id"]))
 
 
@@ -70,7 +70,8 @@ def hq_state() -> dict:
               "proposal_id": z["proposal_id"]}
              for z in db.rows("SELECT * FROM risk_zone WHERE status IN ('proposed','approved') ORDER BY created_ts DESC LIMIT 12")]
     props = [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"]), "rationale": p["rationale"], "confidence": p["confidence"],
-              "status": p["status"], "created_ts": p["created_ts"], "decided_ts": p["decided_ts"], "sources": json.loads(p["sources"] or "[]")}
+              "status": p["status"], "created_ts": p["created_ts"], "decided_ts": p["decided_ts"], "sources": json.loads(p["sources"] or "[]"),
+              "relay": relay.status(p) if p["status"] == "approved" else None}
              for p in db.rows("SELECT * FROM proposal WHERE status='pending' OR (status='approved' AND decided_ts > ?) ORDER BY status='approved', rank, created_ts DESC LIMIT 12", (time.time() - 3600,))]
     summ = db.kv_get("summary") or {}
     last = db.kv_get("last_fusion") or {}
@@ -224,13 +225,31 @@ async def set_uplink(req: Request):
 
 @app.get("/api/hq_outbox")
 def hq_outbox(post: str):
-    """Approved items for a post (G8 delivery path; the command-centre poller is NOT built: it needs a COMMAND change)."""
-    items = []
-    for p in db.rows("SELECT * FROM proposal WHERE status='approved' ORDER BY decided_ts"):
+    """HQ requests for a post (G8, user-approved 2026-11-28): approved proposals the post has not finished or declined.
+    The command centre polls this while its HQ link is on and answers via `hq_requests` in its /api/hq_feed."""
+    alias = {config.LIVE_SITE, "cc-1"} if post in ("cc-1", config.LIVE_SITE) and tools_ch._live_feed() else {post}
+    target = config.LIVE_SITE if config.LIVE_SITE in alias else post   # the live command centre may still sync as 'cc-1'
+    return {"post": target, "items": relay.outbox(target)}
+
+
+@app.get("/api/live_case/{case_id}")
+def live_case(case_id: str):
+    """HQ-side hops of a live-post case: when HQ first got it, HQ requests that name it and their status."""
+    hops = []
+    fs = db.kv_get(f"first_seen:{case_id}")
+    if fs:
+        hops.append({"t": fs, "hop": "synced", "text": "Reached HQ (Sinzig's link was on)", "by": "HQ"})
+    for p in db.rows("SELECT * FROM proposal WHERE status IN ('approved','pending')"):
         a = json.loads(p["args"])
-        if post in (a.get("post"), a.get("to_post"), a.get("from_post")) or p["type"] == "risk_zone":
-            items.append({"id": p["id"], "type": p["type"], "args": a, "rationale": p["rationale"], "approved_ts": p["decided_ts"]})
-    return {"post": post, "items": items}
+        if case_id in (a.get("case_ids") or []) and (a.get("post") in (config.LIVE_SITE, None)):
+            if p["status"] == "pending":
+                hops.append({"t": p["created_ts"], "hop": "proposal", "text": "AI proposal: " + relay.title(p["type"], a), "by": "HQ AI"})
+            else:
+                hops.append({"t": p["decided_ts"], "hop": "hq_request", "text": "HQ request sent: " + relay.title(p["type"], a), "by": "HQ duty officer"})
+                st = relay.status(p, config.LIVE_SITE)
+                if st.get("ts"):
+                    hops.append({"t": st["ts"], "hop": st["status"], "text": st["text"], "by": "Sinzig operator"})
+    return {"id": case_id, "hops": sorted(hops, key=lambda h: h["t"] or 0)}
 
 
 # ------------------------------------------------------------------ background loop: fusion on sync bursts / every 10 min, audits

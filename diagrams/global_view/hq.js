@@ -83,6 +83,7 @@
   const PRW = { 1: 'Life-threatening', 2: 'Urgent', 3: 'Stable' };
   function nearest(x, y) {
     const S = SIM.last && SIM.last(); if (!S) return null;
+    for (const m of SIM.LIVE_MARK || []) if (Math.hypot(m.x - x, m.y - y) < 12) return { live: m.id };
     for (const p of SIM.POSTS) if (p.screen && Math.hypot(p.screen[0] - x, p.screen[1] - y) < 14) return { post: p, st: S.per[SIM.POSTS.indexOf(p)] };
     for (const p of SIM.POSTS) if (p.bubble && !SIM.expanded() && Math.hypot(p.bubble.x - x, p.bubble.y - y) < p.bubble.r + 2) return { post: p, st: S.per[SIM.POSTS.indexOf(p)], bubble: p.bubble };
     const hq = SIM.project(SIM.HQPOS.lat, SIM.HQPOS.lng); if (Math.hypot(hq[0] - x, hq[1] - y) < 10) return { hq: true };
@@ -94,7 +95,8 @@
     const r = wrap.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, nb = nearest(x, y);
     if (nb) {
       wrap.style.cursor = 'pointer';
-      if (nb.hq) { tip.innerHTML = '<b>Regional HQ</b><br>' + esc(SIM.HQPOS.name) + '<br><span style="color:#8d8d8d">Sees every post when it syncs; runs the AI assessment</span>'; }
+      if (nb.live) { tip.innerHTML = '<b>LIVE case ' + esc(nb.live) + ' · Sinzig</b><br>A real watch case, traced end to end<br><span style="color:#8d8d8d">Click for the case journey</span>'; }
+      else if (nb.hq) { tip.innerHTML = '<b>Regional HQ</b><br>' + esc(SIM.HQPOS.name) + '<br><span style="color:#8d8d8d">Sees every post when it syncs; runs the AI assessment</span>'; }
       else if (nb.post) { const st = nb.st, ps = SIM.postState(st);
         tip.innerHTML = '<b>Post ' + esc(nb.post.name) + (st.sim ? ' · simulated' : st.live ? ' · live' : '') + '</b><br>' + esc(ps.text) + '<br>Life-threatening open: ' + st.p1 + ' · open cases: ' + st.open +
           '<br>Free teams: ' + (st.nteams ? st.free + ' of ' + st.nteams : '–') + ' · awaiting a decision: ' + (st.needs || 0) + (nb.bubble ? '<br>' + nb.bubble.n + ' open cases here, ' + nb.bubble.p1 + ' life-threatening (red arc) · zoom in for single cases' : '') +
@@ -102,7 +104,7 @@
       else { const v = nb.kase; tip.innerHTML = '<b>Case ' + esc(v.id) + ' · ' + PRW[v.pr] + (v.sim ? ' · simulated' : '') + '</b><br>Post ' + esc(SIM.placeOf(SIM.POSTS[v.post].id)) +
         (v.needs ? ' · awaiting a decision' : '') + '<br><span style="color:#8d8d8d">Click for the timeline</span>'; }
       tip.style.display = 'block'; tip.style.left = Math.min(x + 14, r.width - 320) + 'px'; tip.style.top = (y + 14) + 'px';
-      if (e.type === 'click') { if (nb.hq) return; if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
+      if (e.type === 'click') { if (nb.live) { openJourney(nb.live); return; } if (nb.hq) return; if (nb.post) openPost(nb.post.id); else openCase(SIM.POSTS[nb.kase.post].id, nb.kase.id); }
       return;
     }
     wrap.style.cursor = '';
@@ -117,6 +119,7 @@
   wrap.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
 
   // ---------- Situation · Gemini ----------
+  const SIMST = {};
   function simProposals(S) {
     const per = S.per.map((x, i) => Object.assign({ i, p: SIM.POSTS[i] }, x));
     const nm = (x) => x.p.id + ' ' + x.p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr');
@@ -138,7 +141,9 @@
     const p1 = S.per.reduce((a, x) => a + x.p1, 0);
     const summary = SIM.fmtClock(S.t) + ' · ' + S.seen.length + ' located, ' + p1 + ' P1 open. Rising water upstream of Dernau in the next hour; B267 cut at Mayschoß.' +
       (liveP.on ? ' cc-5 care home: ' + liveP.p1 + ' P1 (live).' : '') + (stale ? ' ' + stale.p.id + ' stale ' + stale.ago + ' min.' : '');
-    return { summary, items: out };
+    out.forEach((it, k) => { it.id = 'sim-' + it.type + '-' + k; it.post = it.post || (it.type === 'reprioritise' ? 'cc-3' : it.type === 'preposition' ? need.p.id : stale ? stale.p.id : null);
+      const st = SIMST[it.id]; if (st) { it.status = st.status; it.decided = st.t; it.relayText = 'Approved (simulated) · sent to Post ' + PLACE(it.post || 'cc-3'); } });
+    return { summary, items: out.filter((it) => it.status !== 'dismissed') };
   }
   const RES = (r) => String(r || '').replace(/_/g, ' ');
   const PLACE = (id) => SIM.placeOf ? SIM.placeOf(id) : id;
@@ -172,7 +177,7 @@
       const a = p.args || {};
       const why = p.type === 'preposition' ? (costLine(p) ? costLine(p) + ' · ' : '') + a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
       return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, act: plain(actText(p)), why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, post: targetPost(p),
-        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null };
+        ids: p.type === 'reprioritise' ? (a.case_ids || []) : null, relayText: p.relay ? p.relay.text : '' };
     });
     return { summary: plain(d.summary || '', fn), items };
   }
@@ -209,7 +214,7 @@
     setH($('plan'), r.items.length ? r.items.map((it) => { const cw = confWord(it.conf);
       const actH = it.ids && it.ids.length ? esc(it.act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(it.post) + '" data-ids="' + esc(it.ids.join(',')) + '">$1</span>') : esc(it.act);
       return '<li class="pcard' + (it.status === 'approved' ? ' done' : '') + '" data-pid="' + esc(it.id || '') + '" tabindex="0" title="Click for the full proposal"><span class="act">' + actH + '</span><span class="btns">' +
-      (it.status === 'approved' ? '<span class="sent">Approved ' + hm(it.decided) + ' · relay to ' + esc(it.post ? 'Post ' + PLACE(it.post) : 'the posts') + ' by radio · awaiting confirmation</span>' :
+      (it.status === 'approved' ? '<span class="sent' + (/declined/.test(it.relayText || '') ? ' no' : '') + '">' + esc(it.relayText || ('Approved ' + hm(it.decided))) + '</span>' :
         '<button class="btn pri" type="button" data-act="approve" data-id="' + esc(it.id || '') + '">Approve</button><button class="btn" type="button" data-act="dismiss" data-id="' + esc(it.id || '') + '">Dismiss</button>') +
       '</span><span class="why" title="' + esc(String(it.why).replace(/<[^>]+>/g, '')) + '">' + esc(it.type) + ' · ' + (lv ? it.why : esc(it.why)) + (cw ? ' · ' + cw : '') + '</span></li>'; }).join('')
       : '<li><span class="why">No open proposals.</span></li>');
@@ -227,8 +232,8 @@
   }
   const APPROVE = {
     risk_zone: (a) => 'Marks this ' + a.hazard + ' danger zone on the HQ map and lists it for relay to the posts it touches. Nothing changes at a post until its operator confirms.',
-    reprioritise: (a) => 'Asks Post ' + PLACE(a.post) + ' to raise ' + (a.case_ids || []).length + ' case(s) to ' + (a.to_priority === 1 ? 'life-threatening (P1)' : 'urgent (P2)') + '. The post operator confirms each case; HQ cannot change a post\u2019s priorities.',
-    preposition: (a) => 'Asks Post ' + PLACE(a.from_post) + ' to send ' + (RESN[a.resource] || 'resources') + ' to Post ' + PLACE(a.to_post) + '. Relayed by radio; both post operators must confirm.',
+    reprioritise: (a) => 'Sends an HQ request asking Post ' + PLACE(a.post) + ' to raise ' + (a.case_ids || []).length + ' case(s) to ' + (a.to_priority === 1 ? 'life-threatening (P1)' : 'urgent (P2)') + '. The post operator confirms each case; HQ cannot change a post\u2019s priorities.',
+    preposition: (a) => 'Sends an HQ request to Post ' + PLACE(a.from_post) + ' to send ' + (RESN[a.resource] || 'resources') + ' to Post ' + PLACE(a.to_post) + '. ' + (a.from_post === SIM.POSTS[SIM.LIVE_IDX].id || a.to_post === SIM.POSTS[SIM.LIVE_IDX].id ? 'Sinzig sees it on its command-centre screen and approves or declines.' : 'Between simulated posts this is relayed by radio (concept).'),
     blind_spot: (a) => 'Logs the gap and asks for contact with ' + (a.post ? 'Post ' + PLACE(a.post) : 'this area') + ' to be restored' + (a.suggestion ? ': ' + a.suggestion : '') + '.',
   };
   function caseChip(post, id) {
@@ -262,7 +267,7 @@
       (zone ? '<p><button class="btn" type="button" data-zone="' + esc(zone.id) + '">Show on map</button></p>' : '') +
       (fnIds.length ? '<h4>Sources</h4><ol class="pd-src">' + srcs + '</ol>' : '') +
       (p.status === 'pending' ? '<p class="pd-btns"><button class="btn pri" type="button" data-act="approve" data-id="' + esc(pid) + '">Approve</button> <button class="btn" type="button" data-act="dismiss" data-id="' + esc(pid) + '">Dismiss</button></p>'
-        : '<p class="sent" style="text-align:left;max-width:none">Approved ' + hm(p.decided_ts) + ' · relay by radio · awaiting confirmation from the post</p>') +
+        : '<h4>HQ request status</h4><p class="sent" style="text-align:left;max-width:none">' + esc((p.relay && p.relay.text) || ('Approved ' + hm(p.decided_ts))) + '</p>') +
       '<p class="muted" style="font-size:12px">AI proposal (powered by Gemini). A human approves; posts confirm locally.</p>';
     drawer.classList.add('on'); drawer.dataset.pid = pid;
   }
@@ -294,6 +299,7 @@
   function rerender() { panel(SIM.getSim()); }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.act && b.dataset.id && b.dataset.id.startsWith('sim-')) { SIMST[b.dataset.id] = { status: b.dataset.act === 'approve' ? 'approved' : 'dismissed', t: Date.now() / 1000 }; rerender(); return; }
     if (b.dataset.act && b.dataset.id && live()) act(() => post('/api/proposal/' + b.dataset.id, { action: b.dataset.act }), b.dataset.act === 'approve' ? 'approved' : 'dismissed')
       .then(() => { if (b.closest('#drawer')) { if (b.dataset.act === 'approve') openProposal(b.dataset.id); else $('drawer').classList.remove('on'); } });
     else if (b.dataset.hq === 'reassess') act(() => post('/api/reassess'), 'assessing with Gemini (30–90 s)…');
@@ -451,6 +457,43 @@
   qres.addEventListener('click', (e) => { const d = e.target.closest('[data-i]'); if (d) { rs[+d.dataset.i].go(); qres.classList.remove('on'); } });
   document.addEventListener('click', (e) => { if (!e.target.closest('.search')) qres.classList.remove('on'); });
 
-  window.CAIRN_HQ = { drawZones, panel, drawProposals, openPost, openCase };
+  // ---------- the live case: one real case traced watch → phone → Sinzig command post → HQ ----------
+  const CC_BASE = (window.CAIRN_LIVE_FEED_URL || 'http://localhost:8001/api/hq_feed').replace(/\/api\/hq_feed$/, '');
+  function liveCase() {
+    const f = SIM.LIVE.raw; if (!f) return null;
+    const cs = (f.cases || []).filter((c) => c.channel !== 'sim');
+    return cs.sort((a, b) => (a.state === 'closed') - (b.state === 'closed') || a.priority - b.priority)[0] || null;
+  }
+  const STATE = { open: 'open', assigned: 'team assigned', reached: 'reached by a team', closed: 'closed' };
+  function liveBar() {
+    let el = $('livecase'); if (!el) return;
+    const c = liveCase();
+    if (!c) { setH(el, ''); el.style.display = 'none'; return; }
+    el.style.display = '';
+    const link = SIM.LIVE.link === 'on' ? 'Sinzig link on' : 'Sinzig link off · HQ shows the last data it received';
+    setH(el, '<b>LIVE CASE ' + esc(c.id) + '</b> · Post Sinzig · ' + prTag(c.priority) + ' ' + esc(PRL[c.priority]) + ' · ' + esc(STATE[c.state] || c.state) +
+      (c.needs_human ? ' · awaiting a decision at Sinzig' : '') + ' · last signal ' + (c.last_seen_s != null ? c.last_seen_s + ' s ago' : '–') + ' · <span class="muted">' + esc(link) + '</span>' +
+      ' <button class="btn pri" type="button" data-journey="' + esc(c.id) + '">Case journey ▸</button>');
+  }
+  setInterval(liveBar, 2000);
+  const LANE = (by) => /watch/i.test(by || '') ? 'Watch' : /phone|street|rescuer|team/i.test(by || '') ? 'Rescuer phone / team' : /HQ/.test(by || '') ? 'HQ' : 'Sinzig command post';
+  async function openJourney(id) {
+    const drawer = drawerEl();
+    drawer.innerHTML = '<h3>Case journey · ' + esc(id) + '<button class="btn" data-hq="closedrawer" type="button">Close</button></h3><p class="muted">Loading…</p>'; drawer.classList.add('on');
+    let cc = null, hq = { hops: [] };
+    try { const r = await fetch(CC_BASE + '/api/hq_case/' + encodeURIComponent(id), { cache: 'no-store' }); if (r.ok) cc = await r.json(); } catch (e) { /* CC unreachable */ }
+    try { hq = await (await fetch(API + '/api/live_case/' + encodeURIComponent(id), { cache: 'no-store' })).json(); } catch (e) { /* ignore */ }
+    const hops = (cc && cc.hops ? cc.hops : []).concat(hq.hops || []).sort((a, b) => (a.t || 0) - (b.t || 0));
+    const fb = !cc ? feedTimeline(id) : null;
+    const rows = hops.length ? hops.map((h) => '<li class="' + esc(h.hop || '') + '"><b>' + (h.t ? hm(h.t) : '') + '</b><span class="lane">' + esc(LANE(h.by)) + '</span>' + esc(h.text) + '</li>').join('') : '';
+    drawer.innerHTML = '<h3>Case journey · ' + esc(id) + ' <span class="livetag">LIVE</span><button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
+      '<p class="facts">One real case, traced from the victim\u2019s watch to the rescuer\u2019s phone, the Sinzig command post and HQ. Real local time.</p>' +
+      '<ol class="journey">' + rows + (fb ? fb.timeline.map((e) => '<li class="' + esc(e.kind) + '"><b>' + (e.t ? hm(e.t) : '') + '</b><span class="lane">Sinzig command post</span>' + esc(e.text) + '</li>').join('') : '') + '</ol>' +
+      (!cc ? '<p class="muted" style="font-size:12px">The command post\u2019s detailed hops appear here once its case-journey endpoint answers.</p>' : '') +
+      '<p class="muted" style="font-size:12px">Structured facts only: no names, voice or transcripts leave the post.</p>';
+  }
+  document.addEventListener('click', (e) => { const j = e.target.closest('[data-journey]'); if (j) openJourney(j.dataset.journey); });
+
+  window.CAIRN_HQ = { drawZones, panel, drawProposals, openPost, openCase, openJourney, liveCase };
   panel(SIM.getSim());
 })();

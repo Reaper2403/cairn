@@ -1,0 +1,52 @@
+"""HQ relay loop (G8): outbox contents and plain request statuses, offline (temp DB, no feed)."""
+import json
+import time
+
+import pytest
+
+from hq import config, db, relay, tools_ch
+
+
+@pytest.fixture()
+def tmpdb(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "hq.sqlite")
+    monkeypatch.setattr(db, "_conn", None)
+    monkeypatch.setattr(tools_ch, "_live_feed", lambda: None)
+    relay._feed_cache.update(t=0, reqs={})
+    yield
+    db._conn = None
+
+
+def add(pid, kind, args, status="approved", decided=None):
+    db.ex("INSERT INTO proposal VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (pid, "run", kind, args.get("post"), json.dumps(args), "r", None, "[]", status,
+                                                                   time.time(), decided or time.time(), 1))
+    return db.one("SELECT * FROM proposal WHERE id=?", (pid,))
+
+
+def test_sim_post_never_waits_forever(tmpdb):
+    p = add("p-1", "reprioritise", {"post": "cc-3", "case_ids": ["4DD0"], "to_priority": 1, "reason": "cc-3 2 P2 in zone z-5ed7497537 [s1]"})
+    assert relay.status(p)["text"].startswith("Approved (simulated) · sent to Post Dernau")
+    old = add("p-2", "preposition", {"resource": "boat", "from_post": "cc-1", "to_post": "cc-2", "reason": "x 1"}, decided=time.time() - 120)
+    st = relay.status(old)
+    assert st["status"] == "accepted" and "(simulated)" in st["text"] and "relay by radio (concept)" in st["text"]
+
+
+def test_live_post_status_from_feed(tmpdb):
+    p = add("p-3", "reprioritise", {"post": "cc-5", "case_ids": ["4DD0"], "to_priority": 1, "reason": "cc-5 1 P2"})
+    assert relay.status(p)["text"].startswith("Sent to Post Sinzig · waiting for the post")
+    db.kv_set("relay:p-3", {"request_id": "p-3", "status": "accepted", "ts": time.time(), "team": "1"})
+    st = relay.status(p)
+    assert st["status"] == "accepted" and "Team 1 en route" in st["text"]
+    db.kv_set("relay:p-3", {"request_id": "p-3", "status": "declined", "ts": time.time(), "note": "need it here"})
+    assert relay.status(p)["text"].endswith("declined " + time.strftime("%H:%M") + ": need it here")
+    assert relay.outbox("cc-5") == []          # declined requests leave the outbox
+
+
+def test_outbox_plain_and_targeted(tmpdb):
+    add("p-4", "reprioritise", {"post": "cc-5", "case_ids": ["4DD0", "7A1C"], "to_priority": 1, "reason": "cc-5: 2 P2 inside zone z-5ed7497537 [s1, s8]"})
+    add("p-5", "reprioritise", {"post": "cc-3", "case_ids": ["AAAA"], "to_priority": 1, "reason": "x 1"})
+    add("p-6", "blind_spot", {"post": "cc-5", "reason": "1", "suggestion": "x"}, status="pending")
+    items = relay.outbox("cc-5")
+    assert [i["request_id"] for i in items] == ["p-4"]
+    assert items[0]["title"] == "Raise 2 cases to life-threatening (P1)" and items[0]["case_ids"] == ["4DD0", "7A1C"]
+    assert "z-5ed" not in items[0]["detail"] and "[s1" not in items[0]["detail"] and "Sinzig" in items[0]["detail"]
