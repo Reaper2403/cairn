@@ -243,3 +243,25 @@ def test_release_resumes_even_if_model_forgets(server):
         assert d["source"] == "model" and "resume_autopilot" in [x["name"] for x in d["calls"]]
         await ph.close()
     asyncio.run(go())
+
+
+def test_closed_case_reopens_on_new_sos(server):
+    """A closed watch case that sends a new SOS comes back open (same id) and is triaged; plain beacons don't reopen it."""
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=False)})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=False)})
+        await asyncio.sleep(0.3)
+        assert server.hub.store.case("4DD0")["state"] == "closed"
+        n = len(server.hub.store.all("decision"))
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.8)
+        c = server.hub.store.case("4DD0")
+        assert c["state"] == "open" and c["autopilot"] is True and c["owner"] is None and not c.get("closed_by")
+        assert any("reopened" in h for h in c["history"]) and any("reopened" in (j.get("text") or "") for j in c["journey"])
+        assert "4DD0" in [x["case_id"] for x in server.hub.store.cases()]
+        assert len(server.hub.store.all("decision")) > n
+        await ph.close()
+    asyncio.run(go())

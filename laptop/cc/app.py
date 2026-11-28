@@ -213,11 +213,26 @@ class Hub:
             self.note(f"new case {cid} ({channel})")
         return c
 
+    def reopen(self, c: dict, why: str):
+        """A closed case whose watch sends a NEW SOS / fall / impact comes back (same case id) and is triaged again."""
+        if c.get("state") != "closed":
+            return
+        c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
+        c["has_task"], c["needs_human"] = None, False
+        c["missed_checkins"], c["unanswered_q"], c["open_question"] = 0, 0, None
+        executor.add_history(c, f"reopened: {why}")
+        executor.journey(c, "found", "watch", f"reopened: {why}")
+        self.note(f"{c['case_id']} reopened: {why}")
+        self.dash_dirty()
+
     def _observe(self, c: dict, before: dict):
         """Common bookkeeping after a beacon/snapshot: last seen, sos_since, snapshot_change event."""
         now = time.time()
         c["last_seen_ts"], c["lost"] = int(now), False
         after = watch_state(c)
+        if c.get("state") == "closed" and (after["sos_active"] or (after.get("fall_recent") and not before.get("fall_recent"))):
+            self.reopen(c, "new SOS from the watch" if after["sos_active"] else "new fall from the watch")
+            before = {}  # triage from scratch
         if after["sos_active"] and not before.get("sos_active"):
             c["sos_since_ts"] = now
             executor.add_history(c, "sos")
@@ -292,6 +307,8 @@ class Hub:
             executor.add_history(c, "check no_response")
         elif name in ("sos", "sos_cancel", "fall", "impact", "still_long"):
             event = {"type": name, "detail": {}}
+            if name in ("sos", "fall", "impact"):
+                self.reopen(c, f"new {name.upper() if name == 'sos' else name} from the watch")
             if name == "sos" and not c.get("sos_since_ts"):
                 c["sos_since_ts"] = now
             if name in ("sos", "fall"):
