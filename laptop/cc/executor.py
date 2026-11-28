@@ -27,8 +27,20 @@ def watch_command(call: dict) -> str | None:
     return None
 
 
+def journey(case: dict, step: str, by: str, text: str = "", hq_id: str | None = None):
+    """Trace of one case across hops (phone → post → HQ), shared with HQ via /api/hq_feed. One entry per (step, text)."""
+    j = case.setdefault("journey", [])
+    if any(e["step"] == step and e.get("text") == text for e in j) and step in ("found", "triaged", "escalated"):
+        return
+    j.append({"step": step, "ts": int(time.time()), "by": by, "text": text, **({"hq_id": hq_id} if hq_id else {})})
+    del j[:-30]
+
+
 def raise_alert(hub, case: dict, kind: str, reason: str):
     now = int(time.time())
+    if not any(e["step"] == "escalated" for e in case.get("journey") or []):
+        journey(case, "escalated", "local AI", f"to section leader: {reason}")
+        hub.store.save_case(case)
     for a in hub.store.all("alert"):
         if a["case_id"] == case["case_id"] and not a.get("acked"):  # one alert per case; newest reason wins
             a.update(reason=reason, kind=kind, ts=now, last_alert_ts=now, priority=case.get("priority"))
@@ -144,6 +156,9 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
     hub.store.put("approval", ap)
     hub.log.log("approval", ap, case_id=ap["case_id"])
     case = hub.store.case(ap["case_id"])
+    if case and ap["status"] in ("approved", "declined"):
+        journey(case, "decision", by, f"{ap['status'].capitalize()}: {ap['call']['name'].replace('_', ' ')}")
+        hub.store.save_case(case)
     call = ap["call"]
     n, a = call["name"], call["arguments"]
     if ap["status"] == "approved" and case:
@@ -175,6 +190,7 @@ def create_task(hub, case: dict, team_id: str, brief: str, priority: int):
     task = {"task_id": new_id("t-"), "team_id": team_id, "case_id": case["case_id"], "brief": brief, "priority": priority,
             "status": "approved", "ts": int(time.time())}
     hub.store.put("task", task)
+    journey(case, "task", "operator", f"Team {team_id} tasked")
     case["has_task"] = task["task_id"]
     case["state"] = "assigned"
     case["owner"] = case.get("owner") or f"team {team_id}"
@@ -211,6 +227,9 @@ def task_ack(hub, task_id: str, status: str, note: str = ""):
         team.update(status="free", task_id=None)
         hub.store.put("team", team)
     if case:
+        if status in ("accepted", "done", "declined"):
+            journey(case, status if status != "accepted" else "accepted", f"Team {task['team_id']}",
+                    {"done": "victim reached", "accepted": "on the way", "declined": "declined"}[status])
         if status == "done":
             case["state"] = "reached"
             add_history(case, f"team {task['team_id']} reached victim")
@@ -225,6 +244,8 @@ def task_ack(hub, task_id: str, status: str, note: str = ""):
         hub.store.save_case(case)
     if status == "declined" and case:
         hub.coordinator.enqueue(case["case_id"], {"type": "approval", "detail": {"tool": "brief_team", "status": "declined"}})
+    if task.get("hq_id") and hub.hqlink:
+        hub.hqlink.on_task_ack(task, status)
     if status in ("declined", "done") and team:
         hub.team_free(team["team_id"])
     hub.dash_dirty()
