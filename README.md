@@ -18,8 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="#why-this-exists"><strong>Why</strong></a> ·
-  <a href="#four-layers-one-case">Four layers</a> ·
+  <a href="#four-layers-one-case"><strong>Four layers</strong></a> ·
   <a href="#the-two-distilled-models">The models</a> ·
   <a href="#results">Results</a> ·
   <a href="#what-worked-and-what-didnt">What we learned</a> ·
@@ -34,12 +33,6 @@
 **CAIRN turns a wristband's SOS into a triaged, dispatched rescue, with no internet and no cell towers.** A victim's watch calls for help over Bluetooth. A rescuer's phone understands what people say, using a distilled model running on the phone. A laptop at the street runs a second distilled model that triages every victim, talks to them through their watch, and sends the nearest rescuer, all offline. When a link exists, a regional HQ sees the whole valley and advises; the street still decides.
 
 Built in 30 hours at **Big Berlin Hack 2026** (Tech: Europe, Berlin) for the **Distil Labs "Going Offline"** track.
-
-## Why this exists
-
-On **14–15 July 2021** the Ahr valley in Germany flooded overnight. Power failed, mobile networks went down, and emergency calls often never got through. The dispatch centre had to prioritise calls by hand. In **Sinzig**, twelve residents of a care home for people with disabilities drowned on the ground floor while help was hours away.
-
-That night, finding people was not the hardest part. **Coordinating many victims with too few rescuers, and no network at all,** was. That's the job we gave a small model.
 
 ## Four layers, one case
 
