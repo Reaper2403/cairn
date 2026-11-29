@@ -150,7 +150,7 @@ function op(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));}
 function set(id,html){if(lastHtml[id]===html)return;const el=$(id);if(el.contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;lastHtml[id]=html;el.innerHTML=html;}
 function connect(){ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/dash");
   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.t==="state"){S=m;S.t0=m.now;render();(m.events||[]).forEach(onEvent);}};ws.onclose=()=>setTimeout(connect,1500);}
-function beep(){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.12;o.start();o.stop(a.currentTime+.25);}catch(e){}}
+function beep(){if(!voiceOn())return;try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.value=.12;o.start();o.stop(a.currentTime+.25);}catch(e){}}
 /* read-aloud: default off, remembered per browser, one speaking tab (BroadcastChannel leader), queue cancelled before each alarm */
 const TAB=Math.random().toString(36).slice(2);let leader=TAB,leaderSeen=Date.now();let bc=null;try{bc=new BroadcastChannel("cairn-voice");}catch(e){}
 function voiceOn(){return $('voice').checked;}
