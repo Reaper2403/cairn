@@ -615,7 +615,8 @@ class Node(private val ctx: Context) {
                 if (str("status")?.lowercase() in CLOSED_STATES) { cancelTask(str("task_id"), str("watch") ?: str("case_id")); return }
                 val w = str("watch")?.takeIf { it.isNotBlank() }   // HQ team moves have watch:"" (no victim case)
                 showTask(Task(str("task_id") ?: return, str("team") ?: "", w, str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
-                    "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true)))
+                    "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true),
+                    simulated = (p["simulated"] as? JsonPrimitive)?.booleanOrNull == true || (p["task"] as? JsonObject)?.get("simulated")?.jsonPrimitive?.booleanOrNull == true))
             }
             "update" -> if ((p["kind"] as? JsonPrimitive)?.contentOrNull?.uppercase() in setOf("TASK_CANCEL", "CASE_CLOSED")) {
                 cancelTask((p["task_id"] as? JsonPrimitive)?.contentOrNull, ((p["watch"] ?: p["case_id"]) as? JsonPrimitive)?.contentOrNull)
@@ -654,7 +655,19 @@ class Node(private val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- tasks (S7 screen)
+    /** task_ids already answered (accepted/declined/done): re-sent frames for them are ignored. */
+    private val answeredTasks = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private fun showTask(t: Task) {
+        val cur = status.value.task
+        if (t.taskId in answeredTasks || (t.watch != null && "${t.watch}|${t.team}" in answeredTasks)) { L.i("task ${t.taskId} already answered: ignored"); return }
+        // simulated / report-only cases are never tasks for this phone (they stay read-only in the list)
+        if (t.simulated) { L.i("task ${t.taskId} for simulated case ${t.watch}: not shown"); return }
+        // same task id, or same (case, team): update the existing card quietly, no new popup/vibration
+        if (cur != null && (cur.taskId == t.taskId || (cur.watch == t.watch && cur.team == t.team))) {
+            L.i("task ${t.taskId} duplicate of ${cur.taskId}: updated quietly")
+            status.update { st -> st.copy(task = st.task?.copy(taskId = t.taskId, brief = t.brief, priority = t.priority)) }
+            return
+        }
         L.i("task shown ${t.taskId} team=${t.team} watch=${t.watch}")
         status.update { it.copy(task = t) }
         if (status.value.ttsOn) main.post { speech.speak("New task. ${t.brief}") }
@@ -663,6 +676,7 @@ class Node(private val ctx: Context) {
 
     fun taskAck(st: String, note: String = "") {
         val t = status.value.task ?: return
+        if (st != "accepted") { answeredTasks.add(t.taskId); answeredTasks.add("${t.watch}|${t.team}") }
         if (!t.taskId.startsWith("local-")) cmd.send("task_ack", buildJsonObject { put("task_id", t.taskId); put("status", st); put("note", note) })
         status.update { it.copy(task = if (st == "accepted") t.copy(state = "accepted") else null) }
         if (st == "accepted") dismissAlertsFor(t.watch)
@@ -703,12 +717,12 @@ class Node(private val ctx: Context) {
             val since = c.veryCloseSinceMs ?: now.also { t -> store.mutate(id4) { it.copy(veryCloseSinceMs = t) } }
             val last = alerted["close|$id4"] ?: 0L
             // once per 5 min per watch, and only while the case is still on autopilot (not taken over)
-            if (now - since >= 5000 && c.autopilot && now - last >= 5 * 60_000) {
+            if (now - since >= 5000 && c.autopilot && last == 0L) {   // once per incident (newIncident clears it)
                 alerted["close|$id4"] = now
                 if (c.linked(now)) play(id4, "RESCUERS_CLOSE", source = "rule")
                 raise(Alert("very_close", id4, ""))   // autopilot line is derived live from the latest case_view in the UI
             }
-        } else if (c.veryCloseSinceMs != null) store.mutate(id4) { it.copy(veryCloseSinceMs = null) }
+        } else if (c.veryCloseSinceMs != null) store.mutate(id4) { it.copy(veryCloseSinceMs = null) }   // alerted["close|id"] stays: no re-alert this incident
     }
 
     private fun raise(a: Alert) {
@@ -914,6 +928,7 @@ class Node(private val ctx: Context) {
         L.i("$id4 NEW INCIDENT: $why")
         closedCases.remove(id4); forgetClosed(id4); newSosSinceClose.add(id4)
         alerted.keys.removeAll { it.endsWith("|$id4") }
+        answeredTasks.removeAll { it.startsWith("$id4|") }
         dismissAlertsFor(id4)
         store.mutate(id4) { old -> Case(id4).copy(kind = old.kind, rssi = old.rssi, bars = old.bars, band = old.band, trend = old.trend,
             lastSeenMs = old.lastSeenMs, gattLinked = old.gattLinked, wifiIp = old.wifiIp, udpIp = old.udpIp).withEvent("Watch", "new incident: $why", "sensor") }
