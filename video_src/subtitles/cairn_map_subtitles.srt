@@ -1,0 +1,19 @@
+1
+00:00:00,800 --> 00:00:04,000
+So we built CAIRN for exactly this: a valley with no network at all.
+
+2
+00:00:04,000 --> 00:00:06,800
+It starts with a cheap wristband, still sending a signal, no network needed.
+
+3
+00:00:06,800 --> 00:00:09,400
+A rescuer's phone picks that up and makes sense of it, right on the phone.
+
+4
+00:00:09,400 --> 00:00:11,600
+The local post coordinates everyone nearby, still completely offline.
+
+5
+00:00:11,600 --> 00:00:14,800
+Only headquarters, outside the zone, ever goes online. It advises; the ground decides.

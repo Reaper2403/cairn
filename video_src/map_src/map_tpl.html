@@ -1,0 +1,127 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CAIRN map</title>
+<style>
+html,body{margin:0;background:#070b10;width:1920px;height:1080px;overflow:hidden;font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif}
+svg{position:absolute;inset:0}
+.lbl{fill:#c9d3de;font-size:22px;font-weight:500;letter-spacing:.2px}
+.lbl.dim{fill:#6b7785}
+.cap{font-size:20px;font-weight:600;letter-spacing:1.6px}
+.small{font-size:17px;fill:#9aa7b4}
+#sub{position:absolute;left:0;right:0;bottom:56px;text-align:center}
+#sub span{display:inline-block;background:rgba(0,0,0,.62);color:#fff;font-size:40px;font-weight:600;padding:8px 22px;border-radius:6px}
+#title{position:absolute;left:56px;top:44px;color:#e8eef5}
+#title .a{font-size:20px;letter-spacing:3px;color:#8796a6;font-weight:600}
+#title .b{font-size:40px;font-weight:700;margin-top:6px}
+#stack{position:absolute;left:740px;top:560px;width:480px}
+.row{display:flex;align-items:center;gap:14px;margin-bottom:10px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);opacity:.0;transform:translateX(20px)}
+.row .ic{width:30px;height:30px;border-radius:50%;flex:none}
+.row .t1{color:#fff;font-size:21px;font-weight:700}
+.row .t2{color:#a9b6c3;font-size:17px;margin-top:2px}
+.row .tag{margin-left:auto;font-size:13px;font-weight:700;letter-spacing:1.5px;padding:4px 8px;border-radius:4px}
+</style></head><body>
+<svg id="s" viewBox="0 0 1920 1080" width="1920" height="1080">
+<defs>
+ <filter id="blur40" filterUnits="userSpaceOnUse" x="-400" y="-400" width="2720" height="1880"><feGaussianBlur stdDeviation="42"/></filter>
+ <filter id="blur10" filterUnits="userSpaceOnUse" x="-200" y="-200" width="2320" height="1480"><feGaussianBlur stdDeviation="8"/></filter>
+ <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <radialGradient id="vig" cx="50%" cy="50%" r="75%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".75"/></radialGradient>
+ <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#ffffff" stroke-opacity=".035"/></pattern>
+</defs>
+<rect width="1920" height="1080" fill="url(#grid)"/>
+<g id="rhine"></g>
+<g id="zone"></g>
+<g id="river"></g>
+<g id="links"></g>
+<g id="masts"></g>
+<g id="towns"></g>
+<g id="watches"></g>
+<g id="phones"></g>
+<g id="posts"></g>
+<g id="hq"></g>
+<g id="zonelbl"></g>
+<rect width="1920" height="1080" fill="url(#vig)" pointer-events="none"/>
+</svg>
+<div id="title"><div class="a">AHR VALLEY · GERMANY</div><div class="b">CAIRN · four layers</div></div>
+<div id="stack">
+ <div class="row" id="r1"><div class="ic" style="background:#fff;box-shadow:0 0 14px #fff"></div><div><div class="t1">Everyday smartwatch</div><div class="t2">beacons with zero network</div></div><div class="tag" style="color:#ff8a8a;background:rgba(255,80,80,.12)">OFFLINE</div></div>
+ <div class="row" id="r2"><div class="ic" style="background:#ffb547;box-shadow:0 0 14px #ffb547"></div><div><div class="t1">Rescuer phone</div><div class="t2">understands people · AI on the device</div></div><div class="tag" style="color:#ff8a8a;background:rgba(255,80,80,.12)">OFFLINE</div></div>
+ <div class="row" id="r3"><div class="ic" style="background:#3ee08f;border-radius:6px;box-shadow:0 0 14px #3ee08f"></div><div><div class="t1">Local post</div><div class="t2">AI triage · a human approves</div></div><div class="tag" style="color:#ff8a8a;background:rgba(255,80,80,.12)">OFFLINE</div></div>
+ <div class="row" id="r4"><div class="ic" style="background:#4aa8ff;box-shadow:0 0 14px #4aa8ff"></div><div><div class="t1">Global HQ</div><div class="t2">fuses all posts · advises only</div></div><div class="tag" style="color:#7cc0ff;background:rgba(74,168,255,.14)">ONLINE</div></div>
+</div>
+<div id="sub"><span id="subt"></span></div>
+<script>
+/*DATA*/
+const NS="http://www.w3.org/2000/svg";
+const $=id=>document.getElementById(id);
+const el=(p,tag,a={})=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const pathD=pts=>"M"+pts.map(p=>p.join(",")).join("L");
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const ease=x=>{x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+const ramp=(t,a,b)=>ease((t-a)/(b-a));
+function at(f){const d=f*D.L,c=D.cum;let i=1;while(i<c.length-1&&c[i]<d)i++;const a=D.ahr[i-1],b=D.ahr[i],u=cl((d-c[i-1])/Math.max(c[i]-c[i-1],1e-9));return[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]}
+
+// static build
+D.rh.forEach(s=>{el($("rhine"),"path",{d:pathD(s),fill:"none",stroke:"#2a4a6b",'stroke-width':16,'stroke-linecap':"round",opacity:.9});});
+const rl=el($("rhine"),"text",{x:1650,y:880,class:"lbl dim",'font-style':"italic"});rl.textContent="Rhine";
+const ahrD=pathD(D.ahr);
+const zone1=el($("zone"),"path",{d:ahrD,fill:"none",stroke:"#ff2a2a",'stroke-width':210,'stroke-linecap':"round",'stroke-linejoin':"round",filter:"url(#blur40)",opacity:0});
+const zone2=el($("zone"),"path",{d:ahrD,fill:"none",stroke:"#ff3b3b",'stroke-width':120,'stroke-linecap':"round",'stroke-linejoin':"round",opacity:0,filter:"url(#blur10)"});
+const rglow=el($("river"),"path",{d:ahrD,fill:"none",stroke:"#5fb4ff",'stroke-width':10,'stroke-linecap':"round",filter:"url(#blur10)",opacity:.7});
+const rline=el($("river"),"path",{d:ahrD,fill:"none",stroke:"#9fd3ff",'stroke-width':3.2,'stroke-linecap':"round",'stroke-linejoin':"round"});
+const RL=rline.getTotalLength();[rline,rglow].forEach(p=>{p.setAttribute("stroke-dasharray",RL);});
+const towns=D.towns.map(t=>{const g=el($("towns"),"g",{opacity:0});el(g,"circle",{cx:t.x,cy:t.y,r:5,fill:t.dim?"#6b7785":"#dfe7ef"});const tx=el(g,"text",{x:t.x+t.dx,y:t.y+t.dy,class:"lbl"+(t.dim?" dim":"")});tx.textContent=t.n;return g});
+const masts=D.masts.map(m=>{const g=el($("masts"),"g",{opacity:0});
+ const on=el(g,"g",{});el(on,"path",{d:`M${m.x} ${m.y-14}L${m.x-8} ${m.y+12}M${m.x} ${m.y-14}L${m.x+8} ${m.y+12}M${m.x-5} ${m.y+3}H${m.x+5}`,stroke:"#dfe7ef",'stroke-width':2.4,fill:"none"});
+ [10,17].forEach(r=>el(on,"path",{d:`M${m.x-r} ${m.y-14-r*.4}A${r} ${r} 0 0 1 ${m.x+r} ${m.y-14-r*.4}`,stroke:"#dfe7ef",'stroke-width':2,fill:"none",opacity:.8}));
+ const off=el(g,"g",{opacity:0});el(off,"path",{d:`M${m.x} ${m.y-14}L${m.x-8} ${m.y+12}M${m.x} ${m.y-14}L${m.x+8} ${m.y+12}`,stroke:"#ff6b6b",'stroke-width':2.4,fill:"none",opacity:.55});
+ el(off,"path",{d:`M${m.x-9} ${m.y-25}L${m.x+9} ${m.y-7}M${m.x+9} ${m.y-25}L${m.x-9} ${m.y-7}`,stroke:"#ff4d4d",'stroke-width':3.2,'stroke-linecap':"round"});
+ return{g,on,off}});
+const zl=el($("zonelbl"),"g",{opacity:0});
+el(zl,"rect",{x:56,y:150,width:470,height:76,rx:10,fill:"rgba(60,0,0,.65)",stroke:"#ff4d4d",'stroke-opacity':.6});
+const z1=el(zl,"text",{x:80,y:182,class:"cap",fill:"#ff8a8a"});z1.textContent="OFFLINE ZONE";
+const z2=el(zl,"text",{x:80,y:210,class:"small"});z2.textContent="no power · no mobile network · no internet";
+const watches=D.watches.map(w=>{const g=el($("watches"),"g",{opacity:0});const rings=[0,1].map(()=>el(g,"circle",{cx:w.x,cy:w.y,r:6,fill:"none",stroke:"#ffffff",'stroke-width':1.6}));el(g,"circle",{cx:w.x,cy:w.y,r:5.5,fill:"#fff",filter:"url(#glow)"});return{g,rings,w}});
+const phones=D.phones.map(p=>{const g=el($("phones"),"g",{opacity:0});const lines=p.w.map(()=>el($("links"),"line",{stroke:"#ffb547",'stroke-width':2,opacity:0}));const pl=el($("links"),"line",{stroke:"#3ee08f",'stroke-width':2.2,'stroke-dasharray':"6 7",opacity:0});const r=el(g,"rect",{width:16,height:26,rx:4,fill:"#ffb547",filter:"url(#glow)"});return{g,r,lines,pl,p}});
+const posts=D.posts.map(p=>{const g=el($("posts"),"g",{opacity:0});const halo=el(g,"circle",{cx:p.x,cy:p.y,r:38,fill:"#3ee08f",opacity:.12});el(g,"rect",{x:p.x-17,y:p.y-17,width:34,height:34,rx:7,fill:p.sim?"#1f6b47":"#3ee08f",stroke:"#3ee08f",'stroke-width':2,filter:"url(#glow)"});const t=el(g,"text",{x:p.x+30,y:p.y+8,class:"lbl",fill:"#bff5d8",style:"fill:#bff5d8;font-weight:700"});t.textContent=p.n;if(p.sim){const s=el(g,"text",{x:p.x+30,y:p.y+32,class:"small"});s.textContent="(simulated)";}return{g,halo,p}});
+const H=D.hq, S=D.posts[1];
+const up=el($("links"),"path",{d:`M${S.x} ${S.y}C${S.x+160} ${S.y-40},${H.x-200} ${H.y+160},${H.x} ${H.y}`,fill:"none",stroke:"#4aa8ff",'stroke-width':3,'stroke-dasharray':"10 10",opacity:0});
+const hq=el($("hq"),"g",{opacity:0});const hqh=el(hq,"circle",{cx:H.x,cy:H.y,r:60,fill:"#4aa8ff",opacity:.12});
+el(hq,"circle",{cx:H.x,cy:H.y,r:22,fill:"#4aa8ff",filter:"url(#glow)"});
+const h1=el(hq,"text",{x:H.x,y:H.y+62,'text-anchor':"middle",class:"lbl",style:"fill:#cfe6ff;font-weight:700"});h1.textContent="Global HQ";
+const h2=el(hq,"text",{x:H.x,y:H.y+86,'text-anchor':"middle",class:"small"});h2.textContent="outside the zone · online";
+const gate=el($("hq"),"g",{opacity:0});const gx=(S.x+H.x)/2+40,gy=(S.y+H.y)/2+30;
+el(gate,"rect",{x:gx-62,y:gy-18,width:124,height:34,rx:17,fill:"#0d1b2b",stroke:"#4aa8ff"});const gt=el(gate,"text",{x:gx,y:gy+5,'text-anchor':"middle",class:"small",style:"fill:#cfe6ff;font-weight:600"});gt.textContent="uplink switch";
+
+const SUBS=[[0.8,3.8,"So we built CAIRN for exactly this: a valley with no network at all."],[3.8,6.0,"It starts with a cheap wristband, still sending a signal, no network needed."],[6.0,8.4,"A rescuer's phone picks that up and makes sense of it, right on the phone."],[8.4,10.4,"The local post coordinates everyone nearby, still completely offline."],[10.4,13.2,"Only headquarters, outside the zone, ever goes online. It advises; the ground decides."]];
+const rows=[["r1",3.8],["r2",6.0],["r3",8.4],["r4",10.4]];
+
+const NB=[0,0.5,5.06,9.0,13.24,17.22,22.42,24.4],OB=[0,0.8,3.8,6.0,8.4,10.4,13.2,15];
+function warp(t){for(let i=1;i<NB.length;i++)if(t<=NB[i])return OB[i-1]+(t-NB[i-1])*(OB[i]-OB[i-1])/(NB[i]-NB[i-1]);return 15}
+window.render=function(T){const t=warp(T);
+ // river draw
+ const rd=ramp(t,0,1.6);[rline,rglow].forEach(p=>p.setAttribute("stroke-dashoffset",RL*(1-rd)));
+ towns.forEach((g,i)=>g.setAttribute("opacity",ramp(t,0.4+i*0.12,0.9+i*0.12)));
+ $("title").style.opacity=ramp(t,0,0.8);
+ // outage
+ masts.forEach((m,i)=>{m.g.setAttribute("opacity",ramp(t,0.5+0.95*D.masts[i].f,0.8+0.95*D.masts[i].f));const k=ramp(t,1.7+i*0.16,1.95+i*0.16);m.on.setAttribute("opacity",1-k);m.off.setAttribute("opacity",k);});
+ const z=ramp(t,1.6,3.2);zone1.setAttribute("opacity",.34*z);zone2.setAttribute("opacity",.16*z);
+ zl.setAttribute("opacity",ramp(t,2.6,3.2));
+ // watches
+ watches.forEach((w,i)=>{w.g.setAttribute("opacity",ramp(t,3.8+i*0.05,4.2+i*0.05));w.rings.forEach((r,j)=>{const ph=((t*0.8+w.w.ph+j*.5)%1);r.setAttribute("r",6+ph*30);r.setAttribute("opacity",(1-ph)*0.7)})});
+ // phones
+ phones.forEach((p,i)=>{const a=ramp(t,6.0+i*0.12,6.5+i*0.12);p.g.setAttribute("opacity",a);const f=p.p.f0+(p.p.f1-p.p.f0)*cl((t-6)/9);const [x,y]=at(f);const px=x+8,py=y-34;p.r.setAttribute("x",px-8);p.r.setAttribute("y",py-13);
+  p.lines.forEach((l,j)=>{const w=D.watches[p.p.w[j]];const k=ramp(t,6.5+i*0.12+j*0.15,7.0+i*0.12+j*0.15);l.setAttribute("x1",px);l.setAttribute("y1",py);l.setAttribute("x2",px+(w.x-px)*k);l.setAttribute("y2",py+(w.y-py)*k);l.setAttribute("opacity",.85*k)});
+  const po=D.posts[p.p.post];const k2=ramp(t,8.8+i*0.12,9.4+i*0.12);p.pl.setAttribute("x1",px);p.pl.setAttribute("y1",py);p.pl.setAttribute("x2",px+(po.x-px)*k2);p.pl.setAttribute("y2",py+(po.y-py)*k2);p.pl.setAttribute("opacity",.9*k2);p.pl.setAttribute("stroke-dashoffset",-t*30)});
+ // posts
+ posts.forEach((p,i)=>{p.g.setAttribute("opacity",ramp(t,8.4+i*0.25,8.9+i*0.25)*(p.p.sim?.75:1));p.halo.setAttribute("r",38+6*Math.sin(t*3+i))});
+ // HQ
+ hq.setAttribute("opacity",ramp(t,10.4,10.9));hqh.setAttribute("r",60+8*Math.sin(t*2.4));
+ gate.setAttribute("opacity",ramp(t,11.0,11.4));
+ const u=ramp(t,11.3,12.1);up.setAttribute("opacity",u);up.setAttribute("stroke-dashoffset",-t*40);
+ // stack
+ rows.forEach(([id,s])=>{const k=ramp(t,s,s+0.5);const r=$(id);r.style.opacity=k*(t>s+0.5&&t<15?1:1);r.style.transform=`translateX(${20*(1-k)}px)`;
+  const active=rows.findIndex(x=>x[0]===id)===rows.filter(x=>t>=x[1]).length-1; r.style.borderColor=active?"rgba(255,255,255,.35)":"rgba(255,255,255,.07)"; r.style.background=active?"rgba(255,255,255,.09)":"rgba(255,255,255,.04)"});
+ // subs
+ const s=SUBS.find(x=>t>=x[0]&&t<x[1]);$("subt").textContent=s?s[2]:"";$("sub").style.display=s?"block":"none";
+};
+window.render(new URLSearchParams(location.search).get("t")*1||24.4);
+</script></body></html>

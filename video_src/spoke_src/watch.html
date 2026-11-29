@@ -1,0 +1,71 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CAIRN watch</title>
+<style>
+html,body{margin:0;background:#070b10;width:1920px;height:1080px;overflow:hidden;font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif;
+ background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px}
+.w{position:absolute;top:312px;width:300px;opacity:0;transform:translateY(20px)}
+.case{width:300px;height:364px;border-radius:64px;background:linear-gradient(145deg,#3a3f46,#15181c);padding:14px;box-sizing:border-box;box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.scr{width:272px;height:336px;border-radius:52px;background:#000;position:relative;overflow:hidden;font-family:"SF Mono",Menlo,monospace;color:#fff;text-align:center}
+.step{margin-top:26px;text-align:center;color:#fff;font-size:30px;font-weight:800;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+.step small{display:block;color:#9aa7b4;font-size:20px;font-weight:600;margin-top:6px}
+.num{display:inline-block;width:40px;height:40px;border-radius:50%;background:#1d242c;color:#fff;font-size:22px;line-height:40px;margin-right:10px;vertical-align:2px}
+.t{position:absolute;left:0;right:0}
+#top{position:absolute;left:0;right:0;top:40px;text-align:center;opacity:0}
+#top .cap{color:#dfe7ef;font-size:26px;font-weight:700;margin-top:6px}
+#sub{position:absolute;left:0;right:0;bottom:34px;text-align:center}
+#sub span{display:inline-block;background:rgba(0,0,0,.7);color:#fff;font-size:34px;font-weight:600;padding:6px 20px;border-radius:6px}
+#arrow{position:absolute;top:470px;left:0;right:0;opacity:0}
+</style></head><body>
+<div id="top">
+<svg width="760" height="212" viewBox="0 0 760 212">
+ <defs><filter id="g"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+ <!-- rescuer -->
+ <g stroke="#ffb547" stroke-width="5" fill="none" stroke-linecap="round" filter="url(#g)"><circle cx="70" cy="48" r="22"/><path d="M70 72v58M70 90l-30 26M70 90l30 22M70 130l-22 46M70 130l22 46"/><path d="M48 36q22-20 44 0"/></g>
+ <text x="70" y="206" fill="#ffb547" font-size="20" font-weight="800" text-anchor="middle" font-family="Helvetica Neue,Arial">rescuer</text>
+ <!-- AI bot -->
+ <g stroke="#3ee08f" stroke-width="5" fill="none" filter="url(#g)"><rect x="168" y="40" width="80" height="62" rx="20"/><rect x="178" y="108" width="60" height="62" rx="16"/><circle cx="192" cy="70" r="6" fill="#3ee08f"/><circle cx="224" cy="70" r="6" fill="#3ee08f"/><path d="M208 40v-16"/><circle cx="208" cy="20" r="5" fill="#3ee08f"/></g>
+ <text x="208" y="206" fill="#3ee08f" font-size="20" font-weight="800" text-anchor="middle" font-family="Helvetica Neue,Arial">the post's AI</text>
+ <!-- waves -->
+ <g id="waves" fill="none" stroke="#00d8ff" stroke-width="5" stroke-linecap="round"><path d="M320 70q22 30 0 60"/><path d="M350 55q34 45 0 90"/><path d="M380 40q46 60 0 120"/><path d="M410 25q58 75 0 150" /></g>
+ <!-- watch -->
+ <g filter="url(#g)"><rect x="540" y="30" width="110" height="134" rx="30" fill="#15181c" stroke="#dfe7ef" stroke-width="5"/><rect x="556" y="46" width="78" height="102" rx="20" fill="#000"/><circle cx="595" cy="97" r="22" fill="#ff3b30"/><text x="595" y="104" fill="#fff" font-size="17" font-weight="900" text-anchor="middle" font-family="Menlo">SOS</text><rect x="566" y="0" width="58" height="30" rx="6" fill="#2a2f36"/><rect x="566" y="164" width="58" height="26" rx="6" fill="#2a2f36"/></g>
+ <text x="700" y="104" fill="#fff" font-size="20" font-weight="800" font-family="Helvetica Neue,Arial">victim</text>
+</svg>
+<div class="cap">A rescuer, or the post's AI, can talk to the watch, with no network</div>
+</div>
+<div id="W"></div>
+<div id="sub"><span id="subt"></span></div>
+<script>
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2},ramp=(t,a,b)=>ease((t-a)/(b-a));
+const G="#00C853",R="#FF3B30",C="#00D8FF",GR="#8A8A8A",DG="#2A2A2A";
+const FACES=[
+ ["Rescuers connected","no network needed",`<div class="t" style="top:34px;color:${C};font-size:15px;font-weight:800">RESCUER NEARBY</div>
+  <svg class="t" style="top:62px" width="272" height="130" viewBox="0 0 272 130"><circle cx="136" cy="65" r="56" fill="none" stroke="${G}" stroke-width="8"/><path d="M106 66l20 22 40-46" fill="none" stroke="${G}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="t" style="top:206px;font-size:22px;font-weight:800">RESCUE TEAM</div><div class="t" style="top:236px;color:${G};font-size:30px;font-weight:900">CONNECTED</div>
+  <div class="t" style="top:286px;font-size:14px;font-weight:700">YOU ARE NOT ALONE</div>`],
+ ["A voice plays","from a rescuer or the AI",`<div class="t" style="top:34px;left:26px;right:26px;border:2px solid ${C};background:#00343F;border-radius:8px;color:${C};font-size:13px;font-weight:800;padding:4px 0">FROM TEAM</div>
+  <div class="t" style="top:84px;font-size:24px;font-weight:900">PLAYING</div><div id="bars" class="t" style="top:130px;height:80px"></div>
+  <div class="t" style="top:222px;left:20px;right:20px;height:8px;border-radius:4px;background:${DG}"><div id="prog" style="height:8px;border-radius:4px;background:${C};width:0"></div></div>
+  <div class="t" style="top:268px;left:20px;right:20px;border:3px solid ${C};border-radius:12px;background:#00343F;font-size:15px;font-weight:800;padding:9px 0">HOLD TO REPLY</div>`],
+ ["Hold to talk","they can answer by voice",`<div class="t" style="top:34px;color:${C};font-size:18px;font-weight:900">HOLD TO TALK</div>
+  <svg class="t" style="top:72px" width="272" height="200" viewBox="0 0 272 200"><circle id="talk" cx="136" cy="100" r="84" fill="#00343F" stroke="${C}" stroke-width="5"/><rect x="122" y="62" width="28" height="48" rx="14" fill="#fff"/><path d="M110 98q26 34 52 0M136 120v18M120 140h32" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
+  <div class="t" style="top:292px;color:${GR};font-size:13px">tap X to close</div>`],
+ ["Twist to answer","a wrist twist = YES · up-down = NO",`<div class="t" style="top:34px;left:24px;text-align:left;color:${C};font-size:14px;font-weight:800">QUESTION</div>
+  <div class="t" style="top:62px;font-size:24px;font-weight:900;line-height:1.15">ARE YOU<br>TRAPPED?</div><div class="t" style="top:128px;color:${GR};font-size:12px">tap, or move your wrist</div>
+  <div id="yes" style="position:absolute;left:14px;top:168px;width:116px;height:118px;border-radius:20px;background:#0B3D1E;border:3px solid ${G};box-sizing:border-box"><div style="font-size:34px;font-weight:900;margin-top:22px">YES</div><div style="color:${G};font-size:14px;font-weight:800;margin-top:8px">twist</div></div>
+  <div style="position:absolute;left:142px;top:168px;width:116px;height:118px;border-radius:20px;background:#6B0F0A;border:3px solid ${R};box-sizing:border-box"><div style="font-size:34px;font-weight:900;margin-top:22px">NO</div><div style="color:${R};font-size:14px;font-weight:800;margin-top:8px">up-down</div></div>`],
+];
+const X=[100,560,1020,1480], W=document.getElementById("W"), els=[];
+const IMGS=["watch_photos/w1.jpg","watch_photos/w2.jpg","watch_photos/w3.jpg","watch_photos/w4.jpg"];const imgs=[];
+FACES.forEach((f,i)=>{const d=document.createElement("div");d.className="w";d.style.left=X[i]+"px";d.style.width="390px";d.innerHTML=`<div style="width:390px;height:520px;border-radius:22px;overflow:hidden;border:3px solid rgba(255,255,255,.14);box-shadow:0 18px 40px rgba(0,0,0,.6)"><img src="${IMGS[i]}" style="width:100%;height:100%;object-fit:cover;transform-origin:50% 50%"></div><div class="step"><span class="num">${i+1}</span>${f[0]}<small>${f[1]}</small></div>`;W.appendChild(d);els.push(d);imgs.push(d.querySelector("img"))});
+const bars=document.createElement("div");const pk=[.3,.6,.9,.5,.8,1,.7,.4,.9,.6,.3,.8,.5,.7,.4,.6];
+pk.forEach((p,i)=>{const b=document.createElement("div");Object.assign(b.style,{position:"absolute",left:(24+i*14)+"px",width:"8px",height:(p*70)+"px",bottom:"0",borderRadius:"3px",background:DG});bars.appendChild(b)});
+const SUB=[[0.15,4.9,"And for the person under the rubble, all it takes is the watch on their wrist."]];
+window.render=function(t){
+ const top=document.getElementById("top");top.style.opacity=ramp(t,0,0.4);
+ document.querySelectorAll("#waves path").forEach((p,i)=>p.style.opacity=0.25+0.75*((Math.sin(t*6-i*0.9)+1)/2));
+ els.forEach((e,i)=>{const k=ramp(t,0.3+i*0.35,0.75+i*0.35);e.style.opacity=k;e.style.transform=`translateY(${20*(1-k)}px)`});
+ imgs.forEach((im,i)=>im.style.transform=`scale(${1+0.06*cl((t-0.3-i*0.35)/4)})`);
+ const s=SUB.find(x=>t>=x[0]&&t<x[1]);document.getElementById("subt").textContent=s?s[2]:"";document.getElementById("sub").style.display=s?"block":"none";
+};
+window.render(new URLSearchParams(location.search).get("t")*1||4.5);
+</script></body></html>

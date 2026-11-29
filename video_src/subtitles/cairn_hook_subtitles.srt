@@ -1,0 +1,49 @@
+1
+00:00:03,000 --> 00:00:06,400
+14th of July 2021, the river Ahr rose faster
+than anyone had planned for.
+
+2
+00:00:06,400 --> 00:00:08,900
+As the power failed,
+the mobile network went with it.
+
+3
+00:00:08,900 --> 00:00:10,600
+Emergency radio was overloaded.
+
+4
+00:00:10,600 --> 00:00:12,900
+Many calls for help never got through.
+
+5
+00:00:12,900 --> 00:00:15,700
+Warnings to leave reached many residents
+only around 11 at night,
+
+6
+00:00:15,700 --> 00:00:17,500
+when the water was already in the streets.
+
+7
+00:00:17,600 --> 00:00:20,800
+In Sinzig, 12 residents of a care home
+for people with disabilities
+
+8
+00:00:20,800 --> 00:00:22,000
+drowned on the ground floor.
+
+9
+00:00:22,100 --> 00:00:24,400
+In the Ahr valley, 134 people died.
+
+10
+00:00:24,600 --> 00:00:28,000
+When the network goes,
+the people who need help become invisible.
+
+11
+00:00:28,100 --> 00:00:30,900
+We built something that works when it doesn't.
+
