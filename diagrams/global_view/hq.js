@@ -583,14 +583,23 @@
     const fc = ((SIM.LIVE.raw || {}).cases || []).find((c) => c.id === id);
     const STEP = { found: 'Found', triaged: 'Triaged by the local AI', escalated: 'Escalated to a human', hq_request: 'HQ request received at Sinzig',
       decision: 'Sinzig operator decided', task: 'Team assigned', accepted: 'Team accepted · on the way', declined: 'Declined', done: 'Reached by the team · done', sos: 'SOS pressed on the watch' };
-    const ccHops = cc && cc.hops ? cc.hops : (fc && fc.journey ? fc.journey.map((j) => ({ t: j.ts, hop: j.step, by: j.by || '', text: (STEP[j.step] || j.step) + (j.text ? ': ' + j.text : '') + (j.by ? ' · ' + j.by : '') })) : []);
+    const toHop = (j) => ({ t: j.ts, hop: j.step, by: j.by || '', text: (STEP[j.step] || j.step) + (j.text ? ': ' + j.text : '') + (j.by ? ' · ' + j.by : '') });
+    // current incident only: the post sends earlier incidents in previous_journeys; older feeds keep them inline, so split at the last 'found'
+    let cur = fc && fc.journey ? fc.journey.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0)) : [];
+    const prev = (fc && fc.previous_journeys ? fc.previous_journeys.slice() : []);
+    const cut = cur.map((h) => h.step).lastIndexOf('found');
+    if (cut > 0) { prev.push({ closed_ts: cur[cut - 1].ts, journey: cur.slice(0, cut) }); cur = cur.slice(cut); }
+    const t0 = cur.length ? cur[0].ts : 0;
+    const ccHops = cc && cc.hops ? cc.hops.filter((h) => !t0 || (h.t || 0) >= t0) : cur.map(toHop);
     if (ccHops.length) cc = cc || { hops: ccHops };
-    const hops = ccHops.concat(hq.hops || []).sort((a, b) => (a.t || 0) - (b.t || 0));
+    const hops = ccHops.concat((hq.hops || []).filter((h) => !t0 || (h.t || 0) >= t0)).sort((a, b) => (a.t || 0) - (b.t || 0));
+    const earlier = prev.map((p) => '<details class="earlier"><summary class="muted">Earlier incident · closed ' + (p.closed_ts ? hm(p.closed_ts) : '–') + ' ▸</summary><ol class="journey">' +
+      (p.journey || []).map(toHop).map((h) => '<li class="' + esc(h.hop || '') + '"><b>' + (h.t ? hm(h.t) : '') + '</b><span class="lane">' + esc(LANE(h.by)) + '</span>' + esc(h.text) + '</li>').join('') + '</ol></details>').join('');
     const fb = !ccHops.length ? feedTimeline(id) : null;
     const rows = hops.length ? hops.map((h) => '<li class="' + esc(h.hop || '') + '"><b>' + (h.t ? hm(h.t) : '') + '</b><span class="lane">' + esc(LANE(h.by)) + '</span>' + esc(h.text) + '</li>').join('') : '';
     drawer.innerHTML = '<h3>Case journey · ' + esc(id) + ' <span class="livetag">LIVE</span><button class="btn" data-hq="closedrawer" type="button">Close</button></h3>' +
       '<p class="facts">One real case, traced from the victim\u2019s watch to the rescuer\u2019s phone, the Sinzig command post and HQ. Real local time.</p>' +
-      '<ol class="journey">' + rows + (fb ? fb.timeline.map((e) => '<li class="' + esc(e.kind) + '"><b>' + (e.t ? hm(e.t) : '') + '</b><span class="lane">Sinzig command post</span>' + esc(e.text) + '</li>').join('') : '') + '</ol>' +
+      '<ol class="journey">' + rows + (fb ? fb.timeline.map((e) => '<li class="' + esc(e.kind) + '"><b>' + (e.t ? hm(e.t) : '') + '</b><span class="lane">Sinzig command post</span>' + esc(e.text) + '</li>').join('') : '') + '</ol>' + earlier +
       (!cc ? '<p class="muted" style="font-size:12px">The command post\u2019s detailed hops appear here once its case-journey endpoint answers.</p>' : '') +
       '<p class="muted" style="font-size:12px">Structured facts only: no names, voice or transcripts leave the post.</p>';
   }

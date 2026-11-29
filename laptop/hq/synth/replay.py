@@ -3,6 +3,7 @@
     .venv/bin/python -m hq.synth.replay --reset            # wipe sim rows, start the incident 235 min ago (now = 09:55 in the story)
     .venv/bin/python -m hq.synth.replay                    # continue the same incident (anchor kept in data/replay_state.json)
     .venv/bin/python -m hq.synth.replay --at 120 --once    # backfill up to minute 120 and exit
+At the end of the timeline it resets and replays again (use --no-loop to exit instead); a failed insert is retried.
 
 Rows only reach the Cloud when their post's uplink window is open (dashboard schedule), in bursts every 30 s, with a
 `sync` row per burst. Real time by default (--speed 1), so data ages are real. Every row is source='sim'.
@@ -41,10 +42,20 @@ def main(argv=None):
     ap.add_argument("--at", type=float, default=235.0, help="scenario minute that 'now' corresponds to on a fresh start")
     ap.add_argument("--speed", type=float, default=1.0, help=">1 compresses the future (row times then run ahead of the wall clock)")
     ap.add_argument("--once", action="store_true", help="backfill up to now and exit")
+    ap.add_argument("--no-loop", action="store_true", help="exit at the end of the timeline (default: reset and start again)")
     a = ap.parse_args(argv)
     config.DATA.mkdir(parents=True, exist_ok=True)
     if a.reset:
         reset()
+    while True:   # demo day: at the end of the timeline wipe and replay again, so the simulated posts never go stale
+        ended = _run(a)
+        if a.once or a.no_loop or not ended:
+            return
+        print(time.strftime("%H:%M:%S"), "end of timeline: resetting and replaying from minute", a.at, flush=True)
+        reset()
+
+
+def _run(a) -> bool:
     st = json.loads(STATE.read_text()) if STATE.exists() else {}
     if not st or st.get("seed") != a.seed:
         st = {"seed": a.seed, "anchor": time.time() - a.at * 60, "done_until": -1.0}
@@ -60,7 +71,12 @@ def main(argv=None):
         now_min = sim0 + (time.time() - wall0) / 60 * a.speed
         batch = [r for r in rows if done < r["synced_at"] <= now_min]
         if batch:
-            n = ch.insert(batch)
+            try:
+                n = ch.insert(batch)
+            except Exception as e:   # network blip: keep the loop alive, retry the same batch next tick
+                print(time.strftime("%H:%M:%S"), "insert failed, retrying:", type(e).__name__, flush=True)
+                time.sleep(10)
+                continue
             per = {}
             for r in batch:
                 per[r["site"]] = per.get(r["site"], 0) + 1
@@ -68,8 +84,10 @@ def main(argv=None):
             done = max(r["synced_at"] for r in batch)
             st["done_until"] = done
             STATE.write_text(json.dumps(st))
-        if a.once or now_min > gen.T_END + 1:
-            break
+        if a.once:
+            return False
+        if now_min > gen.T_END + 1:
+            return True
         time.sleep(5)
 
 
