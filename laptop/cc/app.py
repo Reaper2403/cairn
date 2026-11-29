@@ -241,6 +241,7 @@ class Hub:
         if c.get("state") != "closed":
             return
         c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
+        c["close_mark"] = None
         c["facts"], c["answers"], c["reason"], c["priority"] = {}, {}, None, 3  # a new emergency: nothing from before is assumed
         self._release_team(c, "case reopened")  # old task belonged to the previous emergency
         c["has_task"], c["needs_human"] = None, False
