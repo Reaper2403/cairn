@@ -71,3 +71,11 @@ def server_chdb(tmp_path):
     s = Server(tmp_path, enable_chdb=True)
     yield s
     s.stop()
+
+
+@pytest.fixture
+def server_nobg(tmp_path):
+    """No background loops: tests that drive a loop step themselves (no race with the 1 s tick)."""
+    s = Server(tmp_path, start_bg=False)
+    yield s
+    s.stop()

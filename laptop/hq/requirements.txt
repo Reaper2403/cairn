@@ -1,0 +1,10 @@
+# Global HQ (laptop/hq). Install from laptop/: pip install -r hq/requirements.txt
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+httpx==0.29.0
+clickhouse-connect==1.13.0
+google-genai==3.6.1
+tavily-python==0.8.5
+shapely==2.2.0
+numpy==2.5.5
+pytest==9.2.0
