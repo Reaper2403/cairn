@@ -120,11 +120,18 @@ Every model was run on the same frozen rows, and none of them were in the traini
 | Base Qwen3.5-2B (untrained) | 0.015 | 0.06 | 0.10 | 0.51 | 0.10 | 10% |
 | Base Qwen3.5-4B (untrained) | 0.074 | 0.08 | 0.08 | 0.77 | 0.09 | 16% |
 | Teacher | 0.52 | 0.47 | 0.60 | 0.93 | 0.78 | 2.2% |
-| **Distil 2B** (deployed) | **0.69** | **0.69** | **0.73** | 0.90 | **0.91** | **0.7%** |
-| **Distil 4B** | **0.81** | **0.80** | **0.83** | **0.96** | **0.95** | **0.7%** |
+| gemini-4-neon (cloud) | — | 0.75 | 0.77 | 0.85 | 0.80 | **0%** |
+| **Distil 2B** (deployed) | 0.69 | 0.69 | 0.73 | 0.90 | 0.91 | 0.7% |
+| **Distil 4B** | **0.81** | **0.80** | **0.83** | **0.96** | **0.95** | 0.7% |
+
+*Bold = best in the column. "—": the platform judge only scores Distil models.*
 
 - **The 4B** matches or exceeds its teacher on every metric of our task.
 - **The 2B** matches or exceeds it on every metric except priority (0.90 vs 0.93).
+- **Against a cloud model (gemini-4-neon, same prompt and rows):**
+  - **Gemini is ahead of the 2B** on exact calls (0.75 vs 0.69) and tool choice (0.77 vs 0.73), and it made **no hard-rule errors** (0% vs 0.7%). That is a real strength.
+  - **The 2B is ahead** on priority (0.90 vs 0.85) and on handing cases to a human (0.91 vs 0.80). It also runs offline, at about 6–13 s per decision on the laptop, against a 16 s median (p90 35 s) for Gemini over the network.
+  - **The 4B leads Gemini on every metric except hard-rule errors** (0.7% vs 0%).
 - **We deploy the 2B for speed:** about **6–13 s per decision** on an Apple M4 laptop, fully offline. The 4B, about twice the size, is estimated at about 2× slower; we didn't measure it locally.
 - **The deployed file, checked locally:** the 2B's Q4_K_M file, run on the laptop on the first 36 test rows, gave exact 0.78 and handed to a human in 0.96 of the cases that need one. Its hard-rule error rate there was **2.8% (1 of 36 rows)**, against **0.7%** on the platform's full 136 rows.
 - **The number that matters most for safety** is recall on handing cases to a human. It rose from 0.10 (untrained) to **0.91** and **0.95**, above the teacher's 0.78.

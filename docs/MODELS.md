@@ -50,11 +50,17 @@ Workflow: follow the **distil-hackathon** skill (`.claude/skills/distil-hackatho
 | Base Qwen3.5-2B (untrained) | 0.015 | 0.06 | 0.10 | 0.51 | 0.10 | 10% |
 | Base Qwen3.5-4B (untrained) | 0.074 | 0.08 | 0.08 | 0.77 | 0.09 | 16% |
 | Teacher `zai.glm-5.3-low-thinking` | 0.52 | 0.47 | 0.60 | 0.93 | 0.78 | 2.2% |
+| gemini-4-neon (cloud, same prompt; median 16.0 s, p90 34.9 s) | — | 0.75 | 0.77 | 0.85 | 0.80 | 0% |
 | **Distil 2B** (`ce4003a0`, live on the laptop) | 0.69 | 0.69 | 0.73 | 0.90 | 0.91 | 0.7% |
 | **Distil 4B** (`84226151`) | 0.81 | 0.80 | 0.83 | 0.96 | 0.95 | 0.7% |
 
 Notes:
 - The 2B matches or exceeds its teacher on all metrics except priority (0.90 vs 0.93).
+- **Cloud baseline:**
+  - Gemini is ahead of the 2B on exact calls and tool choice, and has 0 hard-rule errors (a real strength).
+  - The 2B is ahead on priority and on `request_human` recall, and runs offline.
+  - The 4B leads Gemini on every metric except hard-rule errors (0.7% vs 0%).
+  - Gemini ran through its OpenAI-compatible API with `max_tokens` 4096, because its thinking counts against the limit. There's no platform judge for it.
 - Platform judge = the Distil evaluation with the rubric in `distil/coordinator/job_description.json`. The other columns come from `distil/coordinator/score_coord.py`.
 - Teacher figures are the means of its runs.
 - The test set has no `released` events, so `resume_autopilot` is not measured.
