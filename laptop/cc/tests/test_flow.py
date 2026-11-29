@@ -396,3 +396,22 @@ def test_closed_in_case_view_and_reopen_request(server):
         assert c["state"] == "open" and any("asked to reopen" in h for h in c["history"])
         await ph.close()
     asyncio.run(go())
+
+
+def test_watch_reboot_is_new_incident_even_if_open(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        c.setdefault("facts", {})["trapped"] = "yes"
+        server.hub.store.save_case(c)
+        s2 = snap(sos=True)
+        s2["uptime_s"], s2["seq"] = 20, 4
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s2})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        assert c["state"] == "open" and not c["facts"].get("trapped") and "restarted" in c["journey"][0]["text"]
+        assert c.get("previous_journeys")
+        await ph.close()
+    asyncio.run(go())

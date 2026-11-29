@@ -236,9 +236,9 @@ class Hub:
             self.note(f"new case {cid} ({channel})")
         return c
 
-    def reopen(self, c: dict, why: str):
-        """A closed case whose watch sends a NEW SOS / fall / impact comes back (same case id) and is triaged again."""
-        if c.get("state") != "closed":
+    def reopen(self, c: dict, why: str, force: bool = False):
+        """Fresh incident on the same case id: closed case + new SOS/fall, or ANY case when the watch rebooted (force)."""
+        if c.get("state") != "closed" and not force:
             return
         c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
         c["close_mark"] = None
@@ -258,6 +258,24 @@ class Hub:
         executor.journey(c, "found", "watch", f"reopened: {why}")
         self.note(f"{c['case_id']} reopened: {why}")
         self.dash_dirty()
+
+    @staticmethod
+    def _incident_change(c: dict, prev: dict, new: dict, cnt_new, cnt_prev, before: dict) -> str | None:
+        """User rule: every watch boot is a new incident; a closed case + SOS off→on or a new SOS press is a new incident.
+        Compared within one source (beacon vs previous beacon, snapshot vs previous snapshot)."""
+        isnum = lambda x: isinstance(x, (int, float))
+        if prev:
+            if isnum(new.get("uptime_s")) and isnum(prev.get("uptime_s")) and new["uptime_s"] + 5 < prev["uptime_s"]:
+                return "watch restarted (new incident)"
+            if isnum(new.get("seq")) and isnum(prev.get("seq")) and new["seq"] < prev["seq"] and new["seq"] < 30:
+                return "watch restarted (new incident)"
+        if c.get("state") == "closed":
+            sos_new = bool(new.get("sos_active") if "sos_active" in new else (new.get("interaction") or {}).get("sos_active"))
+            if sos_new and not before.get("sos_active"):
+                return "new SOS from the watch"
+            if sos_new and isnum(cnt_new) and isnum(cnt_prev) and cnt_new > cnt_prev:
+                return "new SOS press on the watch"
+        return None
 
     @staticmethod
     def _wmark(c: dict) -> dict:
@@ -284,9 +302,8 @@ class Hub:
         now = time.time()
         c["last_seen_ts"], c["lost"] = int(now), False
         after = watch_state(c)
-        if c.get("state") == "closed" and ((after["sos_active"] and self._new_sos_since_close(c, before))
-                                           or (after.get("fall_recent") and not before.get("fall_recent"))):  # a NEW SOS/fall, not one still latched
-            self.reopen(c, "new SOS from the watch" if after["sos_active"] else "new fall from the watch")
+        if c.get("state") == "closed" and after.get("fall_recent") and not before.get("fall_recent"):  # a new fall
+            self.reopen(c, "new fall from the watch")
             before = {}  # triage from scratch
         if after["sos_active"] and not before.get("sos_active"):
             c["sos_since_ts"] = now
@@ -303,7 +320,11 @@ class Hub:
             return
         c = self._case_for_watch(cid, "watch", node)
         before = watch_state(c) if (c.get("watch") or c.get("beacon")) else {}
+        why = self._incident_change(c, c.get("beacon") or {}, p, p.get("sos_count"), (c.get("beacon") or {}).get("sos_count"), before)
         c["node"], c["beacon"] = node, p
+        if why:
+            self.reopen(c, why, force=True)
+            before = {}
         self._observe(c, before)
 
     def up_snapshot(self, node, p, channel: str = "watch"):
@@ -315,7 +336,13 @@ class Hub:
         before = watch_state(c) if (c.get("watch") or c.get("beacon")) else {}
         if node:
             c["node"] = node
+        prev = c.get("watch") or {}
+        why = self._incident_change(c, prev, snap, (snap.get("interaction") or {}).get("sos_count"),
+                                    (prev.get("interaction") or {}).get("sos_count"), before)
         c["watch"] = snap
+        if why:
+            self.reopen(c, why, force=True)
+            before = {}
         self._observe(c, before)
 
     def up_watch_event(self, node, p, channel: str = "watch"):
@@ -745,6 +772,12 @@ class Hub:
                 executor.add_history(c, "you cancelled the AI's dispatch")
                 self.store.save_case(c)
                 self.coordinator.enqueue(c["case_id"], {"type": "approval", "detail": {"tool": "brief_team", "status": "declined"}})
+        elif o == "reopen":  # operator reopens a closed case as a fresh incident
+            c = self.store.case(op["case_id"])
+            if c and c.get("state") == "closed":
+                self.reopen(c, "reopened by operator")
+                self.store.save_case(c)
+                self.coordinator.enqueue(c["case_id"], {"type": "sos", "detail": {"reopened_by": "operator"}})
         elif o == "send_team":  # manual dispatch by the operator (a human decided: no approval card)
             c, t = self.store.case(op["case_id"]), self.store.get("team", str(op.get("team")))
             if c and t and t.get("status") == "free" and not c.get("has_task"):
