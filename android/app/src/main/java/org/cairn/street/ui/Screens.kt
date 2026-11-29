@@ -175,57 +175,107 @@ fun NearMeScreen(node: Node, nav: NavController) {
     val needYou = ranked.filter { needsYou(it, !fresh) }.sortedWith(order)
     val auto = ranked.filter { !needsYou(it, !fresh) }.sortedWith(compareBy<org.cairn.street.logic.Case> { closedHere(it, !fresh) }.then(order))
     LaunchedEffect(cmd.connected) { if (cmd.connected && cmd.syncedAt > 0) { node.toast("Synced ${cmd.syncedN}"); delay(3000); node.toast(null) } }
-    Screen("Near me", "${st.heard} watches heard" + if (!fresh) " · local ranking" else "", cmd, hs,
-        onTitleLong = { nav.navigate("settings") },
-        bottom = { OutlineButton("🎙 Hold to report") { nav.navigate("report") } }) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+    // Home (PHONE_UI S2): header + one hero (task, or calm scanning) + real watches near you + simulated cases collapsed.
+    val isReal = { c: org.cairn.street.logic.Case -> c.kind != WatchKind.REPORT && (c.beacon != null || c.lastSeenMs > 0) }
+    val bandRank = mapOf("very_close" to 0, "near" to 1, "in_range" to 2)
+    val real = (needYou + auto).filter(isReal).sortedWith(compareBy({ if (it.id4 == taskW) 0 else 1 }, { if (needsYou(it, !fresh)) 0 else 1 }, { it.priority }, { bandRank[it.band] ?: 3 }))
+    val other = (needYou + auto).filterNot(isReal)
+    val otherNeed = other.count { needsYou(it, !fresh) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var batt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { batt = ctx.getSystemService(android.os.BatteryManager::class.java).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY); delay(30_000) } }
+    val linkWord = when { real.any { it.gattLinked && it.udpLinked(now) } -> "Bluetooth + Wi-Fi"; real.any { it.gattLinked } -> "Bluetooth"; real.any { it.udpLinked(now) } -> "Wi-Fi"; else -> "none" }
+    Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding()) {
+        // ---- header
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("CAIRN", color = C.text, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("  ·  Rescuer P1 · Team ${st.team}", color = C.dim, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("$batt%", color = C.dim, fontSize = 12.sp)
+                Text("⚙", color = C.text, fontSize = 24.sp, modifier = Modifier.clickable { nav.navigate("settings") }.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp)) {
+                StatusChip(if (cmd.connected) "Command ✓ linked" else "Command · offline", cmd.connected)
+                StatusChip("Watch link: $linkWord", linkWord != "none")
+                StatusChip("Queue ${cmd.queued}", cmd.queued == 0)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.divider))
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
             st.toast?.let { t -> item { CardBox(bg = C.interpBg) { Text(t, color = C.text, fontWeight = FontWeight.Bold) } } }
             if (!cmd.connected) item {
                 CardBox(bg = C.offlineBg, border = C.offline) {
                     Text("OUT OF COMMAND RANGE", color = C.offline, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                    Text("Offline: ${cmd.queued} queued · Local coordinator (rules) running", color = C.text, fontSize = 13.sp)
+                    Text("Offline: ${cmd.queued} queued · local rules keep victims on autopilot", color = C.text, fontSize = 13.sp)
                 }
             }
-            st.task?.takeIf { it.state == "accepted" }?.let { t -> item {
-                CardBox(bg = C.coordBg, border = C.coord, modifier = Modifier.clickable { t.watch?.let { nav.navigate("victim/$it") } }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("MY TASK · P${t.priority}" + (t.caseId?.let { " · " + caseLabel(it) } ?: ""), color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        if (t.viaHq) { Spacer(Modifier.width(8.dp)); Chip("via HQ", C.coordBg, C.coordText) }
-                    }
-                    Text(t.brief, color = C.text, fontSize = 15.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        t.watch?.let { w -> SecondaryButton("FIND #$w", Modifier.weight(1f)) { nav.navigate("finder/$w") } }
-                        SecondaryButton("Mark reached ✓", Modifier.weight(1f)) { node.taskAck("done") }
-                    }
-                    t.watch?.let { w -> PrimaryButton("Open case / Talk", C.talk, height = 52) { nav.navigate("victim/$w") } }
-                    Row {
-                    }
-                    Text("Autopilot cases won't interrupt you during this task.", color = C.dim, fontSize = 12.sp)
-                }
-            } }
-            st.linkBusy?.let { b -> item { Text(b, color = C.offline, fontSize = 13.sp) } }
+            // ---- hero
+            val task = st.task?.takeIf { it.state == "accepted" }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SplitTile("${needYou.size} need you", C.p1, filter == true, Modifier.weight(1f)) { filter = if (filter == true) null else true }
-                    SplitTile("${auto.size} on autopilot", C.dim, filter == false, Modifier.weight(1f)) { filter = if (filter == false) null else false }
+                if (task != null) {
+                    val tc = task.watch?.let { cases[it] }
+                    CardBox(bg = C.coordBg, border = C.coord, modifier = Modifier.clickable { task.watch?.let { nav.navigate("victim/$it") } }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("MY TASK", color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                            if (task.viaHq) Chip("via HQ", C.coordBg, C.coordText)
+                        }
+                        Text(task.caseId?.let { "Case $it" } ?: "Team move", color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Black, fontFamily = Mono, modifier = Modifier.padding(top = 4.dp))
+                        Text(listOfNotNull(prioWord(task.priority), tc?.let { bandWord(it.band) }).joinToString(" · "), color = C.prio(task.priority), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(task.brief, color = C.text, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 8.dp))
+                        task.watch?.let { w ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(2f)) { PrimaryButton("Open case", C.talk, height = 56) { nav.navigate("victim/$w") } }
+                                SecondaryButton("Find", Modifier.weight(1f)) { nav.navigate("finder/$w") }
+                            }
+                        }
+                        Text("Mark reached ✓", color = C.coordText, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { node.taskAck("done") }.padding(top = 10.dp, bottom = 2.dp))
+                    }
+                } else {
+                    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "scan")
+                    val a by pulse.animateFloat(0.25f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
+                    val nearest = real.minByOrNull { bandRank[it.band] ?: 3 }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.surface).padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(18.dp).alpha(a).clip(androidx.compose.foundation.shape.CircleShape).background(C.radio))
+                        Text("Scanning for watches nearby…", color = C.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
+                        Text("${real.size} ${if (real.size == 1) "victim" else "victims"} heard", color = C.dim, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                        nearest?.takeIf { it.band in bandRank }?.let { n ->
+                            Text("Closest: #${n.id4} · ${bandWord(n.band)} ${trendArrow(n.trend)}", color = C.radio, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 10.dp).clickable { nav.navigate("finder/${n.id4}") })
+                        }
+                    }
                 }
-                Text("scan ${if (st.lastScanMs > 0) "${(now - st.lastScanMs) / 1000} s ago" else "–"} · ${if (cmd.connected) "synced" else "offline"} · ${cmd.queued} queued",
-                    color = C.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
-            val shown = when (filter) { true -> needYou; false -> auto; null -> needYou + auto.take(if (showAuto) 100 else 4) }
-            items(shown, key = { it.id4 }) { c ->
+            st.linkBusy?.let { b -> item { Text(b, color = C.offline, fontSize = 13.sp) } }
+            // ---- real watches near you
+            item { SectionLabel("Near you") }
+            if (real.isEmpty()) item { Text("No watches heard yet. Walk the area; watches appear here.", color = C.dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp)) }
+            items(real, key = { it.id4 }) { c ->
                 Box(Modifier.animateItem()) {
                     VictimCard(c, st.showSourceDots, !fresh, now,
-                        onTap = { nav.navigate("victim/${c.id4}") },   // case screen always; it offers "Link watch" when not linked
+                        onTap = { nav.navigate("victim/${c.id4}") },
                         onBand = { nav.navigate("finder/${c.id4}") }, onLong = { menuFor = c.id4 }, onReopen = { node.reopen(c.id4) })
                 }
             }
-            if (filter == null && !showAuto && auto.size > 4) item {
-                Text("+ ${auto.size - 4} more on autopilot", color = C.dim, modifier = Modifier.clickable { showAuto = true }.padding(12.dp))
+            // ---- simulated / reported cases, collapsed
+            if (other.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(C.surface).clickable { showAuto = !showAuto }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${other.size} simulated / reported cases", color = C.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("exercise · $otherNeed need you · ${other.size - otherNeed} on autopilot", color = C.dim, fontSize = 13.sp)
+                        }
+                        Text(if (showAuto) "▾" else "▸", color = C.dim, fontSize = 20.sp)
+                    }
+                }
+                if (showAuto) items(other, key = { "o-" + it.id4 }) { c ->
+                    VictimCard(c, st.showSourceDots, !fresh, now, onTap = { nav.navigate("victim/${c.id4}") },
+                        onBand = { nav.navigate("finder/${c.id4}") }, onLong = { menuFor = c.id4 }, onReopen = { node.reopen(c.id4) })
+                }
             }
-            if (ranked.isEmpty()) item { Text("No watches heard yet. Walk the area; beacons appear here.", color = C.dim, modifier = Modifier.padding(16.dp)) }
         }
-        if (st.attribution) Text("Judge view: purple = Coordinator · green = Interpreter · blue = radio/sensors · grey = rules", color = C.coordText, fontSize = 12.sp)
+        if (st.attribution) Text("Judge view: purple = Coordinator · green = Interpreter · blue = radio/sensors · grey = rules", color = C.coordText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        Column(Modifier.fillMaxWidth().padding(16.dp)) { OutlineButton("🎙 Hold to report") { nav.navigate("report") } }
     }
     menuFor?.let { id ->
         var confirmDisarm by remember { mutableStateOf(false) }
@@ -245,6 +295,12 @@ fun NearMeScreen(node: Node, nav: NavController) {
             dismissButton = { TextButton({ confirmDisarm = false }) { Text("Cancel") } })
     }
 }
+
+fun prioWord(p: Int) = when (p) { 1 -> "Life-threatening"; 2 -> "Urgent"; else -> "Stable" }
+
+@Composable
+private fun StatusChip(text: String, ok: Boolean) = Text(text, color = if (ok) C.text else C.offline, fontSize = 12.sp, maxLines = 1,
+    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (ok) C.surfaceHi else C.offlineBg).padding(horizontal = 8.dp, vertical = 4.dp))
 
 /** With the CC linked, its case_view is the truth: a case it closed doesn't need you (until a new SOS). Offline: local rules. */
 fun closedHere(c: Case, local: Boolean) = c.closedByCmd && !local
