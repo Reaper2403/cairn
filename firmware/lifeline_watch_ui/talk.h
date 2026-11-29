@@ -62,7 +62,12 @@ static void talkStartPlayUrl(const String &url) {
   http.end();
   if (total > 0 && (int)dlLen < total) { evt(dlLen >= DL_CAP ? "error,playurl_too_big" : "error,playurl_short_%u_of_%d", (unsigned)dlLen, total); return; }
   if (!wavParseBuf(dlMem, dlLen, dlOff, dlSz)) { evt("error,playurl_bad_wav"); return; }
-  size_t ns = dlSz / 2; const int16_t *s = (const int16_t *)(dlMem + dlOff);
+  size_t ns = dlSz / 2; int16_t *s = (int16_t *)(dlMem + dlOff);
+  { // peak-normalise rescuer voice clips to ~-1 dBFS (gain capped so a near-silent clip doesn't turn into loud noise); phrases keep their level
+    int pk = 1; for (size_t i = 0; i < ns; i++) pk = max(pk, abs((int)s[i]));
+    float g = min(PLAYURL_MAX_GAIN, 29000.f / pk);
+    if (g > 1.05f) for (size_t i = 0; i < ns; i++) s[i] = (int16_t)constrain((int)(s[i] * g), -32767, 32767);
+  }
   for (int b = 0; b < 22; b++) { int pk = 0; for (size_t i = ns * b / 22; i < ns * (b + 1) / 22; i++) pk = max(pk, abs((int)s[i])); peaks[b] = min(255, pk / 64); }
   playDurMs = ns / 16; audioStopAll(); playTone(T_CHIME); playBuf(s, ns, "url"); talkSt = TK_PLAY; talkAt = millis();
 }
