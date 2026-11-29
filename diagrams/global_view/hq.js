@@ -225,10 +225,10 @@
     setH($('kchips'), kchips());
     // meta: one line
     const age = A.data_ts ? Math.round((Date.now() / 1000 - A.data_ts) / 60) : null;
-    const OOD = HQ.data.assessment_out_of_date || {}, OODL = { p1_open: 'life-threatening', teams_free: 'free teams', p1_waiting_no_team: 'P1 waiting for a team' };
+    const OOD = (lv && HQ.data && HQ.data.assessment_out_of_date) || {}, OODL = { p1_open: 'life-threatening', teams_free: 'free teams', p1_waiting_no_team: 'P1 waiting for a team' };
     const ood = Object.keys(OOD).length ? '<span class="kc amber" title="Sinzig\u2019s live numbers differ from the ones this assessment used">Out of date · Sinzig now ' +
       Object.keys(OOD).map((k) => OOD[k].now + ' ' + (OODL[k] || k) + ' (was ' + OOD[k].assessed + ')').join(', ') + ' · re-assessing</span> ' : '';
-    setH($('herometa'), lv ? (A.ts ? (HQ.data.assessment_stale ? '<span class="kc amber">Stale after demo reset · re-assessing</span> ' : '') + ood + '<b>Data as of ' + hm(A.data_ts || A.ts) + '</b> · re-assessed <b>' + hm(A.ts) + '</b> · data ' + (age != null ? age + ' min old' : '–') + ' · ' + (A.sources_used || []).length + ' sources' +
+    setH($('herometa'), lv ? (A.ts ? (HQ.data && HQ.data.assessment_stale ? '<span class="kc amber">Stale after demo reset · re-assessing</span> ' : '') + ood + '<b>Data as of ' + hm(A.data_ts || A.ts) + '</b> · re-assessed <b>' + hm(A.ts) + '</b> · data ' + (age != null ? age + ' min old' : '–') + ' · ' + (A.sources_used || []).length + ' sources' +
       ((A.new_sources || []).length ? ' (' + A.new_sources.length + ' new)' : '') + ' · ' + (A.withdrawn || 0) + ' withdrawn' : 'Not assessed yet') : 'Simulated replay · start the HQ API for Neon’s real assessment');
     let bar = $('hqbarwrap'); setH(bar, lv ? hqBar() : '');
     setH($('hqmode'), lv ? '' : '<span class="simtag">simulated</span>');
