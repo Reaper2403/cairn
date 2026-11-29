@@ -72,6 +72,7 @@
 #define CLIP_MAX_S 8
 #define HISTORY_S 1800
 #define SPEAKER_VOLUME 75
+#define PLAYURL_MAX_GAIN 8.0f   // max software gain for PLAYURL clips (peak-normalised to ~-1 dBFS)
 
 // scripted autonomy (§11)
 #define AUTO_PHRASE_SOS_S 180

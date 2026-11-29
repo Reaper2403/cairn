@@ -104,14 +104,18 @@ static void openOverlay(const OvReq &r) {
     default: break;
   }
 }
-static void requestOverlay(int type, const String &a = "", const String &b = "", int mask = 0) {
-  if (mode == M_DORMANT) return;
+// returns 0 opened now, 1 queued behind the current overlay, 2 dropped (queue full or dormant)
+static int requestOverlay(int type, const String &a = "", const String &b = "", int mask = 0) {
+  if (mode == M_DORMANT) return 2;
   OvReq r{type, a, b, mask};
-  if (type == OV_CONNECTED && ov == OV_CONNECTING) { openOverlay(r); return; }
-  if (ov == OV_NONE) { openOverlay(r); return; }
+  if (type == OV_CONNECTED && ov == OV_CONNECTING) { openOverlay(r); return 0; }
+  if (ov == OV_NONE) { openOverlay(r); return 0; }
+  // a PLAYURL clip replaces transient link screens and phrase text, like PLAY does
+  if (type == OV_TALK && (ov == OV_CONNECTING || ov == OV_CONNECTED || ov == OV_VERYCLOSE || (ov == OV_MSG && msgKind == "PHRASE"))) { ov = OV_NONE; openOverlay(r); return 0; }
   // PLAY phrase text must show while its clip plays: it replaces transient link screens and an older phrase
-  if (type == OV_MSG && a == "PHRASE" && (ov == OV_CONNECTING || ov == OV_CONNECTED || ov == OV_VERYCLOSE || (ov == OV_MSG && msgKind == "PHRASE"))) { ov = OV_NONE; openOverlay(r); return; }
-  if (ovqN < OVQ_N) ovq[ovqN++] = r;
+  if (type == OV_MSG && a == "PHRASE" && (ov == OV_CONNECTING || ov == OV_CONNECTED || ov == OV_VERYCLOSE || (ov == OV_MSG && msgKind == "PHRASE"))) { ov = OV_NONE; openOverlay(r); return 0; }
+  if (ovqN < OVQ_N) { ovq[ovqN++] = r; return 1; }
+  return 2;
 }
 static void closeOverlay() {
   ov = OV_NONE; forceScreenEvt = true;
