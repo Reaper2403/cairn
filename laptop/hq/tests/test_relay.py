@@ -75,3 +75,28 @@ def test_answer_not_downgraded_after_post_restart(tmpdb, monkeypatch):
     monkeypatch.setattr(tools_ch, "_live_feed", lambda: {"uplink": True, "hq_requests": [{"hq_id": "p-9", "status": "received", "ts": time.time()}]})
     relay._feed_cache.update(t=0, reqs={})
     assert relay.status(p, "cc-5")["text"].startswith("Zone acknowledged by Sinzig")
+
+
+def test_demo_reset_clears_live_post_only(tmpdb, monkeypatch):
+    from hq import app as hqapp
+    monkeypatch.setitem(hqapp.STATE, "uplink", False)   # no Gemini call in tests
+    live = config.LIVE_SITE
+    add("p-live", "reprioritise", {"post": live, "case_ids": ["4DD0"], "to_priority": 1, "reason": "x"})
+    add("p-sim", "reprioritise", {"post": "cc-3", "case_ids": ["S1"], "to_priority": 1, "reason": "x"})
+    add("p-zone", "risk_zone", {"reason": "x"}, decided=time.time() - 5)
+    add("p-pend", "preposition", {"resource": "team", "from_post": live, "to_post": "cc-2", "reason": "x"}, status="pending")
+    db.kv_set("first_seen:4DD0", 1.0)
+    db.kv_set("relay:p-live", {"status": "accepted"})
+    db.kv_set("summary", {"text": "old", "ts": 1.0})
+    tools_ch._LAST_UP.update(feed={"cases": [1]}, ts=1.0)
+    assert len(relay.outbox(live)) == 2
+    r = hqapp.demo_reset()
+    assert r["withdrawn"] == 2 and not r["reassess_started"]
+    st = {p["id"]: p["status"] for p in db.rows("SELECT id, status FROM proposal")}
+    assert st == {"p-live": "withdrawn", "p-sim": "approved", "p-zone": "approved", "p-pend": "withdrawn"}
+    assert relay.outbox(live) == [] and len(relay.outbox("cc-3")) == 2   # sim post keeps its requests and the shared zone
+    assert db.kv_get("first_seen:4DD0") is None and db.kv_get("relay:p-live") is None
+    assert db.kv_get("summary") == {"text": "old", "ts": 1.0, "stale": True}
+    assert tools_ch._LAST_UP["feed"] is None
+    add("p-new", "reprioritise", {"post": live, "case_ids": ["4DD0"], "to_priority": 1, "reason": "x"}, decided=time.time() + 1)
+    assert [i["id"] for i in relay.outbox(live)] == ["p-new"]

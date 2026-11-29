@@ -79,6 +79,7 @@ def hq_state() -> dict:
             "risk_zones": zones, "proposals": props, "audit": audit.health(), "sources": sources.listing(),
             "assessment": {k: summ.get(k) for k in ("data_ts", "post_p1", "post_age", "ts", "searches", "findings", "headline", "tools", "sources_used",
                                                    "filtered", "new_sources", "withdrawn", "rounds", "model", "rejected")},
+            "assessment_stale": bool(summ.get("stale")),
             # additive, read-only extras for the dashboard (not part of the frozen core keys)
             "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"] if neon.STATUS["available"] is not None else (last.get("ok") if last else None), "running": neon.STATUS["running"],
                       "last_error": neon.STATUS["last_error"], "last_assessed_ts": summ.get("ts") or last.get("ts"), "last_run": last}}
@@ -231,6 +232,37 @@ def hq_outbox(post: str):
     alias = {config.LIVE_SITE, "cc-1"} if post in ("cc-1", config.LIVE_SITE) and tools_ch._live_feed() else {post}
     target = config.LIVE_SITE if config.LIVE_SITE in alias else post   # the live command centre may still sync as 'cc-1'
     return {"post": target, "items": relay.outbox(target)}
+
+
+def demo_reset() -> dict:
+    """Live post only (cc-5 Sinzig): forget its cases, journeys and HQ requests; the simulated posts are untouched."""
+    live, now = config.LIVE_SITE, time.time()
+    withdrawn = 0
+    for p in db.rows("SELECT * FROM proposal WHERE status IN ('pending','approved')"):
+        a = json.loads(p["args"] or "{}")
+        tg = relay.targets(p["type"], a)
+        if live in tg and p["type"] not in ("risk_zone", "blind_spot") or tg == [live]:
+            db.ex("UPDATE proposal SET status='withdrawn', decided_ts=? WHERE id=?", (now, p["id"]))
+            withdrawn += 1
+    with db._lock:
+        n_kv = db.conn().execute("DELETE FROM kv WHERE k LIKE 'first_seen:%' OR k LIKE 'relay:%'").rowcount
+    db.kv_set(f"demo_reset:{live}", now)   # shared warnings approved before this are not re-sent to the live post
+    tools_ch._LAST_UP.update(feed=None, ts=None)
+    relay._feed_cache.update(t=0, reqs={})
+    summ = db.kv_get("summary")
+    if summ:
+        db.kv_set("summary", dict(summ, stale=True))
+    started = False
+    if STATE["uplink"] and not neon.STATUS.get("running"):
+        _bg(neon.run_fusion, "demo_reset")
+        started = True
+    return {"ok": True, "post": live, "withdrawn": withdrawn, "kv_cleared": n_kv, "reassess_started": started, "ts": now}
+
+
+@app.post("/api/demo_reset")
+def post_demo_reset():
+    """Called by the command centre's 'Reset demo' (best effort). Keeps the assessment history but marks it stale."""
+    return demo_reset()
 
 
 @app.get("/api/live_case/{case_id}")
