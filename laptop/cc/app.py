@@ -603,7 +603,7 @@ class Hub:
             if team.get("node") and not team.get("simulated"):
                 self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why})
         c["has_task"] = None
-        executor.journey(c, "done", "operator", f"Team {t['team_id']} released: {why}")
+        executor.journey(c, "done", "you (operator)" if "operator" in why or "closed" in why else "command centre", f"Team {t['team_id']} released: {why}")
         self.dash_dirty()
 
     def demo_reset(self):
@@ -684,7 +684,7 @@ class Hub:
         for c in sorted(self.store.cases(), key=lambda c: (c.get("priority") or 3, c.get("created_ts") or 0)):
             if c.get("node") == node or (not c.get("node") and c.get("channel") in ("report", "sim")):
                 items.append({"watch": c["case_id"], "priority": c.get("priority") or 3, "reason": c.get("reason"),
-                              "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
+                              "needs_human": needs_you(c), "autopilot": bool(c.get("autopilot", True)),
                               "facts": c.get("facts") or {}})
         for c in self.store.cases(include_closed=True):  # closed cases stay visible as closed (phone restart can tell them apart)
             if c.get("state") == "closed" and c.get("node") == node:
@@ -719,7 +719,7 @@ class Hub:
         if not any(e["step"] == "triaged" for e in case.get("journey") or []):
             c = self.store.case(case["case_id"]) or case
             pr = c.get("priority") or 3
-            executor.journey(c, "triaged", "local AI" + (" (rules)" if d["source"] == "rule" else ""),
+            executor.journey(c, "triaged", "local AI (model)" if d["source"] == "model" else "safety rule",
                              f"{PRIORITY_WORDS.get(pr, 'P' + str(pr))}" + (f": {c.get('reason')}" if c.get("reason") else ""))
             j = c["journey"]
             esc_i = next((i for i, e in enumerate(j) if e["step"] == "escalated"), None)
@@ -762,7 +762,7 @@ class Hub:
                 "hq_requests": self.hqlink.feed(),
                 "cases": [{"id": c["case_id"], "label": self.label(c), "simulated": c.get("channel") == "sim",
                            "journey": c.get("journey") or [], "channel": c.get("channel"), "priority": c.get("priority"), "state": c.get("state"),
-                           "needs_human": bool(c.get("needs_human")) and not c.get("has_task"), "autopilot": bool(c.get("autopilot", True)),
+                           "needs_human": needs_you(c), "autopilot": bool(c.get("autopilot", True)),
                            "previous_journeys": [{"closed_ts": p.get("closed_ts"), "journey": p.get("journey") or []} for p in c.get("previous_journeys") or []],
                            "last_answer_s": int(now - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
                            "band": watch_state(c)["proximity"], "last_seen_s": int(now - (c.get("last_seen_ts") or c.get("created_ts") or now)),
@@ -778,7 +778,7 @@ class Hub:
         for c in cases:
             w = watch_state(c)
             out_cases.append({"id": c["case_id"], "channel": c.get("channel"), "node": c.get("node"), "priority": c.get("priority"),
-                              "reason": c.get("reason"), "needs_human": c.get("needs_human"), "autopilot": c.get("autopilot"),
+                              "reason": c.get("reason"), "needs_human": needs_you(c), "autopilot": c.get("autopilot"),
                               "owner": c.get("owner"), "state": c.get("state"), "band": w["proximity"], "lost": c.get("lost"),
                               "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-60:], "transcripts": c.get("transcripts", [])[-30:],
                               "open_question": c.get("open_question"), "missed_checkins": c.get("missed_checkins"),
@@ -877,7 +877,7 @@ class Hub:
         elif o == "send_team":  # manual dispatch by the operator (a human decided: no approval card)
             c, t = self.store.case(op["case_id"]), self.store.get("team", str(op.get("team")))
             if c and t and t.get("status") == "free" and not c.get("has_task"):
-                executor.journey(c, "decision", "operator", f"Sent Team {t['team_id']} manually")
+                executor.journey(c, "decision", "you (operator)", f"Sent Team {t['team_id']} manually")
                 executor.create_task(self, c, str(t["team_id"]), f"{c['case_id']}: {c.get('reason') or 'check victim'}"[:200], c.get("priority") or 2)
                 self.store.save_case(c)
         elif o == "touch":  # operator still talking: reset the take-over nudge
@@ -945,6 +945,11 @@ class Hub:
 EVENT_WORDS = {"snapshot_change": "watch update", "answer": "answer", "sos": "SOS", "check": "check-in", "checkin_due": "check-in due",
                "team_free": "a team is free", "approval": "your decision", "tool_failed": "message to watch failed", "report": "rescuer report",
                "facts": "rescuer voice note", "released": "given back to AI", "fall": "fall", "impact": "impact"}
+
+
+def needs_you(c: dict) -> bool:
+    """One rule for 'needs you' (dashboard, phone case_view, HQ feed): flagged, no team on it, not reached/closed."""
+    return bool(c.get("needs_human")) and not c.get("has_task") and c.get("state") not in ("reached", "closed")
 
 
 def saw(d: dict) -> str:

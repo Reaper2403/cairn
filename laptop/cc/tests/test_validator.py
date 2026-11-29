@@ -143,3 +143,9 @@ def test_question_cooldown():
     assert [x["verdict"] for x in validate([call("ask_victim", id="4DD0", question_id="CAN_YOU_MOVE")], c, TEAMS, {"4DD0"}, now)] == ["rejected:question_rate"]
     c = case(q_times=[now - 200, now - 150, now - 100], state_change_ts=now - 90)
     assert [x["verdict"] for x in validate([call("ask_victim", id="4DD0", question_id="CAN_YOU_MOVE")], c, TEAMS, {"4DD0"}, now)] == ["ok"]
+
+
+def test_reached_case_keeps_outcome():
+    c = case(state="reached", priority=3)
+    for cl in (call("update_case", id="4DD0", priority=1, reason="SOS, not yet contacted"), call("request_human", id="4DD0", reason="SOS")):
+        assert [x["verdict"] for x in validate([cl], c, TEAMS, {"4DD0"})] == ["rejected:case_reached"]

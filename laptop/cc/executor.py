@@ -52,10 +52,12 @@ def raise_alert(hub, case: dict, kind: str, reason: str):
     hub.dash_event({"t": "alert", "case_id": case["case_id"], "reason": reason, "kind": kind, "priority": case.get("priority")})
 
 
-def apply_call(hub, case: dict, call: dict, autonomy: str, now: float):
+def apply_call(hub, case: dict, call: dict, autonomy: str, now: float, by: str = "local AI (model)"):
     n, a = call["name"], call["arguments"]
     if n == "update_case":
         prev = case.get("priority")
+        if isinstance(prev, int) and a["priority"] < prev and any(e["step"] == "triaged" for e in case.get("journey") or []):
+            journey(case, "priority", by, f"priority raised to P{a['priority']}" + (f" · {a['reason']}" if a.get("reason") else ""))
         case["priority"] = a["priority"]
         if "reason" in a:
             case["reason"] = a["reason"]
@@ -112,7 +114,7 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
                     dv["autonomy"] = "A1"
             a = call["arguments"]
             task = create_task(hub, case, str(a["team"]), a["text"], a.get("priority") or 1,
-                               by="local AI (auto)" + (" · rules" if decision.get("source") == "rule" else ""))
+                               by="auto-dispatched by local AI" + (" (safety rule)" if decision.get("source") == "rule" else ""))
             if not task:
                 executed.append({"index": i, "name": call["name"], "status": "skipped"})
                 continue
@@ -136,7 +138,7 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
             hub.log.log("approval", ap, case_id=case["case_id"], node=case.get("node") or "")
             executed.append({"index": i, "name": call["name"], "status": "approval", "approval_id": ap["approval_id"]})
             continue
-        apply_call(hub, case, call, v["autonomy"], now)
+        apply_call(hub, case, call, v["autonomy"], now, "local AI (model)" if decision.get("source") == "model" else "safety rule")
         down.append(call)
         executed.append({"index": i, "name": call["name"], "status": "applied"})
     hub.store.save_case(case)
@@ -183,7 +185,7 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
     hub.log.log("approval", ap, case_id=ap["case_id"])
     case = hub.store.case(ap["case_id"])
     if case and ap["status"] in ("approved", "declined"):
-        journey(case, "decision", by, f"{ap['status'].capitalize()}: {ap['call']['name'].replace('_', ' ')}")
+        journey(case, "decision", "you (operator)" if by == "operator" else by, f"{ap['status'].capitalize()}: {ap['call']['name'].replace('_', ' ')}")
         hub.store.save_case(case)
     call = ap["call"]
     n, a = call["name"], call["arguments"]
@@ -191,7 +193,7 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
         if n == "brief_team":
             create_task(hub, case, str(a["team"]), a["text"], a["priority"])
         elif n == "update_case":
-            apply_call(hub, case, call, "A2", time.time())
+            apply_call(hub, case, call, "A2", time.time(), "you (operator)")
         elif n == "merge_reports":
             other = hub.store.case(a["b"])
             if other:
@@ -232,7 +234,7 @@ def create_task(hub, case: dict, team_id: str, brief: str, priority: int, by: st
     task = {"task_id": new_id("t-"), "team_id": team_id, "case_id": case["case_id"], "brief": brief, "priority": priority,
             "status": "approved", "ts": int(time.time()), "by": by}
     hub.store.put("task", task)
-    journey(case, "task", by, f"Team {team_id} tasked" + (" · dispatched by local AI (auto)" if by != "operator" else ""))
+    journey(case, "task", "you (operator)" if by == "operator" else by, f"Team {team_id} tasked")
     case["has_task"] = task["task_id"]
     case["state"] = "assigned"
     case["owner"] = case.get("owner") or f"team {team_id}"

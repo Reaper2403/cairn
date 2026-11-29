@@ -336,7 +336,7 @@ def test_auto_dispatch_p1_and_cancel(server):
         c = hub.store.case("4DD0")
         assert c["priority"] == 1 and c["has_task"]
         assert not [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "4DD0"]
-        assert any("dispatched by local AI" in (j.get("text") or "") for j in c["journey"])
+        assert any("dispatched by local AI" in (j.get("by") or "") for j in c["journey"])
         server.call(hub.dash_op, {"op": "cancel_task", "case_id": "4DD0"})
         await ph.wait_for(lambda x: x["type"] == "task_cancel")
         assert hub.store.get("team", "2")["status"] == "free" and hub.store.case("4DD0")["no_auto_until"] > time.time()

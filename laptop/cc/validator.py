@@ -154,6 +154,9 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
         return "rejected:wrong_lang"
     if n in VICTIM_TOOLS and case.get("channel") == "report":
         return "rejected:report_channel"
+    # a reached or closed case keeps its outcome: no re-triage, operator alert or team brief from a late decision
+    if case.get("state") in ("reached", "closed") and n in ("update_case", "request_human", "brief_team"):
+        return "rejected:case_reached"
     # 6. ownership (before quiet so the reason is the stronger one)
     if not case.get("autopilot", True) and n in VICTIM_TOOLS:
         return "rejected:autopilot_off"
