@@ -142,16 +142,27 @@ All scores are on **frozen test sets we never trained on**, with every model run
 
 Full run logs: [`distil/coordinator/RUNLOG.md`](distil/coordinator/RUNLOG.md) · [`distil/interpreter/RUNLOG.md`](distil/interpreter/RUNLOG.md) · method: [`docs/MODELS.md`](docs/MODELS.md)
 
-## What worked, and what didn't
+## Why a Global HQ, and why Gemini runs it
 
-| | What happened | What we changed |
-| --- | --- | --- |
-| **Worked** | Writing four domain conventions into the Interpreter's task description (for example, "smoke is not a breathing injury" and "not breathing means a human") raised the teacher from **0.949 to 0.965**. | Fix the teacher before adding data: a better teacher made better students. |
-| **Worked** | The Interpreter missed watch IDs written `#7A1C`, and "one of two people unconscious". | A few hundred targeted hard-case examples. Student 3 fixed both. |
-| **Worked** | In a live test the AI kept asking a victim questions after the rescuer took over. | Taking over now drops every queued AI message, and the checker blocks any AI message to the victim while a human owns the case. |
-| **Didn't** | The same Interpreter scored **0.957 on the laptop but 27 of 40 on the phone.** | The phone was sampling at temperature 1.0; the benchmark used 0. Greedy decoding on the phone gave **39 of 40**: the settings, not the model. |
-| **Didn't** | The 2B once wrote "trapped, alone" in a team brief before the victim had been asked. | Two fixes. A reopened case starts with no leftover facts, and a new checker rule (`unsupported_fact`) rejects any brief that states a fact nobody reported. The safety rule's fact-only brief goes out instead. |
-| **Didn't** | The training cluster ran short of GPUs on the night, and our first 4B run ran out of memory with our batch size. | We resubmitted with memory-optimised training, Distil's documented fix. Every published number is Distil platform-trained. |
+**Every post is blind beyond its own streets.** A post knows its victims and its teams, and nothing else. It can't see that the next village has no free team, that another post went silent, or that the river gauge upstream is rising. In 2021 the Ahr valley had exactly this problem: local crews worked hard, but nobody had the whole picture in time. **That whole-valley picture is the one job a small offline model can't do,** so it is the one job we give to a frontier model.
+
+<p align="center">
+  <img src="docs/media/hq_live.png" alt="CAIRN Global HQ dashboard: the Gemini Neon assessment, findings f1 to f3, three proposals with Approve and Dismiss, and a map of five posts" width="100%">
+</p>
+<p align="center"><sub>HQ running live during our exercise, 05:41. Sinzig is the real post with a real watch and phone; the other four posts are simulated and labelled as such on screen.</sub></p>
+
+In one pass, **Gemini Neon** read the live state of five posts and six official sources and saw what no single post could:
+
+- **The real problem:** *49 life-threatening cases across the valley, 2 free teams, both at Bad Neuenahr-Ahrweiler, 0 free anywhere else.*
+- **A blind spot:** Dernau had been out of contact for 45 minutes. Neon flagged it as stale instead of trusting its old numbers.
+- **What to do about it:** a water danger zone over Mayschoß, where it overlaps the flood extent; raising 2 cases there that hadn't moved in 30 minutes, one with a head injury; and moving a rescue team to Mayschoß. Each proposal states its cost, for example *Bad Neuenahr keeps 0 free teams for 20 cases*.
+
+**Why Gemini fits this job:**
+- **It decides what it needs to know.** Gemini calls our query tools on ClickHouse Cloud itself: posts overview, cases in an area, trends, team status, data age. It also calls Tavily for official bulletins from DWD, BBK and the district authority. We don't hand it one big prompt.
+- **It reasons across numbers, documents and maps at once** and gives typed answers only: `finding`, `risk_zone`, `reprioritise`, `preposition`, `blind_spot`. Each answer cites the tool result or source it came from (`f1`, `f3`, `[1]` on screen).
+- **You can see how it got there.** "How Neon reached this" lists the recorded tool calls, the sources and the checker's verdicts. Nothing is narrated after the fact.
+
+**It's safe to put a frontier model here because it only advises.** HQ's checker rejects any proposal that cites no data, that lowers a priority, that ignores a stale post, or that has an invalid polygon. A human approves every proposal at HQ, **and the post's operator confirms it again locally.** Only anonymised facts reach HQ. If HQ goes down, nothing breaks on the street. Without HQ, every post fights alone. With HQ, the valley's scarce teams go where the most lives are at risk.
 
 ## A small model needs a safety net
 
