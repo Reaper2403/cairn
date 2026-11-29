@@ -96,6 +96,7 @@ def run(args):
         kw = dict(model=model, messages=[{"role": "system", "content": sysprompt}, {"role": "user", "content": inp}],
                   tools=tools, tool_choice="auto", temperature=0, max_tokens=600)
         if not args.gemini: kw["parallel_tool_calls"] = True
+        else: kw["max_tokens"] = 4096  # Gemini thinking counts against max_tokens; 600 left empty answers
         for attempt in range(3):
             try:
                 m = cl.chat.completions.create(**kw).choices[0].message
