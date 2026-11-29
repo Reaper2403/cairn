@@ -43,7 +43,9 @@
       "autopilot": true,
       "band": "near",
       "last_seen_s": 4,
-      "first_contact_s": 95
+      "first_contact_s": 95,
+      "previous_journeys": [],
+      "last_answer_s": 0
     }
   ],
   "teams": [

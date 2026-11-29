@@ -251,6 +251,7 @@ class Hub:
             c.setdefault("previous_journeys", []).append({"closed_ts": c.get("closed_ts"), "journey": c["journey"]})
             del c["previous_journeys"][:-5]
         c["journey"] = []
+        c["created_ts"] = int(time.time())  # contact times count from this incident
         executor.journey(c, "found", "watch", f"reopened: {why}")
         self.note(f"{c['case_id']} reopened: {why}")
         self.dash_dirty()
@@ -607,7 +608,9 @@ class Hub:
                 "hq_requests": self.hqlink.feed(),
                 "cases": [{"id": c["case_id"], "label": self.label(c), "simulated": c.get("channel") == "sim",
                            "journey": c.get("journey") or [], "channel": c.get("channel"), "priority": c.get("priority"), "state": c.get("state"),
-                           "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
+                           "needs_human": bool(c.get("needs_human")) and not c.get("has_task"), "autopilot": bool(c.get("autopilot", True)),
+                           "previous_journeys": [{"closed_ts": p.get("closed_ts"), "journey": p.get("journey") or []} for p in c.get("previous_journeys") or []],
+                           "last_answer_s": int(now - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
                            "band": watch_state(c)["proximity"], "last_seen_s": int(now - (c.get("last_seen_ts") or c.get("created_ts") or now)),
                            "first_contact_s": int(c["first_contact_ts"] - (c.get("created_ts") or 0)) if c.get("first_contact_ts") else None}
                           for c in sorted(cases, key=lambda c: (c.get("priority") or 3, c.get("created_ts") or 0))],
