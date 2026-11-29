@@ -1,6 +1,7 @@
 <div align="center">
 
 <img src="docs/media/cairn_hero.gif" alt="CAIRN across the Ahr valley: watches, rescuer phones and local posts work offline inside the flood zone; only HQ outside the zone goes online" width="820">
+<br><sub>River data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) · town positions illustrative · simulated layers labelled</sub>
 
 # CAIRN
 ### Coordinating Aid In Radio-silent Networks
