@@ -22,6 +22,8 @@ async def tick(hub, now: float | None = None):
     for c in hub.store.cases():
         changed = False
         # open question expiry → unanswered_q
+        if not c.get("autopilot", True):
+            continue  # a human owns this case: no AI check-ins or question expiry until it is given back
         oq = c.get("open_question")
         if oq and now - (oq.get("sent_ts") or 0) >= config.QUESTION_TTL_S:
             c["open_question"] = None

@@ -90,7 +90,7 @@ def test_replan_does_not_stack_brief_cards(server):
     """At most one pending brief_team per (case, team); re-plans update it; a task for the case expires the rest."""
     from cc import executor
     hub = server.hub
-    c = hub.store.new_case("S01", "sim", "SIM")
+    c = hub.store.new_case("S01", "watch", "P1")
     c.update(priority=1, reason="SOS, not yet contacted")
     hub.store.save_case(c)
     for _ in range(3):

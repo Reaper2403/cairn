@@ -13,6 +13,7 @@ PROMPT_V0_PATH = CC_DIR / "prompts" / "coordinator_v0.txt"
 DISTIL_JOB_PATH = LAPTOP_DIR.parent / "distil" / "coordinator" / "job_description.json"
 
 # §17
+AUTO_DISPATCH = os.environ.get("CAIRN_AUTO_DISPATCH", "0") == "1"  # A1 auto-dispatch for P1 + checker pass (user-approved 2026-11-29)
 MODEL_TIMEOUT_S = float(os.environ.get("CAIRN_MODEL_TIMEOUT_S", "25"))  # distilled 2B on an M4: 6–13 s per decision
 LLAMA_SLOTS = 2
 PHRASE_MIN_GAP_S = 60

@@ -154,6 +154,9 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
         return "rejected:wrong_lang"
     if n in VICTIM_TOOLS and case.get("channel") == "report":
         return "rejected:report_channel"
+    # a reached or closed case keeps its outcome: no re-triage, operator alert or team brief from a late decision
+    if case.get("state") in ("reached", "closed") and n in ("update_case", "request_human", "brief_team"):
+        return "rejected:case_reached"
     # 6. ownership (before quiet so the reason is the stronger one)
     if not case.get("autopilot", True) and n in VICTIM_TOOLS:
         return "rejected:autopilot_off"
@@ -173,6 +176,11 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
             return "rejected:question_open"
         if len(q_recent) >= config.MAX_Q_PER_10MIN:
             return "rejected:question_rate"
+        if now - ((case.get("q_last") or {}).get(a.get("question_id")) or 0) < 60:
+            return "rejected:question_repeat"  # same question again within 60 s (it kept asking "are you ok?")
+        since = case.get("state_change_ts") or 0
+        if len([t for t in q_recent if now - t < 300 and t > since]) >= 3:
+            return "rejected:question_rate"  # max 3 questions per 5 min unless the watch state changed
     # 5. safety
     if n == "resume_autopilot" and any(p.search(a["summary"]) for p in VICTIM_ETA):
         return "rejected:eta"
@@ -202,8 +210,8 @@ def team_fit(team_id: str, case: dict, teams: list[dict]) -> str:
     free = [x for x in teams if x.get("status") in (None, "free")]
     if case.get("channel") != "sim" and t.get("simulated") and any(not x.get("simulated") for x in free):
         return "rejected:sim_team"
-    if case.get("channel") == "sim" and not t.get("simulated") and any(x.get("simulated") for x in free):
-        return "rejected:real_team_for_exercise"
+    if case.get("channel") == "sim" and not t.get("simulated"):
+        return "rejected:real_team_for_exercise"  # a real rescuer is NEVER tasked to a simulated victim
     return "ok"
 
 

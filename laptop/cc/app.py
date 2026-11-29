@@ -16,7 +16,9 @@ from . import config, executor, scheduler
 from .coordinator import Coordinator, model_display
 from .protocol import Dedup, Orderer, Outbox, ack, envelope, parse_evt
 from .rules import watch_state
-from .store import EventLog, Store, new_id
+from .store import TABLES, EventLog, Store, new_id
+
+TABLES_PK = {k: v[0] for k, v in TABLES.items()}
 from .validator import normalize_call
 
 PRIORITY_WORDS = {1: "Life-threatening (P1)", 2: "Urgent (P2)", 3: "Stable (P3)"}
@@ -59,6 +61,8 @@ class Hub:
         self.notes: list[str] = []
         self.coordinator = Coordinator(self)
         self.coordinator.use_model = use_model
+        kv = self.store.kv_get("auto_dispatch", None)  # Setup toggle (persisted) wins over the env default
+        self.auto_dispatch = bool(kv) if kv is not None else config.AUTO_DISPATCH
         self.caseview_state: dict[str, dict] = {}
         self.sim = None
         self.globalsvc = None
@@ -86,6 +90,12 @@ class Hub:
         for c in self.store.cases(include_closed=True):  # teams held by cases closed before this fix
             if c.get("state") == "closed" and c.get("has_task"):
                 self._release_team(c, "case closed")
+                self.store.save_case(c)
+        for c in self.store.cases():  # a real rescuer must never hold a task for a simulated victim
+            t = self.store.get("task", c.get("has_task")) if c.get("has_task") else None
+            tm = self.store.get("team", t["team_id"]) if t else None
+            if c.get("channel") == "sim" and tm and not tm.get("simulated"):
+                self._release_team(c, "real team never serves a simulated victim")
                 self.store.save_case(c)
         for team in self.store.all("team"):  # orphaned: the team's task is no longer the case's live task
             t = self.store.get("task", team.get("task_id")) if team.get("task_id") else None
@@ -164,7 +174,14 @@ class Hub:
         if mtype == "ack":
             ob = self.outboxes.get(link.node)
             if ob:
-                ob.ack((msg.get("payload") or {}).get("id"))
+                aid = (msg.get("payload") or {}).get("id")
+                it = ob.items.get(aid)
+                if it and it["env"]["type"] == "task":  # the phone has it: never send this task again (no duplicate cards)
+                    t = self.store.get("task", it["env"]["payload"].get("task_id"))
+                    if t:
+                        t["delivered"] = True
+                        self.store.put("task", t)
+                ob.ack(aid)
         elif mid:
             await link.send(ack("CC", mid))
         # acks are processed at once but still occupy their seq slot
@@ -202,8 +219,10 @@ class Hub:
         queued = {it["env"]["payload"].get("task_id") for it in ob.items.values() if it["env"]["type"] == "task"}
         for team in self.store.all("team"):
             t = self.store.get("task", team.get("task_id")) if team.get("node") == link.node and team.get("task_id") else None
-            if t and t.get("status") == "sent" and t["task_id"] not in queued:
+            if t and t.get("status") == "sent" and not t.get("delivered") and t["task_id"] not in queued:
+                tc = self.store.case(t.get("case_id") or "") or {}
                 self.send_down(link.node, "task", {"task_id": t["task_id"], "team": t["team_id"], "watch": t.get("case_id") or "",
+                                                   "simulated": tc.get("channel") == "sim",
                                                    "brief": t["brief"], "priority": t.get("priority") or 2})
                 self.note(f"task {t['task_id']} re-sent to {link.node}")
         self.push_case_view(link.node, force=True)
@@ -234,11 +253,12 @@ class Hub:
             self.note(f"new case {cid} ({channel})")
         return c
 
-    def reopen(self, c: dict, why: str):
-        """A closed case whose watch sends a NEW SOS / fall / impact comes back (same case id) and is triaged again."""
-        if c.get("state") != "closed":
+    def reopen(self, c: dict, why: str, force: bool = False):
+        """Fresh incident on the same case id: closed case + new SOS/fall, or ANY case when the watch rebooted (force)."""
+        if c.get("state") != "closed" and not force:
             return
         c["state"], c["closed_by"], c["autopilot"], c["owner"], c["taken_ts"] = "open", None, True, None, None
+        c["close_mark"] = None
         c["facts"], c["answers"], c["reason"], c["priority"] = {}, {}, None, 3  # a new emergency: nothing from before is assumed
         self._release_team(c, "case reopened")  # old task belonged to the previous emergency
         c["has_task"], c["needs_human"] = None, False
@@ -256,19 +276,58 @@ class Hub:
         self.note(f"{c['case_id']} reopened: {why}")
         self.dash_dirty()
 
+    @staticmethod
+    def _incident_change(c: dict, prev: dict, new: dict, cnt_new, cnt_prev, before: dict) -> str | None:
+        """User rule: every watch boot is a new incident; a closed case + SOS off→on or a new SOS press is a new incident.
+        Compared within one source (beacon vs previous beacon, snapshot vs previous snapshot)."""
+        isnum = lambda x: isinstance(x, (int, float))
+        if prev:
+            if isnum(new.get("uptime_s")) and isnum(prev.get("uptime_s")) and new["uptime_s"] + 5 < prev["uptime_s"]:
+                return "watch restarted (new incident)"
+            if isnum(new.get("seq")) and isnum(prev.get("seq")) and new["seq"] < prev["seq"] and new["seq"] < 30:
+                return "watch restarted (new incident)"
+        if c.get("state") == "closed":
+            sos_new = bool(new.get("sos_active") if "sos_active" in new else (new.get("interaction") or {}).get("sos_active"))
+            if sos_new and not before.get("sos_active"):
+                return "new SOS from the watch"
+            if sos_new and isnum(cnt_new) and isnum(cnt_prev) and cnt_new > cnt_prev:
+                return "new SOS press on the watch"
+        return None
+
+    @staticmethod
+    def _wmark(c: dict) -> dict:
+        """Watch counters that tell a new SOS from a latched one: uptime/seq (reboot) and sos_count (new press)."""
+        w, b = c.get("watch") or {}, c.get("beacon") or {}
+        it = w.get("interaction") or {}
+        num = lambda *v: next((x for x in v if isinstance(x, (int, float))), None)
+        return {"uptime": num(w.get("uptime_s"), b.get("uptime_s")), "seq": num(w.get("seq"), b.get("seq")),
+                "sos_count": num(it.get("sos_count"), b.get("sos_count"))}
+
+    def _new_sos_since_close(self, c: dict, before: dict) -> bool:
+        m, now = c.get("close_mark") or {}, self._wmark(c)
+        if not before.get("sos_active") or not m.get("sos"):
+            return True  # (a) SOS went off→on, or the watch was not in SOS when the case was closed
+        lower = lambda k: now.get(k) is not None and m.get(k) is not None and now[k] < m[k]
+        if lower("uptime") or lower("seq"):
+            return True  # (b) the watch rebooted since the close
+        if now.get("sos_count") is not None and m.get("sos_count") is not None and now["sos_count"] > m["sos_count"]:
+            return True  # (c) a new SOS press since the close
+        return False
+
     def _observe(self, c: dict, before: dict):
         """Common bookkeeping after a beacon/snapshot: last seen, sos_since, snapshot_change event."""
         now = time.time()
         c["last_seen_ts"], c["lost"] = int(now), False
         after = watch_state(c)
-        if c.get("state") == "closed" and ((after["sos_active"] and not before.get("sos_active"))
-                                           or (after.get("fall_recent") and not before.get("fall_recent"))):  # a NEW SOS/fall, not one still latched
-            self.reopen(c, "new SOS from the watch" if after["sos_active"] else "new fall from the watch")
+        if c.get("state") == "closed" and after.get("fall_recent") and not before.get("fall_recent"):  # a new fall
+            self.reopen(c, "new fall from the watch")
             before = {}  # triage from scratch
         if after["sos_active"] and not before.get("sos_active"):
             c["sos_since_ts"] = now
             executor.add_history(c, "sos")
         changed = [k for k in WATCHED if after.get(k) != before.get(k)]
+        if changed:
+            c["state_change_ts"] = now  # re-opens the 3-questions-per-5-min budget
         self.store.save_case(c)
         if changed and c.get("state") != "closed":
             self.coordinator.enqueue(c["case_id"], {"type": "snapshot_change", "detail": {
@@ -280,7 +339,11 @@ class Hub:
             return
         c = self._case_for_watch(cid, "watch", node)
         before = watch_state(c) if (c.get("watch") or c.get("beacon")) else {}
+        why = self._incident_change(c, c.get("beacon") or {}, p, p.get("sos_count"), (c.get("beacon") or {}).get("sos_count"), before)
         c["node"], c["beacon"] = node, p
+        if why:
+            self.reopen(c, why, force=True)
+            before = {}
         self._observe(c, before)
 
     def up_snapshot(self, node, p, channel: str = "watch"):
@@ -292,7 +355,13 @@ class Hub:
         before = watch_state(c) if (c.get("watch") or c.get("beacon")) else {}
         if node:
             c["node"] = node
+        prev = c.get("watch") or {}
+        why = self._incident_change(c, prev, snap, (snap.get("interaction") or {}).get("sos_count"),
+                                    (prev.get("interaction") or {}).get("sos_count"), before)
         c["watch"] = snap
+        if why:
+            self.reopen(c, why, force=True)
+            before = {}
         self._observe(c, before)
 
     def up_watch_event(self, node, p, channel: str = "watch"):
@@ -347,9 +416,18 @@ class Hub:
                 c["sos_since_ts"] = now
             if name in ("sos", "fall"):
                 executor.add_history(c, name)
+        elif name == "reopen_request":  # rescuer pressed "Reopen?" on the phone
+            if c.get("state") == "closed":
+                self.reopen(c, f"rescuer {node or ''} asked to reopen".replace("  ", " "))
+                event = {"type": "sos", "detail": {"reopened_by": "rescuer"}}
         elif name == "screen" and args[:1] == ["TALK"]:
-            c["owner"], c["autopilot"], c["quiet_until_ts"] = node or "rescuer", False, int(now + 60)
-            executor.add_history(c, f"rescuer {node} talking")
+            self._rescuer_take_over(c, node)
+        elif name == "give_back" or (name == "screen" and args[:1] == ["AUTO"]):
+            if not c.get("autopilot", True):
+                executor.journey(c, "decision", f"rescuer {node}", "given back to AI")
+                self.store.save_case(c)
+                self.release(c["case_id"])
+                c = self.store.case(cid)
         self.store.save_case(c)
         if event:
             self.coordinator.enqueue(cid, event)
@@ -395,6 +473,37 @@ class Hub:
             return
         t.append({"ts": int(time.time()), "node": node, "speaker": speaker, "text": text[:1000]})
         del t[:-100]
+
+    def _rescuer_take_over(self, c: dict, node):
+        if c.get("owner") == (node or "rescuer") and not c.get("autopilot", True):
+            return
+        c["owner"], c["autopilot"], c["quiet_until_ts"], c["taken_ts"] = node or "rescuer", False, int(time.time() + 60), int(time.time())
+        c["open_question"], c["next_checkin_ts"] = None, None
+        for n, ob in self.outboxes.items():  # AI calls queued before the take-over must not reach the victim late
+            for k in [k for k, it in ob.items.items() if it["env"]["type"] == "tool_calls" and it["env"]["payload"].get("watch") == c["case_id"]]:
+                del ob.items[k]
+        executor.add_history(c, f"rescuer {node} talking")
+        executor.journey(c, "decision", f"rescuer {node}", f"rescuer {node} took over")
+        self.note(f"{c['case_id']}: rescuer {node} took over (AI paused)")
+        self.dash_dirty()
+
+    def up_take_over(self, node, p):
+        c = self.store.case(p.get("watch") or p.get("case_id") or "")
+        if c:
+            self._rescuer_take_over(c, node)
+            self.store.save_case(c)
+
+    def up_release(self, node, p):
+        c = self.store.case(p.get("watch") or p.get("case_id") or "")
+        if c and not c.get("autopilot", True):
+            executor.journey(c, "decision", f"rescuer {node}", "given back to AI")
+            self.release(c["case_id"])
+
+    def up_op(self, node, p):  # phone sends {"op": "take_over"|"release", "watch": ...}
+        if p.get("op") == "take_over":
+            self.up_take_over(node, p)
+        elif p.get("op") == "release":
+            self.up_release(node, p)
 
     def up_clip(self, node, p):
         c = self.store.case(p.get("watch") or "")
@@ -476,7 +585,7 @@ class Hub:
     def release(self, cid: str):
         c = self.store.case(cid)
         if c:
-            c["owner"] = None
+            c["owner"], c["quiet_until_ts"] = None, 0  # the take-over quiet window must not block the AI resuming
             executor.add_history(c, "released")
             self.store.save_case(c)
             self.coordinator.enqueue(cid, {"type": "released", "detail": {}})
@@ -494,15 +603,60 @@ class Hub:
             team.update(status="free" if team.get("status") != "offline" else "offline", task_id=None)
             self.store.put("team", team)
             if team.get("node") and not team.get("simulated"):
-                self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why})
+                self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why,
+                                                              "simulated": c.get("channel") == "sim"})
         c["has_task"] = None
-        executor.journey(c, "done", "operator", f"Team {t['team_id']} released: {why}")
+        executor.journey(c, "done", "you (operator)" if "operator" in why or "closed" in why else "command centre", f"Team {t['team_id']} released: {why}")
         self.dash_dirty()
+
+    def demo_reset(self):
+        """One-click demo reset: forget every case (archived in kv), cancel tasks, free teams, clear approvals/alerts/HQ
+        requests/outboxes, restart the sim from t=0, keep HQ link + auto-dispatch + model, tell every phone (demo_reset)."""
+        now = int(time.time())
+        if self.sim:
+            self.sim.stop()
+        n_cases = len(self.store.cases(include_closed=True))
+        # wipe the whole case history (the chDB event log keeps everything for audit / HQ sync)
+        for tbl in ("cases", "decision", "task", "approval", "alert"):
+            for row in list(self.store.all(tbl)):
+                self.store.delete(tbl, row[TABLES_PK[tbl]])
+        self.store.kv_set("case_archive", [])
+        for t in self.store.all("team"):
+            t.update(status="free" if (t.get("simulated") or t.get("node") in self.links) else "offline", task_id=None)
+            self.store.put("team", t)
+        self.store.kv_set("hq_requests", [])
+        self.notes.clear()
+        self.outboxes.clear()
+        self.coordinator.pending.clear()
+        self.coordinator.thinking.clear()
+        self.buddy.clear()
+        self.caseview_state.clear()
+        self.store.kv_set("auto_dispatch", True)
+        self.auto_dispatch = True
+        self.log.log("demo_reset", {"ts": now, "cases_wiped": n_cases}, source="cc")
+        for node in list(self.links):
+            self.send_down(node, "demo_reset", {"ts": now})
+            self.push_case_view(node, force=True)
+        if self.sim:
+            self.sim.start("ahr_street")
+        self.note("DEMO RESET: all cases forgotten (archived), teams free, sim restarted")
+        self.dash_dirty()
+        try:  # tell Global HQ too (best effort, after our own reset so its next feed read is clean)
+            asyncio.get_event_loop().create_task(self._hq_reset())
+        except RuntimeError:
+            pass
+
+    async def _hq_reset(self):
+        try:
+            await self.hqlink.client.post(f"{self.hqlink.url}/api/demo_reset", timeout=2)
+        except Exception as e:
+            self.note(f"HQ reset not reached: {type(e).__name__}")
 
     def close_case(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
         if c:
             c["state"], c["closed_by"], c["closed_ts"] = "closed", by, int(time.time())
+            c["close_mark"] = {**self._wmark(c), "sos": watch_state(c)["sos_active"]} if (c.get("watch") or c.get("beacon")) else {"sos": False}
             self._release_team(c, "case closed")
             self.store.save_case(c)
             for a in self.store.all("alert"):
@@ -533,8 +687,11 @@ class Hub:
         for c in sorted(self.store.cases(), key=lambda c: (c.get("priority") or 3, c.get("created_ts") or 0)):
             if c.get("node") == node or (not c.get("node") and c.get("channel") in ("report", "sim")):
                 items.append({"watch": c["case_id"], "priority": c.get("priority") or 3, "reason": c.get("reason"),
-                              "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
+                              "needs_human": needs_you(c), "autopilot": bool(c.get("autopilot", True)),
                               "facts": c.get("facts") or {}})
+        for c in self.store.cases(include_closed=True):  # closed cases stay visible as closed (phone restart can tell them apart)
+            if c.get("state") == "closed" and c.get("node") == node:
+                items.append({"watch": c["case_id"], "status": "closed"})
         return {"cases": items}
 
     def push_case_view(self, node: str, force: bool = False):
@@ -565,7 +722,7 @@ class Hub:
         if not any(e["step"] == "triaged" for e in case.get("journey") or []):
             c = self.store.case(case["case_id"]) or case
             pr = c.get("priority") or 3
-            executor.journey(c, "triaged", "local AI" + (" (rules)" if d["source"] == "rule" else ""),
+            executor.journey(c, "triaged", "local AI (model)" if d["source"] == "model" else "safety rule",
                              f"{PRIORITY_WORDS.get(pr, 'P' + str(pr))}" + (f": {c.get('reason')}" if c.get("reason") else ""))
             j = c["journey"]
             esc_i = next((i for i, e in enumerate(j) if e["step"] == "escalated"), None)
@@ -608,7 +765,7 @@ class Hub:
                 "hq_requests": self.hqlink.feed(),
                 "cases": [{"id": c["case_id"], "label": self.label(c), "simulated": c.get("channel") == "sim",
                            "journey": c.get("journey") or [], "channel": c.get("channel"), "priority": c.get("priority"), "state": c.get("state"),
-                           "needs_human": bool(c.get("needs_human")) and not c.get("has_task"), "autopilot": bool(c.get("autopilot", True)),
+                           "needs_human": needs_you(c), "autopilot": bool(c.get("autopilot", True)),
                            "previous_journeys": [{"closed_ts": p.get("closed_ts"), "journey": p.get("journey") or []} for p in c.get("previous_journeys") or []],
                            "last_answer_s": int(now - c["last_answer_ts"]) if c.get("last_answer_ts") else None,
                            "band": watch_state(c)["proximity"], "last_seen_s": int(now - (c.get("last_seen_ts") or c.get("created_ts") or now)),
@@ -624,7 +781,7 @@ class Hub:
         for c in cases:
             w = watch_state(c)
             out_cases.append({"id": c["case_id"], "channel": c.get("channel"), "node": c.get("node"), "priority": c.get("priority"),
-                              "reason": c.get("reason"), "needs_human": c.get("needs_human"), "autopilot": c.get("autopilot"),
+                              "reason": c.get("reason"), "needs_human": needs_you(c), "autopilot": c.get("autopilot"),
                               "owner": c.get("owner"), "state": c.get("state"), "band": w["proximity"], "lost": c.get("lost"),
                               "watch": w, "facts": c.get("facts"), "history": c.get("history", [])[-60:], "transcripts": c.get("transcripts", [])[-30:],
                               "open_question": c.get("open_question"), "missed_checkins": c.get("missed_checkins"),
@@ -644,7 +801,8 @@ class Hub:
         coord = {"decisions_10min": len(recent), "model_10min": sum(1 for x in recent if x.get("source") == "model"),
                  "latency_ms": int(sorted(lat)[len(lat) // 2]) if lat else None,
                  "decisions": len(alld), "rejections": sum(1 for x in alld for v in x.get("validator") or [] if str(v.get("verdict", "")).startswith("rejected")),
-                 "human_approvals": sum(1 for a in self.store.all("approval") if a["status"] == "approved")}
+                 "human_approvals": sum(1 for a in self.store.all("approval") if a["status"] == "approved"),
+                 "auto_dispatched": sum(1 for t in self.store.all("task") if t.get("auto"))}
         return {"t": "state", "now": int(time.time()), "cases": out_cases, "coord": coord,
                 "approvals": [{**a, **self._why(a)} for a in self.store.all("approval") if a["status"] == "pending"],
                 "alerts": [a for a in self.store.all("alert") if not a.get("acked")],
@@ -654,7 +812,7 @@ class Hub:
                                                      "enabled": self.coordinator.use_model, "thinking": {k: int(time.time() - v) for k, v in self.coordinator.thinking.items()},
                                                      "display": model_display(self.coordinator.model_version, self.coordinator.model_ok and self.coordinator.use_model), "prompt": self.coordinator.prompt_source},
                 "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
-                "judges": self.store.all("judge"),
+                "judges": self.store.all("judge"), "auto_dispatch": self.auto_dispatch,
                 "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"],
                 "hq_queue": max(0, int(self.store.kv_get("chdb_version", 0)) - int(self.store.kv_get("last_synced_version", 0))),
                 "post": {"site": config.SITE, "name": config.POST_NAME},
@@ -701,10 +859,28 @@ class Hub:
             executor.decide_approval(self, op["approval_id"], True)
         elif o == "decline":
             executor.decide_approval(self, op["approval_id"], False)
+        elif o == "auto_dispatch":
+            self.auto_dispatch = bool(op.get("on"))
+            self.store.kv_set("auto_dispatch", self.auto_dispatch)
+            self.note(f"auto-dispatch (A1) {'on' if self.auto_dispatch else 'off'}")
+        elif o == "cancel_task":  # operator recalls an auto-dispatched team; no auto-dispatch for this case for 10 min
+            c = self.store.case(op["case_id"])
+            if c and c.get("has_task"):
+                self._release_team(c, "cancelled by operator")
+                c["no_auto_until"] = int(time.time()) + 600
+                executor.add_history(c, "you cancelled the AI's dispatch")
+                self.store.save_case(c)
+                self.coordinator.enqueue(c["case_id"], {"type": "approval", "detail": {"tool": "brief_team", "status": "declined"}})
+        elif o == "reopen":  # operator reopens a closed case as a fresh incident
+            c = self.store.case(op["case_id"])
+            if c and c.get("state") == "closed":
+                self.reopen(c, "reopened by operator")
+                self.store.save_case(c)
+                self.coordinator.enqueue(c["case_id"], {"type": "sos", "detail": {"reopened_by": "operator"}})
         elif o == "send_team":  # manual dispatch by the operator (a human decided: no approval card)
             c, t = self.store.case(op["case_id"]), self.store.get("team", str(op.get("team")))
             if c and t and t.get("status") == "free" and not c.get("has_task"):
-                executor.journey(c, "decision", "operator", f"Sent Team {t['team_id']} manually")
+                executor.journey(c, "decision", "you (operator)", f"Sent Team {t['team_id']} manually")
                 executor.create_task(self, c, str(t["team_id"]), f"{c['case_id']}: {c.get('reason') or 'check victim'}"[:200], c.get("priority") or 2)
                 self.store.save_case(c)
         elif o == "touch":  # operator still talking: reset the take-over nudge
@@ -726,6 +902,8 @@ class Hub:
             self.close_case(op["case_id"])
         elif o == "uplink":
             self.globalsvc.set_uplink(bool(op.get("on")))
+        elif o == "demo_reset":
+            self.demo_reset()
         elif o == "sim_start":
             self.sim.start(op.get("scenario") or "ahr_street")
         elif o == "sim_stop":
@@ -770,6 +948,11 @@ class Hub:
 EVENT_WORDS = {"snapshot_change": "watch update", "answer": "answer", "sos": "SOS", "check": "check-in", "checkin_due": "check-in due",
                "team_free": "a team is free", "approval": "your decision", "tool_failed": "message to watch failed", "report": "rescuer report",
                "facts": "rescuer voice note", "released": "given back to AI", "fall": "fall", "impact": "impact"}
+
+
+def needs_you(c: dict) -> bool:
+    """One rule for 'needs you' (dashboard, phone case_view, HQ feed): flagged, no team on it, not reached/closed."""
+    return bool(c.get("needs_human")) and not c.get("has_task") and c.get("state") not in ("reached", "closed")
 
 
 def saw(d: dict) -> str:

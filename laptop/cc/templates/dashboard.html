@@ -89,7 +89,7 @@ main{flex:1;display:grid;grid-template-columns:24% 1fr 30%;gap:8px;padding:8px;m
 #talk .qs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 #talk input{background:var(--bg);color:var(--fg);border:1px solid var(--border);padding:4px 6px;width:60%}
 /* right */
-.dec{border:1px solid var(--border);background:var(--s2);padding:8px 10px;margin-bottom:8px}
+.dec{border:1px solid var(--border);background:var(--s2);padding:8px 10px;margin-bottom:8px}.dec.act{border-left:3px solid var(--p2)}
 .dec.alarm{border-left:3px solid var(--p1)}
 .dec .what{font-weight:600}.dec .eff{font-size:13px;color:var(--fg2);margin:3px 0 6px}
 .tm{padding:6px 4px;border-bottom:1px solid var(--border);font-size:13px}
@@ -130,7 +130,8 @@ details .scroll{max-height:240px}
   <details id="d-audit"><summary>Audit log (every AI decision, with checks)</summary><div class="scroll" id="audit"></div></details>
   <details id="d-hq"><summary id="hqsum">HQ link &amp; queue</summary><div class="scroll" id="hqpanel"></div></details>
   <details id="d-setup"><summary>Setup · judge devices · sound</summary><div class="scroll" id="setup">
-    <p><button class="pri" id="newjudge">+ judge device</button> <label><input type="checkbox" id="voice"> read alarms aloud</label>
+    <p><button class="pri" id="newjudge">+ judge device</button> <button class="no" id="demoreset" title="Forget every case, free all teams, restart the sim, wipe phones">Reset demo…</button> <label><input type="checkbox" id="voice"> read alarms aloud</label>
+       &nbsp; <label title="P1 case + checker passed + no other pending brief: the local AI sends the team itself; you can cancel"><input type="checkbox" id="autod"> Auto-dispatch (A1): AI sends the team for P1</label>
        &nbsp; Exercise: <button id="sim">start</button> &nbsp; HQ link: <button id="uplink">turn on</button></p>
     <div class="qr" id="qrs"></div></div></details>
 </footer>
@@ -218,13 +219,14 @@ function render(){if(!S)return;const g=S.global||{};
   set('teams',S.teams.map(t=>{const st=teamStatus(t);return `<div class="tm"><b>Team ${esc(t.team_id)}</b>${t.simulated?'<span class="tag">SIM</span>':""} – <span class="${st.cls}">${esc(st.txt)}</span>${t.task&&t.status==="busy"?`<div class="muted">${esc(t.task.brief)}</div>`:""}</div>`;}).join(""));
   renderHero();
   // audit
-  set('audit',S.buddy.slice().reverse().map(b=>`<div class="log">${hm(b.ts)} <b>${esc(b.case)}</b> · ${b.event==="snapshot_change"?"watch update":esc(b.event)} · ${b.source==="model"?"AI model":"standard rules"} → ${(b.calls||[]).map(c=>`<span class="${c.verdict==="ok"||c.verdict==="executed on phone"?"":"rej"}">${esc(plainCall(c,caseById(b.case)))} [${c.autonomy==="A0"?"done automatically":c.autonomy==="A1"?"you were told":c.autonomy==="A2"?"needs your OK":"phone"}${c.verdict!=="ok"&&c.verdict!=="executed on phone"?", blocked: "+esc(c.verdict.replace("rejected:","")):""}]</span>`).join("; ")||"no action"}</div>`).join("")||'<span class="muted">empty</span>');
+  set('audit',S.buddy.slice().reverse().map(b=>`<div class="log">${hm(b.ts)} <b>${esc(b.case)}</b> · ${b.event==="snapshot_change"?"watch update":esc(b.event)} · ${b.source==="model"?"AI model":"safety rule"} → ${(b.calls||[]).map(c=>`<span class="${c.verdict==="ok"||c.verdict==="executed on phone"?"":"rej"}">${esc(plainCall(c,caseById(b.case)))} [${c.autonomy==="A0"?"done automatically":c.autonomy==="A1"?"you were told":c.autonomy==="A2"?"needs your OK":"phone"}${c.verdict!=="ok"&&c.verdict!=="executed on phone"?", blocked: "+esc(c.verdict.replace("rejected:","")):""}]</span>`).join("; ")||"no action"}</div>`).join("")||'<span class="muted">empty</span>');
   // HQ
   $('hqsum').textContent=g.uplink?`HQ link: on · sent ${g.synced_total||0} reports · last ${hm(g.last_sync_ts)}`:`HQ link: off · ${S.hq_queue} reports waiting`;
   const flags=S.cases.filter(c=>c.gemini);
   set('hqpanel',`<p>Sent to HQ: <b>${g.synced_total||0}</b> reports (last ${hm(g.last_sync_ts)}). Waiting: <b>${S.hq_queue}</b>. ${g.uplink?"":"Turn the HQ link on in Setup when a network is back."}</p>
     ${flags.length?`<p><b>HQ AI check</b> disagrees on: ${flags.map(c=>`${esc(c.id)} (${esc(c.gemini.text.replace("Gemini suggests: ",""))})`).join(", ")}</p>`:""}
     <p><b>Warnings from authorities</b> (shown to victims only if you approve)</p>${S.updates.map(u=>`<div class="dec"><div class="what">${esc(u.text)}</div><div class="eff">${esc(u.source_url)}</div><button class="yes" data-up="${u.update_id}">Send to all watches</button> <button class="no" data-ur="${u.update_id}">Ignore</button></div>`).join("")||'<span class="muted">none</span>'}`);
+  if(document.activeElement!==$('autod'))$('autod').checked=!!S.auto_dispatch;
   $('sim').textContent=S.sim.running?"stop":"start";$('uplink').textContent=g.uplink?"turn off":"turn on";
   const base=`http://${(location.hostname==="localhost"||location.hostname==="127.0.0.1")&&window.LAN?window.LAN:location.hostname}:${location.port||80}`;
   set('qrs',S.judges.map(j=>`<figure><img src="/qr.svg?data=${encodeURIComponent(base+"/v/"+j.code)}" alt="QR"><figcaption><span class="code">${j.code}</span><br>${esc(base)}/v/${j.code}<br>virtual watch ${j.id4}</figcaption></figure>`).join("")+
@@ -246,15 +248,15 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
   if(f.hazards&&f.hazards.length)known.push({t:"Hazards: "+f.hazards.join(", "),bad:true});
   if(f.needs&&f.needs.length)known.push({t:"Needs: "+f.needs.join(", ")});if(f.people)known.push({t:"People: "+f.people});
   known.sort((a,b)=>b.bad-a.bad);
-  const prioBy=(()=>{const b=S.buddy.slice().reverse().find(b=>b.case===c.id&&(b.calls||[]).some(x=>x.name==="update_case"&&okCall(x)));return b?(b.source==="model"?"local model":"safety rule"):"safety rule (default)";})();
+  const prioBy=(()=>{const b=S.buddy.slice().reverse().find(b=>b.case===c.id&&(b.calls||[]).some(x=>x.name==="update_case"&&okCall(x)));return b?(b.source==="model"?"local AI (model)":"safety rule"):"safety rule (default)";})();
   const tm=c.team?teamOf(c.team):null,task=tm&&tm.task;
   // next step: one sentence, what happens now (the only coloured block, and only when it needs you)
   const ap=S.approvals.find(a=>a.case_id===c.id&&!hidden.has(a.approval_id));const rs=ruleSendFor(c.id);
-  const ftm=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  const ftm=fitTeams(c);
   let next,ncls="",btns="";
   const teamTxt=c.state==="reached"?`Team ${esc(c.team)} reached the victim.`:c.team?`Team ${esc(c.team)} on the way${task?` · sent ${mins(S.now-task.ts)} min ago`:""}.`:"";
   if(!c.autopilot){next=`<b>You are talking to this victim.</b> The AI is paused until you give it back.${teamTxt?" "+teamTxt:""}`;}
-  else if(ap&&ap.call.name==="brief_team"){next=`<b>Send Team ${esc(ap.call.arguments.team)}?</b> <span class="muted">Proposed by ${ap.source==="model"?"local model":"safety rule"}</span>`;btns=`<button class="yes" data-yes="${ap.approval_id}" data-team="${esc(ap.call.arguments.team)}" data-cid="${c.id}">Approve</button>`;ncls="act";}
+  else if(ap&&ap.call.name==="brief_team"){next=`<b>Send Team ${esc(ap.call.arguments.team)}?</b> <span class="muted">Proposed by ${ap.source==="model"?"local AI (model)":"safety rule"}</span>`;btns=`<button class="yes" data-yes="${ap.approval_id}" data-team="${esc(ap.call.arguments.team)}" data-cid="${c.id}">Approve</button>`;ncls="act";}
   else if(rs){next=`<b>Send Team ${esc(rs)}?</b> <span class="muted">Proposed by safety rule (P1, no team on it)</span>`;btns=`<button class="yes" data-send="${c.id}" data-team="${esc(rs)}">Approve – send Team ${esc(rs)}</button>`;ncls="act";}
   else if(c.state==="closed")next="Case closed.";
   else if(c.team)next=`<b>${teamTxt}</b>`;
@@ -276,7 +278,7 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
       ${known.length?`<div class="facts2">${known.map(k=>`<span class="fc ${k.bad?"bad":""}">${esc(k.t)}</span>`).join("")}</div>`:""}
       ${unknown.length?`<div class="unk2">${known.length?"Not yet known":"Nothing known yet"}: ${unknown.join(", ")}</div>`:""}
       <div class="src2">From the victim's YES/NO answers on the watch and rescuer phone reports · priority set by <b>${prioBy}</b></div></div>`;
-  const lines=(c.history||[]).map(plainHist).filter((l,i,a)=>i===0||l!==a[i-1]).reverse();
+  const lines=[...new Set((c.history||[]).map((h,i)=>[h.slice(0,5),i,plainHist(h)]).sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:x[1]-y[1]).map(x=>x[2]))].reverse();  // by time, oldest→newest, no duplicates; shown newest first
   const tl=`<div class="tl">${lines.map(l=>`<div>${esc(l)}</div>`).join("")}</div>`;
   const victim=c.channel!=="report";
   let talk="";
@@ -284,7 +286,7 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
     :`<div id="talk"><b>You are talking to ${esc(c.id)}.</b> Ask (shows on the watch, YES/NO):<div class="qs">${Object.entries(Q).map(([k,v])=>`<button data-ask="${k}">${esc(v)}</button>`).join("")}</div>
       ${c.channel==="virtual"||c.channel==="sim"?`<div>Short message: <input id="msgtxt" maxlength="120"> <button data-act="msg">Send</button></div>`:`<div class="muted">Voice: the rescuer phone records and plays clips (push-to-talk on the phone).</div>`}
       <div style="margin-top:8px"><button class="yes" data-act="release">Give back to AI</button></div></div>`;}
-  const STEP={found:"Found",triaged:"Triaged",escalated:"Escalated",hq_request:"HQ request",decision:"Decision",task:"Team task",accepted:"Team on the way",done:"Done",declined:"Team declined"};
+  const STEP={priority:"Priority",found:"Found",triaged:"Triaged",escalated:"Escalated",hq_request:"HQ request",decision:"Decision",task:"Team task",accepted:"Team on the way",done:"Done",declined:"Team declined"};
   const J=(c.journey||[]).slice().reverse();
   const jr=J.length?`<div class="jr">${J.map(j=>`<div class="${j.step==="hq_request"||j.hq_id?"hqs":""}">${hm(j.ts)} <b>${STEP[j.step]||j.step}</b> · ${esc(j.by)}${j.text?" – "+esc(j.text):""}</div>`).join("")}</div>`:"";
   const rec=[...(c.transcripts||[]).map(t=>({ts:t.ts,txt:t.text,h:`<div class="tr"><span class="who">${hm(t.ts)} · ${esc(t.speaker||"transcript")} · phone ${esc(t.node||"")}</span><div>“${esc(t.text)}”</div></div>`})),
@@ -304,7 +306,7 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
   set('detail',html);}
 /* one plain line for a decision row (used in collapsed previews) */
 function rowText(r){if(r.hq)return r.hq;if(r.quiet)return r.n>1?`checked ${r.n}× · no change`:"checked · no action needed";
-  const all=[...r.blk.map(c=>`Blocked: tried to ${lc1(act(c,r.case))}`),...r.ok.map(c=>act(c,r.case)+(c.autonomy==="A2"?" (needs your OK)":""))];
+  const all=[...r.blk.map(c=>`Blocked: tried to ${tried(c,r.case)}`),...r.ok.map(c=>act(c,r.case)+(c.autonomy==="A2"?" (needs your OK)":""))];
   return all.slice(0,2).join(" · ")+(all.length>2?` +${all.length-2} more`:"")+(r.b.source==="model"?" · model":" · rules");}
 function hqCards(){const reqs=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pending"&&!hidden.has(r.hq_id));
   const free=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
@@ -317,48 +319,62 @@ function hqCards(){const reqs=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pe
 function renderDecide(){const cards=[];
   for(const a of S.approvals){if(hidden.has(a.approval_id))continue;const c=caseById(a.case_id)||{};const x=a.call.arguments;
     if(a.call.name==="brief_team"){const tm=teamOf(x.team);if(!tm||tm.status!=="free"||optimisticBusy[x.team])continue;const hr=c.watch&&c.watch.hr_bpm?`, HR ${c.watch.hr_bpm}`:"";
-      cards.push({alarm:c.priority===1,html:`<div class="what">Send <b>Team ${esc(x.team)}${tm.simulated?" (simulated)":" (real)"}</b> to ${esc(a.case_id)}${c.channel==="sim"?" (simulated victim)":""} (${esc(plainReason(c.reason))}${hr})?</div><div class="eff">“${esc(x.text)}”. Team ${esc(x.team)} gets this on its phone.</div><div class="by">Proposed by: <b>${a.source==="model"?"local model":"safety rule"}</b>${a.saw?` · saw: ${esc(a.saw)}`:""} · <span class="ok">✓ team free, no ETA promise</span></div>`,id:a.approval_id,team:x.team,cid:a.case_id,undo:true});}
+      cards.push({alarm:c.priority===1,html:`<div class="what">Send <b>Team ${esc(x.team)}${tm.simulated?" (simulated)":" (real)"}</b> to ${esc(a.case_id)}${c.channel==="sim"?" (simulated victim)":""} (${esc(plainReason(c.reason))}${hr})?</div><div class="eff">“${esc(x.text)}”. Team ${esc(x.team)} gets this on its phone.</div><div class="by">Proposed by: <b>${a.source==="model"?"local AI (model)":"safety rule"}</b>${a.saw?` · saw: ${esc(a.saw)}`:""} · <span class="ok">✓ team free, no ETA promise</span></div>`,id:a.approval_id,team:x.team,cid:a.case_id,undo:true});}
     else if(a.call.name==="update_case")cards.push({html:`<div class="what">Lower ${esc(a.case_id)} to ${PRIO[x.priority]}?</div><div class="eff">${esc(plainReason(x.reason))}. It moves down the list.</div>${byLine(a.source)}`,id:a.approval_id,cid:a.case_id});
     else if(a.call.name==="merge_reports")cards.push({html:`<div class="what">Is ${esc(x.b)} the same victim as ${esc(x.a)}?</div><div class="eff">Approve merges the two into one case.</div>${byLine(a.source)}`,id:a.approval_id,cid:a.case_id});}
   const seen=new Set(cards.map(c=>c.cid));
   for(const al of S.alerts){if(seen.has(al.case_id))continue;seen.add(al.case_id);const c=caseById(al.case_id);if(!c)continue;
-    const ft=S.teams.find(t=>t.status==="free"&&!optimisticBusy[t.team_id]);const canSend=c.priority===1&&!c.team&&ft;
+    const ft=fitTeams(c)[0];const canSend=c.priority===1&&!c.team&&ft;
     cards.push({alarm:c.priority===1,html:`<div class="what">${esc(al.case_id)}: ${esc(plainReason(al.reason))}</div><div class="eff">${canSend?`Send Team ${esc(ft.team_id)} to ${esc(al.case_id)}?`:"Flagged for you. Open it, or mark it as seen."}</div><div class="by">${canSend?`Proposed by: <b>safety rule</b> (P1, no team on it, Team ${esc(ft.team_id)} free)`:`Flagged by: <b>${alertBy(al)}</b>`}</div>`,alert:al.alert_id,cid:al.case_id,send:canSend?ft.team_id:null});}
   for(const c of S.cases){if(c.taken_s!=null&&c.taken_s+(S.now-S.t0)>=300)cards.unshift({html:`<div class="what">Still talking to ${esc(c.id)}?</div><div class="eff">No input from you for ${mins(c.taken_s+(S.now-S.t0))} min.</div>`,nudge:c.id,cid:c.id});}
   const free=S.teams.some(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
   const offerable=a=>{const tm=teamOf(a.call.arguments.team);return a.call.name==="brief_team"&&!hidden.has(a.approval_id)&&tm&&tm.status==="free"&&!optimisticBusy[a.call.arguments.team];};
   const waiting=S.cases.filter(c=>c.priority===1&&!c.team&&!Object.values(optimisticBusy).includes(c.id)&&c.state==="open"&&!S.approvals.some(a=>a.case_id===c.id&&offerable(a)));
-  const wait=waiting.length&&!free?`<div class="dec alarm"><div class="what hot">No free team – ${waiting.map(c=>esc(c.id)).join(", ")} ${waiting.length>1?"wait":"waits"}</div><div class="eff">The next team that becomes free gets a proposal here.</div></div>`:"";
+  const stuck=waiting.filter(c=>!fitTeams(c).length);
+  const wait=stuck.length?`<div class="dec alarm"><div class="what hot">${stuck.every(c=>c.channel==="sim")?"No free simulated team":"No free team"} – ${stuck.map(c=>esc(c.id)).join(", ")} ${stuck.length>1?"wait":"waits"}</div><div class="eff">The next team that becomes free gets a proposal here.</div></div>`:"";
   const nh=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pending"&&!hidden.has(r.hq_id)).length;
   $('dcount').innerHTML=cards.length+nh?`<span class="hot">${cards.length+nh}</span>`:"";
-  set('decide',hqCards()+wait+cards.map(k=>`<div class="dec ${k.alarm?"alarm":""}">${k.html}${k.nudge?`<button class="yes" data-giveback="${k.nudge}">Give back to AI</button> <button data-touch="${k.nudge}">Still talking</button>`:k.alert?`${k.send?`<button class="yes" data-send="${k.cid}" data-team="${k.send}">Approve – send Team ${esc(k.send)}</button> `:""}<button data-open="${k.cid}">Open</button> <button class="no" data-seen="${k.alert}">Seen</button>`:`<button class="yes" data-yes="${k.id}" data-team="${k.team||""}" data-cid="${k.cid}">Approve</button> <button class="no" data-no="${k.id}">Decline</button>`}</div>`).join("")||(wait?"":'<span class="muted">Nothing waiting for you.</span>'));}
+  const autoCards=S.teams.filter(t=>t.task&&t.task.auto&&t.status==="busy"&&S.now-t.task.ts<60).map(t=>`<div class="dec act"><div class="what">AI dispatched <b>Team ${esc(t.team_id)}${t.simulated?" (simulated)":" (real)"}</b> to ${esc(t.task.case_id)} · auto (A1)</div><div class="eff">“${esc(t.task.brief)}”</div><div class="by">Decided by: <b>${esc(t.task.by||"auto-dispatched by local AI")}</b> · checker passed · you can recall it</div><button class="no" data-canceltask="${esc(t.task.case_id)}">Cancel (${60-(S.now-t.task.ts)} s)</button></div>`).join("");
+  set('decide',autoCards+hqCards()+wait+cards.map(k=>`<div class="dec ${k.alarm?"alarm":""}">${k.html}${k.nudge?`<button class="yes" data-giveback="${k.nudge}">Give back to AI</button> <button data-touch="${k.nudge}">Still talking</button>`:k.alert?`${k.send?`<button class="yes" data-send="${k.cid}" data-team="${k.send}">Approve – send Team ${esc(k.send)}</button> `:""}<button data-open="${k.cid}">Open</button> <button class="no" data-seen="${k.alert}">Seen</button>`:`<button class="yes" data-yes="${k.id}" data-team="${k.team||""}" data-cid="${k.cid}">Approve</button> <button class="no" data-no="${k.id}">Decline</button>`}</div>`).join("")||(wait?"":'<span class="muted">Nothing waiting for you.</span>'));}
 
 /* ---- local Coordinator hero ---- */
-const RULE={eta:"no arrival-time promises",team_not_free:"only a free team",no_team_assigned:"no “help is coming” before a team is assigned",question_rate:"question limit per minute",question_open:"one question at a time",phrase_rate:"phrase limit per minute",quiet:"victim asked for quiet",autopilot_off:"you are talking to this victim",owner_set:"a rescuer owns this case",not_released:"not handed back yet",wrong_lang:"victim's language",unknown_team:"team must exist",wrong_id:"case id must match",unknown_case:"case must exist",report_channel:"a report can't be spoken to",unknown_tool:"known actions only",sim_team:"real victim gets a real team",real_team_for_exercise:"exercise uses simulated teams",unsupported_fact:"brief states only reported facts"};
+const RULE={eta:"no arrival-time promises",team_not_free:"only a free team",no_team_assigned:"no “help is coming” before a team is assigned",question_rate:"question limit per minute",question_open:"one question at a time",phrase_rate:"phrase limit per minute",quiet:"victim asked for quiet",autopilot_off:"you are talking to this victim",owner_set:"a rescuer owns this case",not_released:"not handed back yet",wrong_lang:"victim's language",unknown_team:"team must exist",wrong_id:"case id must match",unknown_case:"case must exist",report_channel:"a report can't be spoken to",unknown_tool:"known actions only",case_reached:"victim already reached",question_repeat:"not the same question within 60 s",sim_team:"real victim gets a real team",real_team_for_exercise:"exercise uses simulated teams",unsupported_fact:"brief states only reported facts"};
 const ruleTxt=v=>{const k=String(v||"").replace("rejected:","");return RULE[k.split(":")[0]]||k.replace(/_/g," ");};
 const okCall=c=>c.verdict==="ok"||c.verdict==="executed on phone";
 const isBase=()=>/^Base /.test((S.model||{}).display||"");
 const modelName=()=>(S.model&&S.model.display)||"Standard rules (safe)";
 const dotCls=()=>!S.model.ok?"rules":isBase()?"test":"";
-function byLine(src){return `<div class="by">Proposed by: <b>${src==="model"?"local model":"safety rule"}</b></div>`;}
+function byLine(src){return `<div class="by">Proposed by: <b>${src==="model"?"local AI (model)":"safety rule"}</b></div>`;}
 function alertBy(al){if(al.kind==="stopped_responding")return "safety rule (stopped responding)";
   const b=S.buddy.slice().reverse().find(b=>b.case===al.case_id&&(b.calls||[]).some(c=>okCall(c)&&(c.name==="request_human"||c.name==="update_case")));
-  return b?(b.source==="model"?"local model":"safety rule"):"safety rule";}
+  return b?(b.source==="model"?"local AI (model)":"safety rule"):"safety rule";}
 function act(c,cid){const a=c.args||c.arguments||{};switch(c.name){
   case"ask_victim":return `Asked ${cid} “${Q[a.question_id]||a.question_id}”`;
   case"play_phrase":return `Told ${cid} “${P[a.phrase_id]||a.phrase_id}”`;
   case"set_checkin":return `Will check ${cid} again in ${a.minutes} min`;
   case"update_case":return `Marked ${cid} P${a.priority}${a.reason?" – "+plainReason(a.reason):""}`;
   case"request_human":return `Flagged ${cid} for you: ${plainReason(a.reason)}`;
-  case"brief_team":return `Proposed: send Team ${a.team} to ${cid}`;
+  case"brief_team":return !a.team?`Proposed: send a team to ${cid} (no team named)`:c.autonomy==="A1"?`Sent Team ${a.team} to ${cid} automatically`:`Proposed: send Team ${a.team} to ${cid}`;
   case"resume_autopilot":return `Took ${cid} back on autopilot`;
   case"merge_reports":return `Proposed: ${a.b} is the same victim as ${a.a}`;default:return c.name;}}
 const lc1=s=>s.charAt(0).toLowerCase()+s.slice(1);
+function tried(c,cid){const a=c.args||c.arguments||{};switch(c.name){
+  case"ask_victim":return `ask ${cid} “${Q[a.question_id]||a.question_id}”`;
+  case"play_phrase":return `tell ${cid} “${P[a.phrase_id]||a.phrase_id}”`;
+  case"set_checkin":return `set a check-in for ${cid}`;
+  case"update_case":return `mark ${cid} P${a.priority}`;
+  case"request_human":return `flag ${cid} for you`;
+  case"brief_team":return a.team?`send Team ${a.team} to ${cid}`:`send a team to ${cid} (no team named)`;
+  case"resume_autopilot":return `take ${cid} back on autopilot`;
+  case"merge_reports":return `merge ${a.b} into ${a.a}`;default:return c.name;}}
 const AUTC={A0:["auto",""],A1:["told you",""],A2:["needs OK","ok2"]};
 /* who proposes the pending send-team for a case (safety-net check: did the model miss it?) */
+/* teams that may serve a case: simulated victims only simulated teams; real victims real first */
+function fitTeams(c){const f=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  if(c&&c.channel==="sim")return f.filter(t=>t.simulated);const r=f.filter(t=>!t.simulated);return r.length?r:f;}
 function ruleSendFor(cid){const c=caseById(cid);if(!c)return null;
   const ap=S.approvals.find(a=>a.case_id===cid&&a.call.name==="brief_team"&&a.status==="pending");if(ap)return ap.source==="rule"?ap.call.arguments.team:null;
-  const al=S.alerts.find(a=>a.case_id===cid);const ft=S.teams.find(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  const al=S.alerts.find(a=>a.case_id===cid);const ft=fitTeams(c)[0];
   return al&&c.priority===1&&!c.team&&c.state==="open"&&ft?ft.team_id:null;}
 function heroRows(){const B=S.buddy.slice().reverse();const out=[];const net=new Set();
   for(const b of B){const calls=b.calls||[],ok=calls.filter(okCall),blk=[...calls.filter(c=>!okCall(c)),...(b.model_rejected||[])];
@@ -381,9 +397,9 @@ function rowHtml(r){const b=r.b,cid=esc(r.case),open=openRow===r.key;
   if(r.hq){sent=esc(r.hq);}
   else if(r.quiet){sent=r.n>1?`checked ${r.n}× since ${hm(r.since)} · no change`:"checked · no action needed";}
   else{const parts=r.ok.map(c=>esc(act(c,r.case))+(c.autonomy==="A2"?' <span class="ask">— needs your OK</span>':""));
-    const bl=r.blk.map(c=>`<span class="blk">Blocked: tried to ${esc(lc1(act(c,r.case)))} (rule: ${esc(ruleTxt(c.verdict))})</span>`);
+    const bl=r.blk.map(c=>`<span class="blk">Blocked: tried to ${esc(tried(c,r.case))} (rule: ${esc(ruleTxt(c.verdict))})</span>`);
     const all=[...bl,...parts];sent=all.slice(0,2).join(" · ")+(all.length>2?` <span class="muted">+${all.length-2} more</span>`:"");
-    if(b.model_rejected&&b.model_rejected.length&&parts.length)sent+=`<span class="net">Safety rule took over: ${parts.length} action${parts.length>1?"s":""} from the standard rules</span>`;
+    if(b.model_rejected&&b.model_rejected.length&&parts.length)sent+=`<span class="net">Safety rule took over: ${parts.length} action${parts.length>1?"s":""} from the safety rules</span>`;
     const lvl=["A2","A1","A0"].find(l=>r.ok.some(c=>c.autonomy===l));if(lvl)aut=`<span class="chip ${AUTC[lvl][1]}">${AUTC[lvl][0]}</span>`;else if(r.ok.length)aut='<span class="chip">on phone</span>';}
   if(r.net)sent+=`<span class="net">${esc(r.net)}</span>`;
   let xp="";
@@ -393,7 +409,7 @@ function rowHtml(r){const b=r.b,cid=esc(r.case),open=openRow===r.key;
       <div class="k">Did</div><div class="vv">${(x.calls||[]).map(c=>`${okCall(c)?"":'<span class="rej">blocked · </span>'}${esc(act(c,x.case))}${c.autonomy?` <span class="muted">(${AUTC[c.autonomy]?AUTC[c.autonomy][0]:c.autonomy})</span>`:""}`).join("<br>")||"no action needed"}</div>
       ${(x.model_rejected||[]).length?`<div class="k">Model tried</div><div class="vv">${x.model_rejected.map(c=>`${esc(act(c,x.case))} <span class="rej">blocked: ${esc(ruleTxt(c.verdict))}</span>`).join("<br>")}</div>`:""}
       <div class="k">Checked</div><div class="vv"><span class="ok">✓</span> ${esc((x.checks||[]).join(" · "))}</div>
-      <div class="k">Decided by</div><div class="vv"><b>${x.source==="model"?"local model":"standard rules"}</b> ${esc(x.model_version||"")}${x.fallback_reason?` · rules because: ${esc(x.fallback_reason)}`:""}${x.source==="model"&&x.latency_ms!=null?` · ${(x.latency_ms/1000).toFixed(1)} s`:""}</div>`}`).join("")}</div>`;}
+      <div class="k">Decided by</div><div class="vv"><b>${x.source==="model"?"local AI (model)":"safety rule"}</b> ${esc(x.model_version||"")}${x.fallback_reason?` · rules because: ${esc(x.fallback_reason)}`:""}${x.source==="model"&&x.latency_ms!=null?` · ${(x.latency_ms/1000).toFixed(1)} s`:""}</div>`}`).join("")}</div>`;}
   return `<div class="row ${r.quiet?"quiet":""} ${open?"open":""}" data-row="${esc(r.key)}"><span class="t">${hm(r.ts)}</span><span class="c">${cid}</span><span class="s">${sent}</span><span class="chips2">${aut}${src}</span><span class="lat">${lat}</span>${xp}</div>`;}
 function renderAIStatus(){const nm=modelName();
   $('ai').innerHTML=`<span class="sdot ${dotCls()}"></span><span>Local AI: <b>${esc(nm)}</b></span>`;}
@@ -405,15 +421,16 @@ function renderHero(){const co=S.coord||{},nm=modelName(),on=S.model.ok;
   set('h-kpis',tile("10 min",co.decisions_10min??0,`${co.model_10min??0} model · ${(co.decisions_10min??0)-(co.model_10min??0)} rules`)+
     tile("Per decision",co.latency_ms!=null?`~${Math.round(co.latency_ms/1000)}<small> s</small>`:"–","median, offline model")+
     tile("Blocked",co.rejections??0,`of ${co.decisions??0} by the checker`)+
-    tile("Approved",co.human_approvals??0,pend?`${pend} waiting`:"nothing waiting",pend?"wait":""));
+    tile("Dispatched",`${co.auto_dispatched??0}<small> auto</small>`,`${co.human_approvals??0} approved by you${pend?` · ${pend} waiting`:""}`,pend?"wait":""));
   const rows=heroRows().slice(0,8);
   const th=Object.entries((S.model&&S.model.thinking)||{}).map(([cid,sec])=>`<div class="row quiet"><span class="t">${hm(S.now)}</span><span class="c">${esc(cid)}</span><span class="s">Local model thinking… ${sec+(S.now-S.t0)} s</span><span class="chips2"><span class="chip mod">model</span></span><span class="lat"></span></div>`).join("");
   set('h-rows',th+rows.map(rowHtml).join("")||'<div class="muted" style="padding:8px">No decisions yet. Start the exercise in Setup or wait for a victim.</div>');}
 /* events */
 document.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.sec){d.open?secOpen.add(d.dataset.sec):secOpen.delete(d.dataset.sec);}},true);
 document.addEventListener('click',e=>{const rw=e.target.closest('[data-row]');if(rw&&!e.target.closest('.xp')){openRow=openRow===rw.dataset.row?null:rw.dataset.row;render();return;}
-  const t=e.target.closest('[data-send],[data-giveback],[data-touch],[data-hqa],[data-hqd],[data-id],[data-yes],[data-no],[data-seen],[data-open],[data-act],[data-ask],[data-up],[data-ur]');if(!t)return;const d=t.dataset;
-  if(d.send){op({op:"send_team",case_id:d.send,team:d.team});optimisticBusy[d.team]=d.send;toast(`Team ${d.team} sent to ${d.send}`);render();setTimeout(()=>{delete optimisticBusy[d.team];},3000);}
+  const t=e.target.closest('[data-canceltask],[data-send],[data-giveback],[data-touch],[data-hqa],[data-hqd],[data-id],[data-yes],[data-no],[data-seen],[data-open],[data-act],[data-ask],[data-up],[data-ur]');if(!t)return;const d=t.dataset;
+  if(d.canceltask){op({op:"cancel_task",case_id:d.canceltask});toast(`Dispatch to ${d.canceltask} cancelled – the AI will re-plan`);}
+  else if(d.send){op({op:"send_team",case_id:d.send,team:d.team});optimisticBusy[d.team]=d.send;toast(`Team ${d.team} sent to ${d.send}`);render();setTimeout(()=>{delete optimisticBusy[d.team];},3000);}
   else if(d.giveback){op({op:"release",case_id:d.giveback});toast(`${d.giveback} given back to AI`);}
   else if(d.touch){op({op:"touch",case_id:d.touch});}
   else if(d.hqa){hidden.add(d.hqa);op({op:"hq_approve",hq_id:d.hqa,team:d.team||null});if(d.team)optimisticBusy[d.team]="HQ";toast(d.team?`HQ request approved – Team ${d.team} briefed`:"HQ request approved");render();setTimeout(()=>{delete optimisticBusy[d.team];},3000);}
@@ -433,6 +450,8 @@ document.addEventListener('click',e=>{const rw=e.target.closest('[data-row]');if
   else if(d.act==="msg"){const v=$('msgtxt').value;if(v){op({op:"show_team",case_id:sel,text:v});$('msgtxt').value="";toast("Message shown on the watch");}}
   else if(d.act==="close"){if(confirm(`Close ${sel}? Only when the victim is safe.`))op({op:"close",case_id:sel});}
 });
+$('autod').onchange=()=>op({op:"auto_dispatch",on:$('autod').checked});
+$('demoreset').onclick=()=>{if(confirm("Reset the demo? Every case is forgotten (archived), all teams freed, the sim restarts and phones are wiped.")){op({op:"demo_reset"});sel=null;openRow=null;toast("Demo reset");}};
 $('newjudge').onclick=()=>{op({op:"new_judge"});$('d-setup').open=true;};
 $('sim').onclick=()=>op({op:S&&S.sim.running?"sim_stop":"sim_start"});
 $('uplink').onclick=()=>op({op:"uplink",on:!(S&&S.global.uplink)});

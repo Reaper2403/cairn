@@ -52,10 +52,12 @@ def raise_alert(hub, case: dict, kind: str, reason: str):
     hub.dash_event({"t": "alert", "case_id": case["case_id"], "reason": reason, "kind": kind, "priority": case.get("priority")})
 
 
-def apply_call(hub, case: dict, call: dict, autonomy: str, now: float):
+def apply_call(hub, case: dict, call: dict, autonomy: str, now: float, by: str = "local AI (model)"):
     n, a = call["name"], call["arguments"]
     if n == "update_case":
         prev = case.get("priority")
+        if isinstance(prev, int) and a["priority"] < prev and any(e["step"] == "triaged" for e in case.get("journey") or []):
+            journey(case, "priority", by, f"priority raised to P{a['priority']}" + (f" · {a['reason']}" if a.get("reason") else ""))
         case["priority"] = a["priority"]
         if "reason" in a:
             case["reason"] = a["reason"]
@@ -71,6 +73,7 @@ def apply_call(hub, case: dict, call: dict, autonomy: str, now: float):
         add_history(case, f"play {a['phrase_id']}", now)
     elif n == "ask_victim":
         case["open_question"] = {"qid": a["question_id"], "sent_ts": int(now)}
+        case.setdefault("q_last", {})[a["question_id"]] = int(now)
         case["q_times"] = [t for t in case.get("q_times", []) if now - t < 600] + [now]
         case["questions_10min"] = len(case["q_times"])
         case["q_since_checkin"] = True
@@ -103,6 +106,23 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
             executed.append({"index": i, "name": v["call"]["name"], "status": "skipped"})
             continue
         call = v["call"]
+        if v["autonomy"] == "A2" and call["name"] == "brief_team" and auto_dispatch_ok(hub, case, now):
+            # auto-dispatch (A1, COMMAND §8): P1, validator passed (free team, real/sim fit, facts grounded), no other pending brief
+            v["autonomy"] = "A1"
+            for dv in decision.get("validator") or []:
+                if dv["name"] == "brief_team":
+                    dv["autonomy"] = "A1"
+            a = call["arguments"]
+            task = create_task(hub, case, str(a["team"]), a["text"], a.get("priority") or 1,
+                               by="auto-dispatched by local AI" + (" (safety rule)" if decision.get("source") == "rule" else ""))
+            if not task:
+                executed.append({"index": i, "name": call["name"], "status": "skipped"})
+                continue
+            task["auto"] = True
+            hub.store.put("task", task)
+            hub.store.save_case(case)
+            executed.append({"index": i, "name": call["name"], "status": "auto_dispatched", "task_id": task["task_id"]})
+            continue
         if v["autonomy"] == "A2":
             dup = next((x for x in hub.store.all("approval") if x["status"] == "pending" and x["case_id"] == case["case_id"]
                         and x["call"]["name"] == call["name"]
@@ -118,7 +138,7 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
             hub.log.log("approval", ap, case_id=case["case_id"], node=case.get("node") or "")
             executed.append({"index": i, "name": call["name"], "status": "approval", "approval_id": ap["approval_id"]})
             continue
-        apply_call(hub, case, call, v["autonomy"], now)
+        apply_call(hub, case, call, v["autonomy"], now, "local AI (model)" if decision.get("source") == "model" else "safety rule")
         down.append(call)
         executed.append({"index": i, "name": call["name"], "status": "applied"})
     hub.store.save_case(case)
@@ -165,7 +185,7 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
     hub.log.log("approval", ap, case_id=ap["case_id"])
     case = hub.store.case(ap["case_id"])
     if case and ap["status"] in ("approved", "declined"):
-        journey(case, "decision", by, f"{ap['status'].capitalize()}: {ap['call']['name'].replace('_', ' ')}")
+        journey(case, "decision", "you (operator)" if by == "operator" else by, f"{ap['status'].capitalize()}: {ap['call']['name'].replace('_', ' ')}")
         hub.store.save_case(case)
     call = ap["call"]
     n, a = call["name"], call["arguments"]
@@ -173,7 +193,7 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
         if n == "brief_team":
             create_task(hub, case, str(a["team"]), a["text"], a["priority"])
         elif n == "update_case":
-            apply_call(hub, case, call, "A2", time.time())
+            apply_call(hub, case, call, "A2", time.time(), "you (operator)")
         elif n == "merge_reports":
             other = hub.store.case(a["b"])
             if other:
@@ -193,16 +213,33 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
     return ap
 
 
-def create_task(hub, case: dict, team_id: str, brief: str, priority: int):
+def auto_dispatch_ok(hub, case: dict, now: float) -> bool:
+    if not hub.auto_dispatch or case.get("priority") != 1 or case.get("has_task"):
+        return False
+    if (case.get("no_auto_until") or 0) > now:  # the operator cancelled an auto-dispatch for this case
+        return False
+    return not any(x["status"] == "pending" and x["case_id"] == case["case_id"] and x["call"]["name"] == "brief_team"
+                   for x in hub.store.all("approval"))
+
+
+def create_task(hub, case: dict, team_id: str, brief: str, priority: int, by: str = "operator"):
     team = hub.store.get("team", team_id)
+    if case.get("channel") == "sim" and team and not team.get("simulated"):
+        hub.note(f"refused: real Team {team_id} for simulated {case['case_id']}")
+        return None
+    if case.get("has_task"):
+        old = hub.store.get("task", case["has_task"])
+        if old and old.get("status") not in ("done", "declined", "cancelled"):
+            return old  # one live task per case: a re-plan never creates a second one
     task = {"task_id": new_id("t-"), "team_id": team_id, "case_id": case["case_id"], "brief": brief, "priority": priority,
-            "status": "approved", "ts": int(time.time())}
+            "status": "approved", "ts": int(time.time()), "by": by}
     hub.store.put("task", task)
-    journey(case, "task", "operator", f"Team {team_id} tasked")
+    journey(case, "task", "you (operator)" if by == "operator" else by, f"Team {team_id} tasked")
     case["has_task"] = task["task_id"]
     case["state"] = "assigned"
     case["owner"] = case.get("owner") or f"team {team_id}"
-    payload = {"task_id": task["task_id"], "team": team_id, "watch": case["case_id"], "brief": brief, "priority": priority}
+    payload = {"task_id": task["task_id"], "team": team_id, "watch": case["case_id"], "brief": brief, "priority": priority,
+               "simulated": case.get("channel") == "sim"}
     if team and team.get("simulated"):
         hub.sim_task(payload)
     elif team and team.get("node"):

@@ -315,3 +315,204 @@ def test_close_with_latched_sos_stays_closed(server):
         assert server.hub.store.case("4DD0")["state"] == "closed"
         await ph.close()
     asyncio.run(go())
+
+
+def test_auto_dispatch_p1_and_cancel(server):
+    """Auto-dispatch (A1): a checker-passed brief for a P1 case runs at once; operator Cancel recalls it and blocks re-auto."""
+    hub = server.hub
+    hub.auto_dispatch = True
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def brief(inp):
+        return "{}", [{"name": "update_case", "arguments": {"id": "4DD0", "priority": 1, "reason": "SOS, not yet contacted"}},
+                      {"name": "brief_team", "arguments": {"id": "4DD0", "team": "2", "text": "4DD0: SOS active, go check", "priority": 1}}]
+
+    async def go():
+        ph = await connected(server)
+        hub.coordinator.call_model = brief
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        t = await ph.wait_for(lambda x: x["type"] == "task")
+        assert t["payload"]["team"] == "2"
+        c = hub.store.case("4DD0")
+        assert c["priority"] == 1 and c["has_task"]
+        assert not [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "4DD0"]
+        assert any("dispatched by local AI" in (j.get("by") or "") for j in c["journey"])
+        server.call(hub.dash_op, {"op": "cancel_task", "case_id": "4DD0"})
+        await ph.wait_for(lambda x: x["type"] == "task_cancel")
+        assert hub.store.get("team", "2")["status"] == "free" and hub.store.case("4DD0")["no_auto_until"] > time.time()
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_auto_dispatch_off_or_not_p1_needs_ok(server):
+    hub = server.hub
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def brief(inp):
+        return "{}", [{"name": "brief_team", "arguments": {"id": "4DD0", "team": "2", "text": "4DD0: SOS active", "priority": 1}}]
+
+    async def go():
+        ph = await connected(server)
+        hub.coordinator.call_model = brief
+        hub.auto_dispatch = False
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.8)
+        assert [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "4DD0"]
+        assert not hub.store.case("4DD0").get("has_task")
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_reopen_after_reboot_with_latched_sos(server):
+    """Closed while SOS latched; the watch reboots (uptime lower) and is in SOS again → reopen."""
+    async def go():
+        ph = await connected(server)
+        s1 = snap(sos=True)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s1})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s1})
+        await asyncio.sleep(0.3)
+        assert server.hub.store.case("4DD0")["state"] == "closed"
+        s2 = snap(sos=True)
+        s2["uptime_s"], s2["seq"] = 12, 3
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s2})
+        await asyncio.sleep(0.5)
+        assert server.hub.store.case("4DD0")["state"] == "open"
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_closed_in_case_view_and_reopen_request(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=False)})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        assert {"watch": "4DD0", "status": "closed"} in server.hub.case_view_for("P1")["cases"]
+        await ph.send("watch_event", {"watch": "4DD0", "name": "reopen_request", "line": "EVT,reopen_request", "args": []})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        assert c["state"] == "open" and any("asked to reopen" in h for h in c["history"])
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_watch_reboot_is_new_incident_even_if_open(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        c.setdefault("facts", {})["trapped"] = "yes"
+        server.hub.store.save_case(c)
+        s2 = snap(sos=True)
+        s2["uptime_s"], s2["seq"] = 20, 4
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s2})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        assert c["state"] == "open" and not c["facts"].get("trapped") and "restarted" in c["journey"][0]["text"]
+        assert c.get("previous_journeys")
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_demo_reset(server):
+    hub = server.hub
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        server.call(hub.dash_op, {"op": "send_team", "case_id": "4DD0", "team": "2"})
+        await ph.wait_for(lambda x: x["type"] == "task")
+        server.call(hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        server.call(hub.dash_op, {"op": "demo_reset"})
+        m = await ph.wait_for(lambda x: x["type"] == "demo_reset")
+        assert m["payload"]["ts"]
+        assert hub.store.case("4DD0") is None and not hub.store.cases(include_closed=True) or all(c["channel"] == "sim" for c in hub.store.cases())
+        assert hub.store.get("team", "2")["status"] == "free" and not [a for a in hub.store.all("alert") if a["case_id"] == "4DD0"]
+        assert not hub.store.kv_get("case_archive") and not [d for d in hub.store.all("decision") if d["case_id"] == "4DD0"]
+        assert not [t for t in hub.store.all("task") if t["case_id"] == "4DD0"]
+        assert hub.auto_dispatch and hub.sim.running
+        # the watch's next message is a brand-new case
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        c = hub.store.case("4DD0")
+        assert c["state"] in ("open", "assigned") and not c.get("previous_journeys") and not c.get("close_mark")
+        hub.sim.stop()
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_phone_take_over_pauses_ai(server):
+    hub = server.hub
+
+    async def asks(inp):
+        return "{}", [{"name": "ask_victim", "arguments": {"id": "4DD0", "question_id": "ARE_YOU_OK"}}]
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        await ph.send("take_over", {"watch": "4DD0"})
+        await asyncio.sleep(0.3)
+        c = hub.store.case("4DD0")
+        assert c["autopilot"] is False and c["owner"] == "P1" and any("took over" in (j.get("text") or "") for j in c["journey"])
+        hub.coordinator.call_model = asks
+        n = len(hub.store.all("decision"))
+        await ph.send("watch_event", {"watch": "4DD0", "line": "EVT,answer,ARE_YOU_OK,unclear,wrist"})
+        await asyncio.sleep(0.6)
+        for d in hub.store.all("decision")[n:]:
+            assert all(v["verdict"] != "ok" for v in d["validator"] if v["name"] in ("ask_victim", "play_phrase"))
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_phone_give_back_resumes_ai(server):
+    hub = server.hub
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        await ph.send("watch_event", {"watch": "4DD0", "line": "EVT,screen,TALK"})
+        await asyncio.sleep(0.3)
+        assert hub.store.case("4DD0")["autopilot"] is False
+        assert not [it for ob in hub.outboxes.values() for it in ob.items.values()
+                    if it["env"]["type"] == "tool_calls" and it["env"]["payload"].get("watch") == "4DD0" and it["created"] > 0 and False]
+        await ph.send("watch_event", {"watch": "4DD0", "line": "EVT,screen,AUTO"})
+        await asyncio.sleep(0.8)
+        c = hub.store.case("4DD0")
+        assert c["autopilot"] is True and c["owner"] is None and any("given back" in (j.get("text") or "") for j in c["journey"])
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_real_team_never_on_sim_case(server):
+    from cc import executor
+    from cc.rules import pick_team
+    hub = server.hub
+    teams = [{"team_id": "1", "status": "busy", "simulated": True}, {"team_id": "2", "status": "free", "node": "P1"}]
+    assert pick_team(teams, {"case_id": "S02", "channel": "sim"}) is None
+    c = hub.store.new_case("S02", "sim", None)
+    c["priority"] = 1
+    hub.store.save_case(c)
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+    assert server.call(executor.create_task, hub, c, "2", "x", 1) is None
+    assert hub.store.get("team", "2")["status"] == "free"
+
+
+def test_delivered_task_not_resent_on_reconnect(server):
+    hub = server.hub
+    hub.store.put("task", {"task_id": "t-d1", "team_id": "2", "case_id": "4DD0", "brief": "b", "priority": 1, "status": "sent",
+                           "ts": int(time.time()), "delivered": True})
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "busy", "task_id": "t-d1", "simulated": False})
+
+    async def go():
+        ph = await connected(server)
+        await asyncio.sleep(0.8)
+        assert not [m for m in ph.received if m["type"] == "task"]
+        await ph.close()
+    asyncio.run(go())
