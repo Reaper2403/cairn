@@ -49,7 +49,21 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
             PrimaryButton("Hold to talk", C.talk, enabled = c.linked()) { nav.navigate("talk/$id") }
         }
     }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 160.dp)) {
+            if (c.takenOver) CardBox(bg = C.talkFill, border = C.talk) {
+                Text("You're talking · AI paused", color = C.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Command and the local rules won't ask this victim anything until you give it back.", color = C.dim, fontSize = 12.sp)
+                TextButton({ node.giveBack(id) }) { Text("Give back to AI", color = C.coordText, fontWeight = FontWeight.Bold) }
+            }
+            when (c.voiceState) {
+                "sending" -> Text("Voice note sending…", color = C.dim, fontSize = 13.sp)
+                "queued" -> Text("Voice note waiting · ${c.voiceReason ?: "will play soon"}", color = C.p2, fontSize = 13.sp)
+                "delivered" -> Text("Voice note played on the watch ✓", color = C.go, fontSize = 13.sp)
+                "failed" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Voice not delivered" + (c.voiceReason?.let { " · $it" } ?: ""), color = C.p1, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton({ nav.navigate("talk/$id") }) { Text("Retry", color = C.p1, fontWeight = FontWeight.Bold) }
+                }
+            }
             if (c.needsHuman) CardBox(bg = C.coordBg, border = Color(0xFFCE93D8)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { SourceDot(c.needsHumanSource.let { if (it == "rule") "rule" else "coordinator" }, dots)
                     Text("Needs a human: ${c.needsHumanReason ?: ""}", color = C.coordText, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
@@ -86,6 +100,19 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
                 }
             }
             Text(if (expanded) "Show less" else "Full timeline (${c.timeline.size})", color = C.radio, fontSize = 13.sp, modifier = Modifier.clickable { expanded = !expanded }.padding(6.dp))
+            if (c.kind != WatchKind.REPORT) {
+                // Ask / voice / take over, right under the conversation
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Trapped?" to "ARE_YOU_TRAPPED", "Hurt?" to "ARE_YOU_HURT", "Breathing?" to "BREATHING_OK", "Can you move?" to "CAN_YOU_MOVE").forEach { (l, q) ->
+                        Chip("Ask: $l", C.coordBg, C.coordText, Modifier.clickable { if (!node.ask(id, q)) node.toast("Not linked") }.padding(vertical = 2.dp))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    SecondaryButton("🎙 Send voice", Modifier.weight(1f), height = 52) { nav.navigate("talk/$id") }
+                    if (c.takenOver) SecondaryButton("Give back to AI", Modifier.weight(1f), height = 52) { node.giveBack(id) }
+                    else SecondaryButton("Take over", Modifier.weight(1f), height = 52) { node.takeOver(id) }
+                }
+            }
             if (c.kind != WatchKind.REPORT) {
                 val next = c.nextQuestion ?: suggestNext(c)
                 CardBox(bg = C.coordBg, border = C.coord, modifier = Modifier.padding(top = 8.dp)) {
@@ -196,7 +223,7 @@ fun TalkScreen(node: Node, id: String, nav: NavController) {
                 val clipId = "P1-${System.currentTimeMillis() / 1000}"
                 val f = File(node.http.clipsDir, "$clipId.wav")
                 node.setMic(true); recording = true
-                rec.start(scope, f) { out ->
+                rec.start(scope, f, voiceNote = true) { out ->
                     recording = false; node.setMic(false)
                     if (out != null) { val ok = node.sendRescuerClip(id, out, clipId); last = "voice clip ${"%.1f".format(Wav.durationS(out))} s" + if (!ok) " (not delivered)" else "" }
                 }

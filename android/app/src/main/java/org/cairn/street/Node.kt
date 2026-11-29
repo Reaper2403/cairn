@@ -81,7 +81,8 @@ class Node(private val ctx: Context) {
 
     val scanner = Scanner(ctx) { a, addr, rssi -> onAdvert(a, addr, rssi) }
     private val udp = UdpLink(ctx, scope) { ip, line -> onUdp(ip, line) }
-    val http = StreetHttp(ctx, ::onVictimClip, ::onHistory)
+    val http = StreetHttp(ctx, ::onVictimClip, ::onHistory).also { h -> h.onClipFetched = { id -> clipFetched[id] = System.currentTimeMillis() } }
+    private val clipFetched = ConcurrentHashMap<String, Long>()
     val cmd = CmdLink(scope, db.outbox(), ::onCmd)
     private val activator = Activator(ctx, scope)
     private var started = false
@@ -106,9 +107,20 @@ class Node(private val ctx: Context) {
         scope.launch { hotspot.state.collect { h -> if (h.on) gatt.values.filter { it.state == "linked" }.forEach { sendJoin(it.id4) } } }
     }
 
-    fun setForeground(fg: Boolean) = scanner.start(fg)
+    // During a shift the scan stays LOW_LATENCY with screen off / app in background (the service holds a wake lock).
+    fun setForeground(fg: Boolean) = scanner.start(fg || status.value.shiftStarted)
 
-    fun startShift() { prefs.edit().putBoolean("shift", true).apply(); status.update { it.copy(shiftStarted = true) } }
+    private var lastScanRestartMs = 0L
+    fun scanWatchdog() {
+        val now = System.currentTimeMillis()
+        val quiet = now - scanner.lastResultMs > 30_000
+        if ((!scanner.isRunning || quiet) && now - lastScanRestartMs > 60_000) {   // Android allows ≤5 scan starts / 30 s
+            lastScanRestartMs = now
+            L.i("scan watchdog: running=${scanner.isRunning} quiet=${(now - scanner.lastResultMs) / 1000}s → restart")
+            scanner.restart(status.value.shiftStarted)
+        }
+    }
+    fun startShift() { prefs.edit().putBoolean("shift", true).apply(); status.update { it.copy(shiftStarted = true) }; scanner.start(true) }
     fun setCcHost(h0: String) { val h = h0.trim().ifBlank { DEFAULT_CC }; prefs.edit().putString("cc_host", h).commit(); status.update { it.copy(ccHost = h) }; cmd.start(h) }
     fun setTts(on: Boolean) { prefs.edit().putBoolean("tts_on", on).apply(); status.update { it.copy(ttsOn = on) } }
     fun setDots(on: Boolean) { prefs.edit().putBoolean("dots", on).apply(); status.update { it.copy(showSourceDots = on) } }
@@ -203,7 +215,32 @@ class Node(private val ctx: Context) {
                 val b = a.beacon; val id = b.id4
                 addresses[id] = address; lastAdvMs[id] = now
                 val t = trackers.getOrPut(id) { ProximityTracker() }; t.txPower1m = b.txPower1m; t.add(rssi, now)
-                val prev = store.get(id)
+                var prev = store.get(id)
+                // One rule: every watch boot (beacon seq drops, not a 255→0 wrap) or new SOS press is a NEW incident.
+                val saved = savedClosed[id]?.split(',')
+                val lastS = lastSeqSeen[id] ?: saved?.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 }
+                lastSeqSeen[id] = b.seq
+                val rebooted = lastS != null && b.seq < lastS && !(lastS >= 240 && b.seq <= 15)
+                val newPress = prev?.beacon?.let { pb -> b.sosCount > pb.sosCount } ?: false
+                if (rebooted || newPress) { newIncident(id, if (rebooted) "watch rebooted (seq $lastS→${b.seq})" else "new SOS press (${prev?.beacon?.sosCount}→${b.sosCount})"); prev = store.get(id) }
+                if (prev?.closedByCmd != true) savedClosed[id]?.split(',')?.let { p ->
+                    closedCases.add(id)
+                    store.mutate(id) { it.copy(closedByCmd = true, closedSosCount = p[0].toIntOrNull() ?: 0, closedBeaconSeq = p[1].toIntOrNull() ?: 0,
+                        closedSosOn = p[2].toBoolean(), needsHuman = false) }
+                    prev = store.get(id)
+                }
+                if (prev?.closedByCmd == true) {
+                    if (prev.closedBeaconSeq < 0) store.mutate(id) { it.copy(closedSosCount = b.sosCount, closedSosOn = b.sosActive, closedBeaconSeq = b.seq) }
+                    val newSos = prev.closedBeaconSeq >= 0 && b.sosCount > prev.closedSosCount || (b.sosActive && !prev.closedSosOn)
+                    if (newSos) {
+                        L.i("$id new SOS after command closed the case (count ${prev.closedSosCount}→${b.sosCount}, seq ${prev.closedBeaconSeq}→${b.seq})")
+                        closedCases.remove(id); forgetClosed(id); newSosSinceClose.add(id)
+                        store.mutate(id) { it.copy(closedByCmd = false).withEvent("Watch", "new SOS after close", "sensor") }
+                    } else {
+                        store.mutate(id) { it.copy(closedSosOn = it.closedSosOn && b.sosActive, closedBeaconSeq = b.seq) }
+                        store.get(id)?.let { c -> saveClosed(id, "${c.closedSosCount},${c.closedBeaconSeq},${c.closedSosOn}") }
+                    }
+                }
                 store.mutate(id) { it.copy(kind = WatchKind.V1, beacon = b, rssi = t.smoothedRssi, bars = t.bars(), band = t.band, trend = t.trend, lastSeenMs = now, lost = false) }
                 // beacon up: 1 per 5 s, or immediately on a significant change
                 val last = lastBeaconUp[id]
@@ -372,6 +409,14 @@ class Node(private val ctx: Context) {
 
     private fun handleEvt(id4: String, e: WatchLine.Evt) {
         val a = e.args
+        // PLAYURL outcome from the watch (fw 960998a): EVT,error,playurl_<reason> / EVT,queued,<screen>
+        val pr = a.getOrNull(0)?.takeIf { e.name == "error" && it.startsWith("playurl_") }?.removePrefix("playurl_")
+        if (pr != null || e.name == "queued") {
+            if (pr == null || pr.startsWith("queued")) {
+                val scr = if (pr == null) a.getOrNull(0) else a.getOrNull(1) ?: pr.removePrefix("queued").trim('_', ',')
+                store.mutate(id4) { it.copy(voiceState = "queued", voiceReason = "Watch is busy (${scr?.ifBlank { null } ?: "screen open"}), will play after") }
+            } else store.mutate(id4) { it.copy(voiceState = "failed", voiceReason = playUrlReason(pr)).withEvent("Watch", "voice note failed: ${playUrlReason(pr)}", "radio") }
+        }
         when (e.name) {
             "answer" -> {
                 val qid = a.getOrNull(0) ?: "CUSTOM"; val ans = a.getOrNull(1) ?: "unclear"; val mode = a.getOrNull(2) ?: "?"
@@ -437,6 +482,7 @@ class Node(private val ctx: Context) {
     private fun runLocal(id4: String, ev: CoordEvent) {
         val c = store.get(id4) ?: return
         if (c.kind == WatchKind.REPORT || c.kind == WatchKind.LEGACY) return
+        if (c.takenOver) return   // rescuer is talking: no local autopilot
         val calls = runCatching { coordinator.decide(ev, c.toInput(), nowS()) }.getOrElse { L.w("coord", it); emptyList() }
         if (calls.isEmpty()) return
         val fresh = calls.filter { notRedundant(c, it) }
@@ -519,15 +565,21 @@ class Node(private val ctx: Context) {
                 val cases = p["cases"]?.jsonArray ?: return
                 store.caseViewMs = System.currentTimeMillis()
                 val prevOrder = store.caseViewOrder
-                store.caseViewOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
+                fun isClosed(o: JsonObject) = (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in CLOSED_STATES
+                store.caseViewOrder = cases.filterNot { isClosed(it.jsonObject) }.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
                 val explicitlyClosed = cases.mapNotNull { el -> el.jsonObject.takeIf { o -> (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in CLOSED_STATES }?.get("watch")?.jsonPrimitive?.contentOrNull }.toSet()
-                val nowOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
+                val nowOrder = store.caseViewOrder
                 // a case the CC listed before and no longer lists is closed too
                 val gone = explicitlyClosed + (prevOrder - nowOrder.toSet())
-                closedCases.removeAll(nowOrder.toSet() - explicitlyClosed); closedCases.addAll(gone)
-                gone.forEach { caseClosed(it, "case_view") }
+                (nowOrder.toSet() - explicitlyClosed).forEach { w -> forgetClosed(w); if (closedCases.remove(w)) store.mutate(w) { it.copy(closedByCmd = false) } }
+                // case_view repeats closed entries: close only once, and not again after a new SOS until the CC has reopened it
+                val toClose = gone.filter { it !in closedCases && it !in newSosSinceClose }
+                closedCases.addAll(gone - newSosSinceClose)
+                toClose.forEach { caseClosed(it, "case_view") }
+                newSosSinceClose.retainAll(explicitlyClosed)
                 cases.forEach { el ->
                     val o = el.jsonObject; val w = o["watch"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                    if (isClosed(o)) return@forEach   // closed entries only feed caseClosed() above
                     val nh = o["needs_human"]?.jsonPrimitive?.booleanOrNull ?: false
                     val before = store.get(w)?.needsHuman ?: false
                     store.mutate(w) { c -> c.copy(
@@ -536,7 +588,7 @@ class Node(private val ctx: Context) {
                         reason = o["reason"]?.jsonPrimitive?.contentOrNull ?: c.reason, reasonSource = "coordinator",
                         needsHuman = nh, needsHumanReason = if (nh) (o["reason"]?.jsonPrimitive?.contentOrNull ?: c.needsHumanReason) else null,
                         needsHumanSource = "coordinator",
-                        autopilot = o["autopilot"]?.jsonPrimitive?.booleanOrNull ?: c.autopilot,
+                        autopilot = if (c.takenOver) false else (o["autopilot"]?.jsonPrimitive?.booleanOrNull ?: c.autopilot),
                         nextQuestion = (o["next_question_id"] ?: o["facts"]?.jsonObject?.get("next_question_id"))?.jsonPrimitive?.contentOrNull ?: c.nextQuestion,
                         facts = (o["facts"] as? JsonObject)?.let { mergeFacts(c.facts ?: VictimFacts(), it) } ?: c.facts) }
                     if (nh && !before) { alertSound(); notify("NEEDS YOU #$w", o["reason"]?.jsonPrimitive?.contentOrNull ?: "") }
@@ -548,6 +600,7 @@ class Node(private val ctx: Context) {
                 calls.firstOrNull { it.name == "ask_victim" }?.let { a -> w?.let { store.mutate(it) { c -> c.copy(nextQuestion = a.str("question_id")) } } }
                 execute(w, calls, "coordinator", e.id)
             }
+            "demo_reset" -> demoReset("command centre")
             "task_cancel", "task_cancelled", "task_update" -> {
                 fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
                 val st = str("status")?.lowercase()
@@ -562,7 +615,8 @@ class Node(private val ctx: Context) {
                 if (str("status")?.lowercase() in CLOSED_STATES) { cancelTask(str("task_id"), str("watch") ?: str("case_id")); return }
                 val w = str("watch")?.takeIf { it.isNotBlank() }   // HQ team moves have watch:"" (no victim case)
                 showTask(Task(str("task_id") ?: return, str("team") ?: "", w, str("brief") ?: "", p["priority"]?.jsonPrimitive?.intOrNull ?: 2,
-                    "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true)))
+                    "coordinator", caseId = w, viaHq = str("origin").equals("hq", ignoreCase = true),
+                    simulated = (p["simulated"] as? JsonPrimitive)?.booleanOrNull == true || (p["task"] as? JsonObject)?.get("simulated")?.jsonPrimitive?.booleanOrNull == true))
             }
             "update" -> if ((p["kind"] as? JsonPrimitive)?.contentOrNull?.uppercase() in setOf("TASK_CANCEL", "CASE_CLOSED")) {
                 cancelTask((p["task_id"] as? JsonPrimitive)?.contentOrNull, ((p["watch"] ?: p["case_id"]) as? JsonPrimitive)?.contentOrNull)
@@ -576,8 +630,20 @@ class Node(private val ctx: Context) {
 
     // ---------------------------------------------------------------- case closed / task cancelled
     private val closedCases = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val newSosSinceClose = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    /** Closed-by-command signatures survive app restarts (the CC drops closed cases from case_view). id4 → "sosCount,seq,sosOn" */
+    private val savedClosed = ConcurrentHashMap<String, String>().apply {
+        prefs.getStringSet("closed_by_cmd", emptySet())!!.forEach { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { put(it[0], it[1]) } }
+    }
+    private fun persistClosed() = prefs.edit().putStringSet("closed_by_cmd", savedClosed.map { "${it.key}=${it.value}" }.toSet()).apply()
+    private fun saveClosed(id4: String, sig: String) { savedClosed[id4] = sig; persistClosed() }
+    private fun forgetClosed(id4: String) { if (savedClosed.remove(id4) != null) persistClosed() }
     private fun caseClosed(id4: String, why: String) {
         L.i("case closed $id4 ($why): dismiss alert + task")
+        // no beacon heard yet (case_view came first): closedBeaconSeq = -1 → the first beacon becomes the baseline, not a "new SOS"
+        store.mutate(id4) { c -> c.copy(closedByCmd = true, closedSosCount = c.beacon?.sosCount ?: 0, closedSosOn = c.sosActive,
+            closedBeaconSeq = c.beacon?.seq ?: -1, needsHuman = false).withEvent("Command", "case closed", "coordinator") }
+        store.get(id4)?.let { saveClosed(id4, "${it.closedSosCount},${it.closedBeaconSeq},${it.closedSosOn}") }
         dismissAlertsFor(id4)
         status.update { st -> if (st.task?.watch == id4 || st.task?.caseId == id4) st.copy(task = null) else st }
     }
@@ -589,7 +655,19 @@ class Node(private val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- tasks (S7 screen)
+    /** task_ids already answered (accepted/declined/done): re-sent frames for them are ignored. */
+    private val answeredTasks = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private fun showTask(t: Task) {
+        val cur = status.value.task
+        if (t.taskId in answeredTasks || (t.watch != null && "${t.watch}|${t.team}" in answeredTasks)) { L.i("task ${t.taskId} already answered: ignored"); return }
+        // simulated / report-only cases are never tasks for this phone (they stay read-only in the list)
+        if (t.simulated) { L.i("task ${t.taskId} for simulated case ${t.watch}: not shown"); return }
+        // same task id, or same (case, team): update the existing card quietly, no new popup/vibration
+        if (cur != null && (cur.taskId == t.taskId || (cur.watch == t.watch && cur.team == t.team))) {
+            L.i("task ${t.taskId} duplicate of ${cur.taskId}: updated quietly")
+            status.update { st -> st.copy(task = st.task?.copy(taskId = t.taskId, brief = t.brief, priority = t.priority)) }
+            return
+        }
         L.i("task shown ${t.taskId} team=${t.team} watch=${t.watch}")
         status.update { it.copy(task = t) }
         if (status.value.ttsOn) main.post { speech.speak("New task. ${t.brief}") }
@@ -598,6 +676,7 @@ class Node(private val ctx: Context) {
 
     fun taskAck(st: String, note: String = "") {
         val t = status.value.task ?: return
+        if (st != "accepted") { answeredTasks.add(t.taskId); answeredTasks.add("${t.watch}|${t.team}") }
         if (!t.taskId.startsWith("local-")) cmd.send("task_ack", buildJsonObject { put("task_id", t.taskId); put("status", st); put("note", note) })
         status.update { it.copy(task = if (st == "accepted") t.copy(state = "accepted") else null) }
         if (st == "accepted") dismissAlertsFor(t.watch)
@@ -626,6 +705,7 @@ class Node(private val ctx: Context) {
     private val alerted = ConcurrentHashMap<String, Long>()
     private fun checkAlerts(id4: String, now: Long) {
         val c = store.get(id4) ?: return
+        if (c.closedByCmd && cmd.state.value.connected) return
         if (now < c.mutedUntilMs) return
         val stopped = (c.missedCheckins >= 2 && (c.stillS ?: 0) > 120)
         if (stopped && alerted.putIfAbsent("stopped|$id4", now) == null) {
@@ -637,12 +717,12 @@ class Node(private val ctx: Context) {
             val since = c.veryCloseSinceMs ?: now.also { t -> store.mutate(id4) { it.copy(veryCloseSinceMs = t) } }
             val last = alerted["close|$id4"] ?: 0L
             // once per 5 min per watch, and only while the case is still on autopilot (not taken over)
-            if (now - since >= 5000 && c.autopilot && now - last >= 5 * 60_000) {
+            if (now - since >= 5000 && c.autopilot && last == 0L) {   // once per incident (newIncident clears it)
                 alerted["close|$id4"] = now
                 if (c.linked(now)) play(id4, "RESCUERS_CLOSE", source = "rule")
                 raise(Alert("very_close", id4, ""))   // autopilot line is derived live from the latest case_view in the UI
             }
-        } else if (c.veryCloseSinceMs != null) store.mutate(id4) { it.copy(veryCloseSinceMs = null) }
+        } else if (c.veryCloseSinceMs != null) store.mutate(id4) { it.copy(veryCloseSinceMs = null) }   // alerted["close|id"] stays: no re-alert this incident
     }
 
     private fun raise(a: Alert) {
@@ -656,14 +736,51 @@ class Node(private val ctx: Context) {
 
     fun dismissAlert() = status.update { it.copy(alerts = it.alerts.drop(1)) }
     fun dismissAlertsFor(id4: String?) = status.update { it.copy(alerts = if (id4 == null) it.alerts else it.alerts.filter { a -> a.id4 != id4 }) }
+    private fun playUrlReason(r: String): String = when {
+        r == "no_wifi" -> "Watch not on Wi-Fi"
+        r == "conn_1" || r.startsWith("conn") && r != "conn_11" -> "Watch couldn't reach the phone"
+        r == "conn_11" -> "Download timed out"
+        r.startsWith("http_") -> "Phone server error (${r.removePrefix("http_")})"
+        r.startsWith("short_") -> "Download cut off"
+        r == "no_psram" || r == "too_big" -> "Clip too big for the watch"
+        r == "bad_wav" || r == "bad_url" -> "Clip format not accepted"
+        r == "dormant" -> "Watch is dormant (not activated)"
+        r == "recording" -> "Watch is recording, try again after"
+        r == "queue_full" -> "Watch is busy playing, try again"
+        else -> "Watch error: $r"
+    }
+
+    fun giveBack(id4: String) {
+        L.i("give back $id4")
+        store.mutate(id4) { it.copy(takenOver = false, autopilot = true).withEvent("You", "gave back to AI", "rule") }
+        cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,screen,AUTO"); put("name", "give_back"); putJsonArray("args") { add("AUTO") } })
+    }
     fun takeOver(id4: String) {
-        store.mutate(id4) { it.copy(autopilot = false, needsHuman = false).withEvent("You", "took over", "rule") }
+        L.i("take over $id4 → CC watch_event screen,TALK (outbox)")
+        store.mutate(id4) { it.copy(autopilot = false, takenOver = true, needsHuman = false).withEvent("You", "took over", "rule") }
         cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,screen,TALK"); put("name", "screen"); putJsonArray("args") { add("TALK") } })
     }
     fun mute(id4: String) = store.mutate(id4) { it.copy(mutedUntilMs = System.currentTimeMillis() + 5 * 60_000) }
 
     var alertSound: () -> Unit = {}
     var notify: (String, String) -> Unit = { _, _ -> }
+    var clearNotifications: () -> Unit = {}
+
+    /** Demo reset (CC `demo_reset` or Settings): wipe all local case state; keep shift, cc_host, hotspot, BLE scan and links. */
+    fun demoReset(why: String) {
+        L.i("DEMO RESET ($why)")
+        val now = System.currentTimeMillis()
+        closedCases.clear(); newSosSinceClose.clear(); savedClosed.clear(); persistClosed()
+        alerted.clear(); lastBeaconUp.clear(); lastProxSent.clear(); lastSeqSeen.clear(); joinRetries.clear()
+        // currently heard watches come back as fresh cases (radio/link fields only); everything else goes
+        store.replaceAll(store.cases.value.values.filter { it.kind != WatchKind.REPORT && now - it.lastSeenMs < 30_000 }.associate { old ->
+            old.id4 to Case(old.id4).copy(kind = old.kind, rssi = old.rssi, bars = old.bars, band = old.band, trend = old.trend,
+                lastSeenMs = old.lastSeenMs, gattLinked = old.gattLinked, wifiIp = old.wifiIp, udpIp = old.udpIp) })
+        lastVictimClip.value = null
+        status.update { it.copy(alerts = emptyList(), task = null, toast = "Local data reset") }
+        scope.launch { db.outbox().all().map { it.id }.takeIf { it.isNotEmpty() }?.let { db.outbox().deleteAll(it) }; delay(4000); toast(null) }
+        main.post { clearNotifications() }
+    }
     var setMic: (Boolean) -> Unit = {}
 
     // ---------------------------------------------------------------- victim clips + rescuer talk (S10)
@@ -735,7 +852,28 @@ class Node(private val ctx: Context) {
     fun sendRescuerClip(id4: String, f: File, clipId: String): Boolean {
         val c = store.get(id4) ?: return false
         val ip = Hotspot.localIp(c.wifiIp ?: c.udpIp) ?: return false
-        val ok = sendToWatch(id4, Cmd.playUrl("http://$ip:8000/api/clips/$clipId.wav"))
+        runCatching { Wav.normalizeVoice(f) }.onFailure { L.w("normalize $clipId", it) }   // watch speaker: as loud as the phrases
+        val url = "http://$ip:8000/api/clips/$clipId.wav"
+        val ok = sendToWatch(id4, Cmd.playUrl(url))
+        // Delivery = the watch actually fetches the clip. No fetch in 8 s → resend once (UDP first if Wi-Fi linked), then show failure.
+        store.mutate(id4) { it.copy(voiceState = if (ok) "sending" else "failed", voiceReason = if (ok) null else "Watch not linked") }
+        if (ok) scope.launch {
+            for (attempt in 1..2) {
+                delay(8000)
+                if (store.get(id4)?.voiceState == "queued") {   // plays when the watch's screen closes: wait up to 60 s for the fetch
+                    var w = 0; while (w++ < 60 && !clipFetched.containsKey(clipId)) delay(1000)
+                }
+                if (clipFetched.remove(clipId) != null) { store.mutate(id4) { it.copy(voiceState = "delivered").withEvent("Watch", "played your voice note", "radio") }; return@launch }
+                if (attempt == 1) {
+                    L.i("voice $clipId not fetched by $id4 → retry")
+                    val cc = store.get(id4)
+                    val sent = if (cc?.udpLinked() == true) { udp.send(cc.udpIp!!, Cmd.playUrl(url)); true } else sendToWatch(id4, Cmd.playUrl(url))
+                    if (!sent) break
+                }
+            }
+            L.w("voice $clipId NOT delivered to $id4")
+            store.mutate(id4) { it.copy(voiceState = "failed", voiceReason = it.voiceReason ?: "No answer from the watch").withEvent("System", "voice note not delivered", "radio") }
+        }
         cmd.send("clip", buildJsonObject { put("watch", id4); put("clip_id", clipId); put("dir", "rescuer"); put("duration_s", (Wav.durationS(f) * 10).toInt() / 10.0) })
         store.mutate(id4) { it.withEvent("You", "voice clip ${"%.1f".format(Wav.durationS(f))} s", "rule") }
         return ok
@@ -783,6 +921,25 @@ class Node(private val ctx: Context) {
             val line = Activation.command(key, Activation.ACTIVATE, 1, activator.nonce(), nowS())
             oneShot(id4, addr, line)
         }
+    }
+
+    private val lastSeqSeen = ConcurrentHashMap<String, Int>()
+    /** Watch rebooted or SOS pressed again: drop closed-by-command and old local case data for this id; it is a new incident. */
+    private fun newIncident(id4: String, why: String) {
+        L.i("$id4 NEW INCIDENT: $why")
+        closedCases.remove(id4); forgetClosed(id4); newSosSinceClose.add(id4)
+        alerted.keys.removeAll { it.endsWith("|$id4") }
+        answeredTasks.removeAll { it.startsWith("$id4|") }
+        dismissAlertsFor(id4)
+        store.mutate(id4) { old -> Case(id4).copy(kind = old.kind, rssi = old.rssi, bars = old.bars, band = old.band, trend = old.trend,
+            lastSeenMs = old.lastSeenMs, gattLinked = old.gattLinked, wifiIp = old.wifiIp, udpIp = old.udpIp).withEvent("Watch", "new incident: $why", "sensor") }
+    }
+
+    /** Rescuer asks command to reopen a case it closed (SOS still on). */
+    fun reopen(id4: String) {
+        closedCases.remove(id4); forgetClosed(id4); newSosSinceClose.add(id4)
+        store.mutate(id4) { it.copy(closedByCmd = false).withEvent("You", "asked command to reopen", "rule") }
+        cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,reopen_request"); put("name", "reopen_request"); putJsonArray("args") {} })
     }
 
     fun disarm(id4: String) {

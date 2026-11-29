@@ -21,6 +21,16 @@ data class Case(
     val trend: Int = 0,
     val lastSeenMs: Long = 0,
     val lost: Boolean = false,
+    /** CC closed this case while linked; cleared by a NEW SOS (off→on, higher sos count, watch reboot) or the CC reopening it. */
+    val closedByCmd: Boolean = false,
+    /** This rescuer took over the conversation: AI (CC + local rules) paused until "Give back to AI". */
+    val takenOver: Boolean = false,
+    /** Last rescuer voice note: null, "sending", "delivered", "failed". */
+    val voiceState: String? = null,
+    val voiceReason: String? = null,
+    val closedSosCount: Int = 0,
+    val closedSosOn: Boolean = false,
+    val closedBeaconSeq: Int = 0,
     val snapshot: Snapshot? = null,
     val gattLinked: Boolean = false,
     val gattState: String = "idle",              // idle|connecting|linked|failed
@@ -79,7 +89,8 @@ data class Case(
 data class Task(val taskId: String, val team: String, val watch: String?, val brief: String, val priority: Int,
                 val source: String, val state: String = "new",  // new|accepted|declined|done
                 val caseId: String? = null,                      // the id the CC/HQ dashboards show (case_id, else watch)
-                val viaHq: Boolean = false)
+                val viaHq: Boolean = false,
+                val simulated: Boolean = false)
 
 data class Alert(val kind: String, val id4: String, val cause: String) // stopped | very_close
 
@@ -92,6 +103,7 @@ class CaseStore {
 
     fun get(id: String) = _cases.value[id]
     fun mutate(id: String, f: (Case) -> Case) = _cases.update { m -> m + (id to f(m[id] ?: Case(id))) }
+    fun replaceAll(m: Map<String, Case>) { _cases.value = m; caseViewOrder = emptyList(); caseViewMs = 0 }
     fun mutateAll(f: (Case) -> Case) = _cases.update { m -> m.mapValues { f(it.value) } }
 
     fun coordinatorFresh(nowMs: Long = System.currentTimeMillis()) = nowMs - caseViewMs <= 60_000
