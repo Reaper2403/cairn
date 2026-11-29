@@ -19,10 +19,10 @@
 
 <p align="center">
   <a href="#four-layers-one-case"><strong>Four layers</strong></a> ·
-  <a href="#which-technology-runs-where">Technology</a> ·
   <a href="#the-two-distilled-models">The models</a> ·
+  <a href="#partners-and-key-contributions"><strong>Partners</strong></a> ·
   <a href="#results">Results</a> ·
-  <a href="#what-worked-and-what-didnt">What we learned</a> ·
+  <a href="#why-a-global-hq-and-why-gemini-runs-it">Global HQ · Gemini</a> ·
   <a href="#a-small-model-needs-a-safety-net">Safety</a> ·
   <a href="#under-the-hood">Architecture</a> ·
   <a href="#run-it">Run it</a> ·
@@ -60,22 +60,6 @@ We ran this with the real watch and phone:
 6. The rescuer sees **one** task card and taps **Accept**. They can then ask questions, send a voice note (it plays on the watch) or **take over** (the AI goes quiet until they give it back).
 7. When a link exists, HQ shows the same case and its journey: found, triaged, dispatched, on the way.
 
-## Which technology runs where
-
-<p align="center">
-  <img src="diagrams/partner_map.png" alt="Which technology runs where: build time (Distil Labs, Gradium, Aikido), the offline field zone (watch, phone with the Interpreter, local post with the Coordinator and chDB), and Global HQ when a link exists (Gemini Neon, Tavily, ClickHouse Cloud)" width="100%">
-</p>
-
-| Partner | Role in CAIRN |
-| --- | --- |
-| **Distil Labs** | Trains both models: the Coordinator (2B and 4B) and the Interpreter (0.8B); both run locally |
-| **Google DeepMind · Gemini** | Gemini Neon situation fusion at HQ: findings and proposals, with the real tool calls shown. Also the cloud baseline in our scores |
-| **ClickHouse** | chDB event log at each post, offline; syncs to ClickHouse Cloud when a link exists; HQ reads the valley from it |
-| **Tavily** | A search tool that Gemini calls itself, restricted to an allowlist of official sources (DWD, BBK, the district authority) |
-| **Gradium** | Text-to-speech for the calm, human voice phrases the watch plays to victims, in English and German |
-
-Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, Jetpack Compose. More diagrams: [command-centre scope](diagrams/command_scope.png) · [phone flows](diagrams/phone_ui/flows.png) · [watch flows](diagrams/watch_ui/flows.png)
-
 ## The two distilled models
 
 Both models were trained on the **Distil Labs platform** from task descriptions and seed examples we wrote, then run **locally with llama.cpp**. There are no cloud calls in the field.
@@ -105,6 +89,22 @@ Both models were trained on the **Distil Labs platform** from task descriptions 
   - **A rescuer's field report:** people, location, conscious, injuries, hazards, needs, urgency, watch ID.
 - **Trained on speech-recognition-style noise:** misheard words, fillers ("äh", "uh"), German/English code-switching, fragments, near-empty input.
 - **Its first rule is never to invent a value.** If it's unsure, the answer is `unknown`, and a human gets the case.
+
+## Partners and key contributions
+
+<p align="center">
+  <img src="diagrams/partner_map.png" alt="Which technology runs where: build time (Distil Labs, Gradium, Aikido), the offline field zone (watch, phone with the Interpreter, local post with the Coordinator and chDB), and Global HQ when a link exists (Gemini Neon, Tavily, ClickHouse Cloud)" width="100%">
+</p>
+
+| Partner | Where it runs | Key contribution | Without it |
+| --- | --- | --- | --- |
+| **Distil Labs** | Build time, then offline on the laptop and phone | Trained both models we ship: the **Coordinator 2B**, which triages and dispatches at the post, and the **Interpreter 0.8B**, which understands speech on the phone. A 4B Coordinator too, for comparison | No AI at all once the network is down |
+| **Google DeepMind · Gemini** | Global HQ, when a link exists | **Gemini Neon** fuses every post into one valley picture: findings, danger zones, re-prioritisation, moving teams. It calls its own tools and shows each call. Also our cloud baseline in [Results](#results). See [Why a Global HQ](#why-a-global-hq-and-why-gemini-runs-it) | Every post fights alone; scarce teams can't be balanced across the valley |
+| **ClickHouse** | chDB at each post (offline) → ClickHouse Cloud | Every beacon, answer and decision is logged at the post with no network, and syncs up when a link returns. HQ's queries for Gemini run on it | No audit trail at the post, and no shared valley state for HQ |
+| **Tavily** | Global HQ | A search tool Gemini calls itself, allowlisted to official sources (DWD, BBK, the district authority), so its danger zones cite real bulletins | HQ reasons without the official warnings |
+| **Gradium** | Build time, then played offline on the watch | 17 calm voice phrases in English and German ("We heard you", "Are you trapped?"). Generated once, shipped in the app and synced to every watch | Victims get beeps instead of a human voice |
+
+Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, Jetpack Compose. More diagrams: [command-centre scope](diagrams/command_scope.png) · [phone flows](diagrams/phone_ui/flows.png) · [watch flows](diagrams/watch_ui/flows.png)
 
 ## Results
 
