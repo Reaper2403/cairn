@@ -57,9 +57,10 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
             }
             when (c.voiceState) {
                 "sending" -> Text("Voice note sending…", color = C.dim, fontSize = 13.sp)
+                "queued" -> Text("Voice note waiting · ${c.voiceReason ?: "will play soon"}", color = C.p2, fontSize = 13.sp)
                 "delivered" -> Text("Voice note played on the watch ✓", color = C.go, fontSize = 13.sp)
                 "failed" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Voice not delivered", color = C.p1, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Voice not delivered" + (c.voiceReason?.let { " · $it" } ?: ""), color = C.p1, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     TextButton({ nav.navigate("talk/$id") }) { Text("Retry", color = C.p1, fontWeight = FontWeight.Bold) }
                 }
             }

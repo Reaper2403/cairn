@@ -27,6 +27,7 @@ data class Case(
     val takenOver: Boolean = false,
     /** Last rescuer voice note: null, "sending", "delivered", "failed". */
     val voiceState: String? = null,
+    val voiceReason: String? = null,
     val closedSosCount: Int = 0,
     val closedSosOn: Boolean = false,
     val closedBeaconSeq: Int = 0,

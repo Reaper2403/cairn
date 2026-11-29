@@ -409,6 +409,14 @@ class Node(private val ctx: Context) {
 
     private fun handleEvt(id4: String, e: WatchLine.Evt) {
         val a = e.args
+        // PLAYURL outcome from the watch (fw 960998a): EVT,error,playurl_<reason> / EVT,queued,<screen>
+        val pr = a.getOrNull(0)?.takeIf { e.name == "error" && it.startsWith("playurl_") }?.removePrefix("playurl_")
+        if (pr != null || e.name == "queued") {
+            if (pr == null || pr.startsWith("queued")) {
+                val scr = if (pr == null) a.getOrNull(0) else a.getOrNull(1) ?: pr.removePrefix("queued").trim('_', ',')
+                store.mutate(id4) { it.copy(voiceState = "queued", voiceReason = "Watch is busy (${scr?.ifBlank { null } ?: "screen open"}), will play after") }
+            } else store.mutate(id4) { it.copy(voiceState = "failed", voiceReason = playUrlReason(pr)).withEvent("Watch", "voice note failed: ${playUrlReason(pr)}", "radio") }
+        }
         when (e.name) {
             "answer" -> {
                 val qid = a.getOrNull(0) ?: "CUSTOM"; val ans = a.getOrNull(1) ?: "unclear"; val mode = a.getOrNull(2) ?: "?"
@@ -714,6 +722,20 @@ class Node(private val ctx: Context) {
 
     fun dismissAlert() = status.update { it.copy(alerts = it.alerts.drop(1)) }
     fun dismissAlertsFor(id4: String?) = status.update { it.copy(alerts = if (id4 == null) it.alerts else it.alerts.filter { a -> a.id4 != id4 }) }
+    private fun playUrlReason(r: String): String = when {
+        r == "no_wifi" -> "Watch not on Wi-Fi"
+        r == "conn_1" || r.startsWith("conn") && r != "conn_11" -> "Watch couldn't reach the phone"
+        r == "conn_11" -> "Download timed out"
+        r.startsWith("http_") -> "Phone server error (${r.removePrefix("http_")})"
+        r.startsWith("short_") -> "Download cut off"
+        r == "no_psram" || r == "too_big" -> "Clip too big for the watch"
+        r == "bad_wav" || r == "bad_url" -> "Clip format not accepted"
+        r == "dormant" -> "Watch is dormant (not activated)"
+        r == "recording" -> "Watch is recording, try again after"
+        r == "queue_full" -> "Watch is busy playing, try again"
+        else -> "Watch error: $r"
+    }
+
     fun giveBack(id4: String) {
         L.i("give back $id4")
         store.mutate(id4) { it.copy(takenOver = false, autopilot = true).withEvent("You", "gave back to AI", "rule") }
@@ -819,10 +841,13 @@ class Node(private val ctx: Context) {
         val url = "http://$ip:8000/api/clips/$clipId.wav"
         val ok = sendToWatch(id4, Cmd.playUrl(url))
         // Delivery = the watch actually fetches the clip. No fetch in 8 s → resend once (UDP first if Wi-Fi linked), then show failure.
-        store.mutate(id4) { it.copy(voiceState = if (ok) "sending" else "failed") }
+        store.mutate(id4) { it.copy(voiceState = if (ok) "sending" else "failed", voiceReason = if (ok) null else "Watch not linked") }
         if (ok) scope.launch {
             for (attempt in 1..2) {
                 delay(8000)
+                if (store.get(id4)?.voiceState == "queued") {   // plays when the watch's screen closes: wait up to 60 s for the fetch
+                    var w = 0; while (w++ < 60 && !clipFetched.containsKey(clipId)) delay(1000)
+                }
                 if (clipFetched.remove(clipId) != null) { store.mutate(id4) { it.copy(voiceState = "delivered").withEvent("Watch", "played your voice note", "radio") }; return@launch }
                 if (attempt == 1) {
                     L.i("voice $clipId not fetched by $id4 → retry")
@@ -832,7 +857,7 @@ class Node(private val ctx: Context) {
                 }
             }
             L.w("voice $clipId NOT delivered to $id4")
-            store.mutate(id4) { it.copy(voiceState = "failed").withEvent("System", "voice note not delivered", "radio") }
+            store.mutate(id4) { it.copy(voiceState = "failed", voiceReason = it.voiceReason ?: "No answer from the watch").withEvent("System", "voice note not delivered", "radio") }
         }
         cmd.send("clip", buildJsonObject { put("watch", id4); put("clip_id", clipId); put("dir", "rescuer"); put("duration_s", (Wav.durationS(f) * 10).toInt() / 10.0) })
         store.mutate(id4) { it.withEvent("You", "voice clip ${"%.1f".format(Wav.durationS(f))} s", "rule") }
