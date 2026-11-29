@@ -130,7 +130,7 @@ details .scroll{max-height:240px}
   <details id="d-audit"><summary>Audit log (every AI decision, with checks)</summary><div class="scroll" id="audit"></div></details>
   <details id="d-hq"><summary id="hqsum">HQ link &amp; queue</summary><div class="scroll" id="hqpanel"></div></details>
   <details id="d-setup"><summary>Setup · judge devices · sound</summary><div class="scroll" id="setup">
-    <p><button class="pri" id="newjudge">+ judge device</button> <label><input type="checkbox" id="voice"> read alarms aloud</label>
+    <p><button class="pri" id="newjudge">+ judge device</button> <button class="no" id="demoreset" title="Forget every case, free all teams, restart the sim, wipe phones">Reset demo…</button> <label><input type="checkbox" id="voice"> read alarms aloud</label>
        &nbsp; <label title="P1 case + checker passed + no other pending brief: the local AI sends the team itself; you can cancel"><input type="checkbox" id="autod"> Auto-dispatch (A1): AI sends the team for P1</label>
        &nbsp; Exercise: <button id="sim">start</button> &nbsp; HQ link: <button id="uplink">turn on</button></p>
     <div class="qr" id="qrs"></div></div></details>
@@ -438,6 +438,7 @@ document.addEventListener('click',e=>{const rw=e.target.closest('[data-row]');if
   else if(d.act==="close"){if(confirm(`Close ${sel}? Only when the victim is safe.`))op({op:"close",case_id:sel});}
 });
 $('autod').onchange=()=>op({op:"auto_dispatch",on:$('autod').checked});
+$('demoreset').onclick=()=>{if(confirm("Reset the demo? Every case is forgotten (archived), all teams freed, the sim restarts and phones are wiped.")){op({op:"demo_reset"});sel=null;openRow=null;toast("Demo reset");}};
 $('newjudge').onclick=()=>{op({op:"new_judge"});$('d-setup').open=true;};
 $('sim').onclick=()=>op({op:S&&S.sim.running?"sim_stop":"sim_start"});
 $('uplink').onclick=()=>op({op:"uplink",on:!(S&&S.global.uplink)});

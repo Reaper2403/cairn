@@ -415,3 +415,31 @@ def test_watch_reboot_is_new_incident_even_if_open(server):
         assert c.get("previous_journeys")
         await ph.close()
     asyncio.run(go())
+
+
+def test_demo_reset(server):
+    hub = server.hub
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        server.call(hub.dash_op, {"op": "send_team", "case_id": "4DD0", "team": "2"})
+        await ph.wait_for(lambda x: x["type"] == "task")
+        server.call(hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        server.call(hub.dash_op, {"op": "demo_reset"})
+        m = await ph.wait_for(lambda x: x["type"] == "demo_reset")
+        assert m["payload"]["ts"]
+        assert hub.store.case("4DD0") is None and not hub.store.cases(include_closed=True) or all(c["channel"] == "sim" for c in hub.store.cases())
+        assert hub.store.get("team", "2")["status"] == "free" and not [a for a in hub.store.all("alert") if a["case_id"] == "4DD0"]
+        assert any(a["case"]["case_id"] == "4DD0" for a in hub.store.kv_get("case_archive"))
+        assert hub.auto_dispatch and hub.sim.running
+        # the watch's next message is a brand-new case
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        c = hub.store.case("4DD0")
+        assert c["state"] in ("open", "assigned") and not c.get("previous_journeys") and not c.get("close_mark")
+        hub.sim.stop()
+        await ph.close()
+    asyncio.run(go())

@@ -16,7 +16,9 @@ from . import config, executor, scheduler
 from .coordinator import Coordinator, model_display
 from .protocol import Dedup, Orderer, Outbox, ack, envelope, parse_evt
 from .rules import watch_state
-from .store import EventLog, Store, new_id
+from .store import TABLES, EventLog, Store, new_id
+
+TABLES_PK = {k: v[0] for k, v in TABLES.items()}
 from .validator import normalize_call
 
 PRIORITY_WORDS = {1: "Life-threatening (P1)", 2: "Urgent (P2)", 3: "Stable (P3)"}
@@ -553,6 +555,44 @@ class Hub:
         executor.journey(c, "done", "operator", f"Team {t['team_id']} released: {why}")
         self.dash_dirty()
 
+    def demo_reset(self):
+        """One-click demo reset: forget every case (archived in kv), cancel tasks, free teams, clear approvals/alerts/HQ
+        requests/outboxes, restart the sim from t=0, keep HQ link + auto-dispatch + model, tell every phone (demo_reset)."""
+        now = int(time.time())
+        if self.sim:
+            self.sim.stop()
+        archive = self.store.kv_get("case_archive", []) or []
+        for c in self.store.cases(include_closed=True):
+            archive.append({"archived_ts": now, "case": c})
+            self.store.delete("cases", c["case_id"])
+        self.store.kv_set("case_archive", archive[-500:])
+        for t in self.store.all("task"):
+            if t.get("status") not in ("done", "declined", "cancelled"):
+                t["status"], t["note"] = "cancelled", "demo reset"
+                self.store.put("task", t)
+        for t in self.store.all("team"):
+            t.update(status="free" if (t.get("simulated") or t.get("node") in self.links) else "offline", task_id=None)
+            self.store.put("team", t)
+        for tbl in ("approval", "alert"):
+            for row in self.store.all(tbl):
+                self.store.delete(tbl, row[TABLES_PK[tbl]])
+        self.store.kv_set("hq_requests", [])
+        self.outboxes.clear()
+        self.coordinator.pending.clear()
+        self.coordinator.thinking.clear()
+        self.buddy.clear()
+        self.caseview_state.clear()
+        self.store.kv_set("auto_dispatch", True)
+        self.auto_dispatch = True
+        self.log.log("demo_reset", {"ts": now, "archived": len(archive)}, source="cc")
+        for node in list(self.links):
+            self.send_down(node, "demo_reset", {"ts": now})
+            self.push_case_view(node, force=True)
+        if self.sim:
+            self.sim.start("ahr_street")
+        self.note("DEMO RESET: all cases forgotten (archived), teams free, sim restarted")
+        self.dash_dirty()
+
     def close_case(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
         if c:
@@ -803,6 +843,8 @@ class Hub:
             self.close_case(op["case_id"])
         elif o == "uplink":
             self.globalsvc.set_uplink(bool(op.get("on")))
+        elif o == "demo_reset":
+            self.demo_reset()
         elif o == "sim_start":
             self.sim.start(op.get("scenario") or "ahr_street")
         elif o == "sim_stop":
