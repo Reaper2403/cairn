@@ -1,0 +1,20 @@
+1
+00:00:00,300 --> 00:00:06,620
+Let's zoom into one street. Someone's trapped under the rubble,
+but they're wearing a cheap wristband.
+
+2
+00:00:06,720 --> 00:00:13,580
+It keeps calling out over Bluetooth: their heart rate,
+a yes or no from a twist of the wrist, a short voice clip.
+
+3
+00:00:13,680 --> 00:00:21,200
+A rescuer's phone picks that up. Our small model,
+running right on the phone, turns it into a clear brief.
+
+4
+00:00:21,300 --> 00:00:31,560
+Over local Wi-Fi, the brief reaches the post. A second model
+handles the routine cases and hands the critical ones to a person.
+

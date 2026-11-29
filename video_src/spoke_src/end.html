@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CAIRN end</title>
+<style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#070b10;font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif;
+ background-image:radial-gradient(ellipse at 50% 42%,rgba(255,42,42,.10),transparent 55%),linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:auto,48px 48px,48px 48px}
+.c{position:absolute;left:0;right:0;text-align:center}
+#logo{top:250px;font-size:170px;font-weight:900;letter-spacing:22px;color:#fff;text-shadow:0 0 40px rgba(255,255,255,.18)}
+#tag{top:468px;font-size:34px;color:#b7c2cd;font-weight:500;letter-spacing:1px}
+#layers{top:560px;display:flex;justify-content:center;gap:34px;font-size:26px;font-weight:700;color:#e8eef5}
+#layers span{display:flex;align-items:center;gap:12px}
+#layers i{width:16px;height:16px;border-radius:50%;display:inline-block}
+#layers b{color:#5a6672;font-weight:400}
+#sub{top:690px}
+#sub span{display:inline-block;color:#fff;font-size:40px;font-weight:700;padding:8px 24px;border-radius:8px;background:rgba(0,0,0,.55)}
+#built{top:840px;font-size:22px;color:#8a96a3;font-weight:600;letter-spacing:.5px}
+#built em{font-style:normal;color:#dfe7ef}
+#cred{top:1010px;font-size:16px;color:#5f6b77;padding:0 80px}
+</style></head><body>
+<div class="c" id="logo">CAIRN</div>
+<div class="c" id="tag">Coordinating Aid In Radio-silent Networks</div>
+<div class="c" id="layers"><span><i style="background:#fff;box-shadow:0 0 10px #fff"></i>Watch</span><b>→</b><span><i style="background:#ffb547;box-shadow:0 0 10px #ffb547"></i>Phone</span><b>→</b><span><i style="background:#3ee08f;box-shadow:0 0 10px #3ee08f"></i>Local post</span><b>→</b><span><i style="background:#4aa8ff;box-shadow:0 0 10px #4aa8ff"></i>Global HQ</span></div>
+<div class="c" id="sub"><span>Next time the network goes down, nobody should be left talking to a busy tone.</span></div>
+<div class="c" id="built">Big Berlin Hack 2026 · built with <em>Distil Labs</em> · <em>Gemini</em> · <em>Gradium</em> · <em>ClickHouse</em> · <em>Tavily</em> · <em>Aikido</em></div>
+<div class="c" id="cred">Archive: Wikimedia Commons (CC BY 4.0, European Commission), HRW, Inclusion Europe, NHESS, Deutsche Telekom · Map data © OpenStreetMap contributors · Illustrations AI-generated (Gemini) · Music: "Investigation" by leberch (Pixabay)</div>
+<script>
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2},ramp=(t,a,b)=>ease((t-a)/(b-a));
+const E=[["logo",0.1],["tag",0.5],["layers",0.8],["sub",0.2],["built",1.3],["cred",1.5]];
+window.render=function(t){E.forEach(([id,a])=>{const e=document.getElementById(id);const k=ramp(t,a,a+0.7);e.style.opacity=k*(1-ramp(t,5.4,6.2));e.style.transform=`translateY(${12*(1-k)}px)`});
+ document.getElementById("logo").style.letterSpacing=(22+10*(1-ramp(t,0.1,1.5)))+"px";};
+window.render(new URLSearchParams(location.search).get("t")*1||3);
+</script></body></html>

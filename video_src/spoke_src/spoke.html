@@ -1,0 +1,77 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CAIRN spoke</title>
+<style>
+html,body{margin:0;background:#070b10;width:1920px;height:1080px;overflow:hidden;font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif}
+svg{position:absolute;inset:0}
+.node{position:absolute;border-radius:14px;background:rgba(10,14,20,.92);border:2px solid;padding:14px 18px;box-sizing:border-box;opacity:0;transform:translateY(14px)}
+.node .h{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:800;color:#fff}
+.node .ic{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:900;color:#0a0c10;flex:none}
+.node .d{color:#aeb9c5;font-size:15.5px;line-height:1.35;margin-top:8px}
+.tags{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:13px;font-weight:700;padding:3px 8px;border-radius:5px;background:rgba(255,255,255,.08);color:#dfe7ef}
+.zone{position:absolute;border-radius:18px;border:2px dashed;opacity:0}
+.zt{position:absolute;font-size:17px;font-weight:800;letter-spacing:2.5px;opacity:0}
+.zs{position:absolute;font-size:14px;color:#8a96a3;opacity:0}
+.lbl{position:absolute;font-size:14px;font-weight:700;color:#cfd8e2;background:rgba(7,11,16,.85);padding:2px 7px;border-radius:5px;opacity:0;white-space:nowrap}
+#title{position:absolute;left:44px;top:26px;color:#fff;font-size:34px;font-weight:800}
+#title span{color:#8796a6;font-weight:600;font-size:20px;margin-left:14px;letter-spacing:.5px}
+.hero{box-shadow:0 0 0 0 rgba(0,0,0,0)}
+#sub{position:absolute;left:0;right:0;bottom:22px;text-align:center}
+#sub span{display:inline-block;background:rgba(0,0,0,.7);color:#fff;font-size:34px;font-weight:600;padding:6px 20px;border-radius:6px}
+</style></head><body>
+<svg id="s" viewBox="0 0 1920 1080" width="1920" height="1080"><defs>
+<pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#fff" stroke-opacity=".035"/></pattern>
+<radialGradient id="haze" cx="50%" cy="55%" r="60%"><stop offset="0" stop-color="#ff2a2a" stop-opacity=".16"/><stop offset="1" stop-color="#ff2a2a" stop-opacity="0"/></radialGradient>
+<marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>
+</defs><rect width="1920" height="1080" fill="url(#grid)"/><rect id="hz" x="500" y="130" width="900" height="880" fill="url(#haze)" opacity="0"/><g id="links"></g></svg>
+<div id="title">CAIRN · which technology runs where <span>offline in the field · online only at HQ</span></div>
+<div id="root"></div>
+<div id="sub"><span id="subt"></span></div>
+<script>
+const R=document.getElementById("root"),NS="http://www.w3.org/2000/svg",LG=document.getElementById("links");
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2},ramp=(t,a,b)=>ease((t-a)/(b-a));
+const COL={build:"#a78bfa",field:"#ff6b6b",hq:"#4aa8ff",watch:"#ffffff",phone:"#ffb547",post:"#3ee08f",db:"#f5c542",ai:"#a78bfa",gr:"#f472b6",ak:"#818cf8",ge:"#4aa8ff",tv:"#2dd4bf"};
+function zone(x,y,w,h,c,t,sub,at){const z=document.createElement("div");z.className="zone";Object.assign(z.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px",borderColor:c});R.appendChild(z);
+ const a=document.createElement("div");a.className="zt";a.textContent=t;Object.assign(a.style,{left:x+22+"px",top:y+16+"px",color:c});R.appendChild(a);
+ const b=document.createElement("div");b.className="zs";b.textContent=sub;Object.assign(b.style,{left:x+22+"px",top:y+40+"px"});R.appendChild(b);return{els:[z,a,b],at}}
+function node(x,y,w,c,ic,h,d,tags,at,hero){const n=document.createElement("div");n.className="node";Object.assign(n.style,{left:x+"px",top:y+"px",width:w+"px",borderColor:c});
+ n.innerHTML=`<div class="h"><div class="ic" style="background:${c}">${ic}</div>${h}</div>`+(d?`<div class="d">${d}</div>`:"")+(tags?`<div class="tags">${tags.map(t=>`<span class="tag" style="${t[1]?`color:${t[1]};background:${t[1]}22`:""}">${t[0]}</span>`).join("")}</div>`:"");R.appendChild(n);return{n,at,hero,c}}
+function link(d,c,dash,at,label,lx,ly,both){const p=document.createElementNS(NS,"path");p.setAttribute("d",d);p.setAttribute("fill","none");p.setAttribute("stroke",c);p.setAttribute("stroke-width",3);p.setAttribute("marker-end","url(#ah)");if(both)p.setAttribute("marker-start","url(#ah)");LG.appendChild(p);const L=p.getTotalLength();
+ let lb=null;if(label){lb=document.createElement("div");lb.className="lbl";lb.textContent=label;Object.assign(lb.style,{left:lx+"px",top:ly+"px",color:c});R.appendChild(lb)}return{p,L,dash,at,lb}}
+const Z=[zone(30,110,430,870,COL.build,"BUILD TIME","before deployment · online",0.2),zone(490,110,930,870,COL.field,"FIELD · OFFLINE ZONE","no power · no mobile network · no internet",0.2),zone(1450,110,440,870,COL.hq,"GLOBAL HQ · WHEN A LINK EXISTS","outside the flood zone",0.4)];
+const N=[
+ node(520,610,290,COL.watch,"W","Victim watch","SOS · wrist twist = yes · BLE beacon · plays phrases",[["ESP32-S3"],["works with zero network","#ffffff"]],1.0,true),
+ node(850,580,300,COL.phone,"P","Rescuer phone","finds watches · understands speech · queues offline",[["Interpreter 0.8B on device","#ffb547"],["llama.cpp"]],1.5,true),
+ node(1170,330,230,COL.post,"L","Local post","triages every case · a human approves",[["Coordinator 2B","#3ee08f"],["llama.cpp"],["checker + rules","#ff8a8a"]],2.0,true),
+ node(1170,800,230,COL.db,"CH","chDB","embedded event log at the post",null,2.4),
+ node(60,180,370,COL.ai,"DL","Distil Labs","teacher data → fine-tuned students, scored on frozen test sets",[["Coordinator 2B · deployed","#a78bfa"],["Coordinator 4B"],["Interpreter 0.8B"]],3.0),
+ node(60,520,370,COL.gr,"Gr","Gradium","calm voice phrases, made once, shipped to every watch",[["17 phrases × EN/DE","#f472b6"]],3.4),
+ node(60,800,370,COL.ak,"Ai","Aikido","scans the public repo · no keys committed",null,3.7),
+ node(1480,180,380,COL.hq,"HQ","Global HQ","one valley picture · sends requests, each post accepts or declines",[["Google Maps"],["FastAPI"]],4.6),
+ node(1480,430,380,COL.ge,"Ge","Gemini Neon","situation fusion: findings → proposals",[["HQ hero","#4aa8ff"]],5.0,true),
+ node(1480,640,380,COL.tv,"Tv","Tavily","a search tool Gemini calls: official sources only",null,5.4),
+ node(1480,830,380,COL.db,"CH","ClickHouse Cloud","receives each post's log when a link exists",null,5.7),
+];
+const K=[
+ link("M812 700 L846 700",COL.watch,"6 6",1.6,"Bluetooth LE · Wi-Fi",700,548,true),
+ link("M1152 650 C1170 650 1160 520 1168 470",COL.phone,"8 7",2.1,"WebSocket · cairn.street.v1",1162,548,true),
+ link("M1285 560 L1285 795",COL.db,null,2.5,null),
+ link("M432 260 C600 260 1000 250 1285 325",COL.ai,"3 7",3.2,"Coordinator 2B · GGUF → laptop",640,226),
+ link("M432 320 C620 330 900 420 1000 575",COL.ai,"3 7",3.3,"Interpreter 0.8B · GGUF → phone",560,370),
+ link("M432 590 C560 590 620 590 660 605",COL.gr,"3 7",3.6,"phrase clips → app → watch",450,505),
+ link("M1402 420 C1430 420 1440 270 1476 260",COL.hq,"10 8",4.8,"facts up · requests down",1300,282,true),
+ link("M1670 324 L1670 426",COL.hq,"4 4",5.2,null,0,0,true),
+ link("M1670 638 L1670 556",COL.tv,"4 4",5.5,"tool call",1690,585),
+ link("M1402 860 L1476 880",COL.db,"10 8",5.9,"sync",1410,822),
+];
+const SUB=[[0.2,7.6,"Distil built our models beforehand. In the field, everything runs offline. Only HQ ever goes online."]];
+window.render=function(t){
+ Z.forEach(z=>z.els.forEach(e=>e.style.opacity=ramp(t,z.at,z.at+0.6)));
+ document.getElementById("hz").setAttribute("opacity",ramp(t,0.4,1.4));
+ N.forEach(o=>{const k=ramp(t,o.at,o.at+0.45);o.n.style.opacity=k;o.n.style.transform=`translateY(${14*(1-k)}px)`;
+  if(o.hero){const g=0.5+0.5*Math.sin(t*3);o.n.style.boxShadow=t>o.at+0.5?`0 0 ${18+14*g}px ${o.c}66`:"none"}});
+ K.forEach(k=>{const u=ramp(t,k.at,k.at+0.6);if(k.dash&&u>=1){k.p.setAttribute("stroke-dasharray",k.dash);k.p.setAttribute("stroke-dashoffset",-t*30)}else{k.p.setAttribute("stroke-dasharray",k.L);k.p.setAttribute("stroke-dashoffset",k.L*(1-u))}
+  k.p.setAttribute("opacity",u>0?1:0);if(k.lb)k.lb.style.opacity=ramp(t,k.at+0.3,k.at+0.7)});
+ const s=SUB.find(x=>t>=x[0]&&t<x[1]);document.getElementById("subt").textContent=s?s[2]:"";document.getElementById("sub").style.display=s?"block":"none";
+};
+window.render(new URLSearchParams(location.search).get("t")*1||9.5);
+</script></body></html>
