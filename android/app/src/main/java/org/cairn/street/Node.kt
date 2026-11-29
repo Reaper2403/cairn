@@ -852,6 +852,7 @@ class Node(private val ctx: Context) {
     fun sendRescuerClip(id4: String, f: File, clipId: String): Boolean {
         val c = store.get(id4) ?: return false
         val ip = Hotspot.localIp(c.wifiIp ?: c.udpIp) ?: return false
+        runCatching { Wav.normalizeVoice(f) }.onFailure { L.w("normalize $clipId", it) }   // watch speaker: as loud as the phrases
         val url = "http://$ip:8000/api/clips/$clipId.wav"
         val ok = sendToWatch(id4, Cmd.playUrl(url))
         // Delivery = the watch actually fetches the clip. No fetch in 8 s → resend once (UDP first if Wi-Fi linked), then show failure.

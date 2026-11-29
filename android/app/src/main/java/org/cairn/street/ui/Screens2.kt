@@ -223,7 +223,7 @@ fun TalkScreen(node: Node, id: String, nav: NavController) {
                 val clipId = "P1-${System.currentTimeMillis() / 1000}"
                 val f = File(node.http.clipsDir, "$clipId.wav")
                 node.setMic(true); recording = true
-                rec.start(scope, f) { out ->
+                rec.start(scope, f, voiceNote = true) { out ->
                     recording = false; node.setMic(false)
                     if (out != null) { val ok = node.sendRescuerClip(id, out, clipId); last = "voice clip ${"%.1f".format(Wav.durationS(out))} s" + if (!ok) " (not delivered)" else "" }
                 }
