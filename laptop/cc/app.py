@@ -220,7 +220,9 @@ class Hub:
         for team in self.store.all("team"):
             t = self.store.get("task", team.get("task_id")) if team.get("node") == link.node and team.get("task_id") else None
             if t and t.get("status") == "sent" and not t.get("delivered") and t["task_id"] not in queued:
+                tc = self.store.case(t.get("case_id") or "") or {}
                 self.send_down(link.node, "task", {"task_id": t["task_id"], "team": t["team_id"], "watch": t.get("case_id") or "",
+                                                   "simulated": tc.get("channel") == "sim",
                                                    "brief": t["brief"], "priority": t.get("priority") or 2})
                 self.note(f"task {t['task_id']} re-sent to {link.node}")
         self.push_case_view(link.node, force=True)
@@ -601,7 +603,8 @@ class Hub:
             team.update(status="free" if team.get("status") != "offline" else "offline", task_id=None)
             self.store.put("team", team)
             if team.get("node") and not team.get("simulated"):
-                self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why})
+                self.send_down(team["node"], "task_cancel", {"task_id": t["task_id"], "team": t["team_id"], "watch": c["case_id"], "reason": why,
+                                                              "simulated": c.get("channel") == "sim"})
         c["has_task"] = None
         executor.journey(c, "done", "you (operator)" if "operator" in why or "closed" in why else "command centre", f"Team {t['team_id']} released: {why}")
         self.dash_dirty()

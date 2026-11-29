@@ -238,7 +238,8 @@ def create_task(hub, case: dict, team_id: str, brief: str, priority: int, by: st
     case["has_task"] = task["task_id"]
     case["state"] = "assigned"
     case["owner"] = case.get("owner") or f"team {team_id}"
-    payload = {"task_id": task["task_id"], "team": team_id, "watch": case["case_id"], "brief": brief, "priority": priority}
+    payload = {"task_id": task["task_id"], "team": team_id, "watch": case["case_id"], "brief": brief, "priority": priority,
+               "simulated": case.get("channel") == "sim"}
     if team and team.get("simulated"):
         hub.sim_task(payload)
     elif team and team.get("node"):

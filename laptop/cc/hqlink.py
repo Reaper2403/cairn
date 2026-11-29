@@ -150,7 +150,7 @@ class HQLink:
             hub.store.put("task", task)
             team.update(status="busy", task_id=task["task_id"])
             hub.store.put("team", team)
-            payload = {"task_id": task["task_id"], "team": str(team_id), "watch": "", "brief": task["brief"], "priority": 2, "origin": "hq"}
+            payload = {"task_id": task["task_id"], "team": str(team_id), "watch": "", "brief": task["brief"], "priority": 2, "origin": "hq", "simulated": False}
             if team.get("simulated"):
                 hub.sim_task(payload)
             elif team.get("node"):
