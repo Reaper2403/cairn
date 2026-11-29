@@ -433,7 +433,8 @@ def test_demo_reset(server):
         assert m["payload"]["ts"]
         assert hub.store.case("4DD0") is None and not hub.store.cases(include_closed=True) or all(c["channel"] == "sim" for c in hub.store.cases())
         assert hub.store.get("team", "2")["status"] == "free" and not [a for a in hub.store.all("alert") if a["case_id"] == "4DD0"]
-        assert any(a["case"]["case_id"] == "4DD0" for a in hub.store.kv_get("case_archive"))
+        assert not hub.store.kv_get("case_archive") and not [d for d in hub.store.all("decision") if d["case_id"] == "4DD0"]
+        assert not [t for t in hub.store.all("task") if t["case_id"] == "4DD0"]
         assert hub.auto_dispatch and hub.sim.running
         # the watch's next message is a brand-new case
         await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})

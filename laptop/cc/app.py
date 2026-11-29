@@ -599,22 +599,17 @@ class Hub:
         now = int(time.time())
         if self.sim:
             self.sim.stop()
-        archive = self.store.kv_get("case_archive", []) or []
-        for c in self.store.cases(include_closed=True):
-            archive.append({"archived_ts": now, "case": c})
-            self.store.delete("cases", c["case_id"])
-        self.store.kv_set("case_archive", archive[-500:])
-        for t in self.store.all("task"):
-            if t.get("status") not in ("done", "declined", "cancelled"):
-                t["status"], t["note"] = "cancelled", "demo reset"
-                self.store.put("task", t)
+        n_cases = len(self.store.cases(include_closed=True))
+        # wipe the whole case history (the chDB event log keeps everything for audit / HQ sync)
+        for tbl in ("cases", "decision", "task", "approval", "alert"):
+            for row in list(self.store.all(tbl)):
+                self.store.delete(tbl, row[TABLES_PK[tbl]])
+        self.store.kv_set("case_archive", [])
         for t in self.store.all("team"):
             t.update(status="free" if (t.get("simulated") or t.get("node") in self.links) else "offline", task_id=None)
             self.store.put("team", t)
-        for tbl in ("approval", "alert"):
-            for row in self.store.all(tbl):
-                self.store.delete(tbl, row[TABLES_PK[tbl]])
         self.store.kv_set("hq_requests", [])
+        self.notes.clear()
         self.outboxes.clear()
         self.coordinator.pending.clear()
         self.coordinator.thinking.clear()
@@ -622,7 +617,7 @@ class Hub:
         self.caseview_state.clear()
         self.store.kv_set("auto_dispatch", True)
         self.auto_dispatch = True
-        self.log.log("demo_reset", {"ts": now, "archived": len(archive)}, source="cc")
+        self.log.log("demo_reset", {"ts": now, "cases_wiped": n_cases}, source="cc")
         for node in list(self.links):
             self.send_down(node, "demo_reset", {"ts": now})
             self.push_case_view(node, force=True)
