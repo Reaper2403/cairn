@@ -361,3 +361,23 @@ def test_auto_dispatch_off_or_not_p1_needs_ok(server):
         assert not hub.store.case("4DD0").get("has_task")
         await ph.close()
     asyncio.run(go())
+
+
+def test_reopen_after_reboot_with_latched_sos(server):
+    """Closed while SOS latched; the watch reboots (uptime lower) and is in SOS again → reopen."""
+    async def go():
+        ph = await connected(server)
+        s1 = snap(sos=True)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s1})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s1})
+        await asyncio.sleep(0.3)
+        assert server.hub.store.case("4DD0")["state"] == "closed"
+        s2 = snap(sos=True)
+        s2["uptime_s"], s2["seq"] = 12, 3
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": s2})
+        await asyncio.sleep(0.5)
+        assert server.hub.store.case("4DD0")["state"] == "open"
+        await ph.close()
+    asyncio.run(go())

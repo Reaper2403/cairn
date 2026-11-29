@@ -258,12 +258,32 @@ class Hub:
         self.note(f"{c['case_id']} reopened: {why}")
         self.dash_dirty()
 
+    @staticmethod
+    def _wmark(c: dict) -> dict:
+        """Watch counters that tell a new SOS from a latched one: uptime/seq (reboot) and sos_count (new press)."""
+        w, b = c.get("watch") or {}, c.get("beacon") or {}
+        it = w.get("interaction") or {}
+        num = lambda *v: next((x for x in v if isinstance(x, (int, float))), None)
+        return {"uptime": num(w.get("uptime_s"), b.get("uptime_s")), "seq": num(w.get("seq"), b.get("seq")),
+                "sos_count": num(it.get("sos_count"), b.get("sos_count"))}
+
+    def _new_sos_since_close(self, c: dict, before: dict) -> bool:
+        m, now = c.get("close_mark") or {}, self._wmark(c)
+        if not before.get("sos_active") or not m.get("sos"):
+            return True  # (a) SOS went off→on, or the watch was not in SOS when the case was closed
+        lower = lambda k: now.get(k) is not None and m.get(k) is not None and now[k] < m[k]
+        if lower("uptime") or lower("seq"):
+            return True  # (b) the watch rebooted since the close
+        if now.get("sos_count") is not None and m.get("sos_count") is not None and now["sos_count"] > m["sos_count"]:
+            return True  # (c) a new SOS press since the close
+        return False
+
     def _observe(self, c: dict, before: dict):
         """Common bookkeeping after a beacon/snapshot: last seen, sos_since, snapshot_change event."""
         now = time.time()
         c["last_seen_ts"], c["lost"] = int(now), False
         after = watch_state(c)
-        if c.get("state") == "closed" and ((after["sos_active"] and not before.get("sos_active"))
+        if c.get("state") == "closed" and ((after["sos_active"] and self._new_sos_since_close(c, before))
                                            or (after.get("fall_recent") and not before.get("fall_recent"))):  # a NEW SOS/fall, not one still latched
             self.reopen(c, "new SOS from the watch" if after["sos_active"] else "new fall from the watch")
             before = {}  # triage from scratch
@@ -505,6 +525,7 @@ class Hub:
         c = self.store.case(cid)
         if c:
             c["state"], c["closed_by"], c["closed_ts"] = "closed", by, int(time.time())
+            c["close_mark"] = {**self._wmark(c), "sos": watch_state(c)["sos_active"]} if (c.get("watch") or c.get("beacon")) else {"sos": False}
             self._release_team(c, "case closed")
             self.store.save_case(c)
             for a in self.store.all("alert"):
