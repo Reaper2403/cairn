@@ -1,6 +1,6 @@
 {
- "voice_id": "NoJdNY6JTz-VJLwz",
- "voice_name": "Max (Gradium catalogue, en-ca, calm measured)",
+ "voice_id": "vjFyp2BcCyTlUmYb",
+ "voice_name": "Everly (Gradium catalogue, en-us, the shipped voice; see android/PHRASES_VOICE.md)",
  "source": "docs/layers/WATCH.md \u00a710",
  "phrases": {
   "HELP_COMING": "Help is coming. You are not alone.",

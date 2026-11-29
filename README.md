@@ -94,7 +94,7 @@ Both models were trained on the **Distil Labs platform** from task descriptions 
 
 Every model was run on the same frozen rows, and none of them were in the training data:
 - **Coordinator:** a test set we didn't use for any tuning.
-- **Interpreter:** this set was also used to tune the prompt and correct labels, so it's a **dev set**, not an untouched test set.
+- **Interpreter:** this set was also used to tune the prompt and correct labels, so it's a **dev set**, not an untouched test set. It was never in the training data; the video calls it "held-out" in that sense only.
 
 ### The Coordinator matches its teacher, and the 4B exceeds it
 *Frozen test set, n = 136*
@@ -148,9 +148,9 @@ Full run logs: [`distil/coordinator/RUNLOG.md`](distil/coordinator/RUNLOG.md) ·
 | **Google DeepMind · Gemini** | Global HQ, when a link exists | **Gemini Neon** fuses every post into one valley picture: findings, danger zones, re-prioritisation, moving teams. It calls its own tools and shows each call. Also our cloud baseline in [Results](#results). See [Why a Global HQ](#why-a-global-hq-and-why-gemini-runs-it) | Every post fights alone; scarce teams can't be balanced across the valley |
 | **ClickHouse** | chDB at each post (offline) → ClickHouse Cloud | Every beacon, answer and decision is logged at the post with no network, and syncs up when a link returns. HQ's queries for Gemini run on it | No audit trail at the post, and no shared valley state for HQ |
 | **Tavily** | Global HQ | A search tool Gemini calls itself, allowlisted to official sources (DWD, BBK, the district authority), so its danger zones cite real bulletins | HQ reasons without the official warnings |
-| **Gradium** | Build time, then played offline on the watch | 17 calm voice phrases in English and German ("We heard you", "Are you trapped?"). Generated once, shipped in the app and synced to every watch | Victims get beeps instead of a human voice |
+| **Gradium** | Build time, then played offline on the watch | Batch text-to-speech, not a realtime agent: 17 calm voice phrases in English and German ("We heard you", "Are you trapped?"). Generated once, shipped in the app and synced to every watch | Victims get beeps instead of a human voice. Voices and texts: [`android/PHRASES_VOICE.md`](android/PHRASES_VOICE.md) |
 
-Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, Jetpack Compose. More diagrams: [command-centre scope](diagrams/command_scope.png) · [phone flows](diagrams/phone_ui/flows.png) · [watch flows](diagrams/watch_ui/flows.png)
+Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, Jetpack Compose. More diagrams: [command-centre scope](diagrams/command_scope.png) (Saturday planning diagram; Vonage and some items there were not built) · [phone flows](diagrams/phone_ui/flows.png) · [watch flows](diagrams/watch_ui/flows.png)
 
 ## Why a Global HQ, and why Gemini runs it
 
@@ -161,7 +161,7 @@ Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, J
 </p>
 <p align="center"><sub>HQ running live during our exercise, 05:41. Sinzig is the real post with a real watch and phone; the other four posts are simulated and labelled as such on screen.</sub></p>
 
-In one pass, **Gemini Neon** read the live state of five posts and six official sources and saw what no single post could:
+In one pass, **Gemini Neon** read the live state of five posts and six sources (in this exercise: one simulated bulletin, four undated, one 2021 archive) and saw what no single post could:
 
 - **The real problem:** *49 life-threatening cases across the valley, 2 free teams, both at Bad Neuenahr-Ahrweiler, 0 free anywhere else.*
 - **A blind spot:** Dernau had been out of contact for 45 minutes. Neon flagged it as stale instead of trusting its old numbers.
@@ -173,6 +173,24 @@ In one pass, **Gemini Neon** read the live state of five posts and six official 
 - **You can see how it got there.** "How Neon reached this" lists the recorded tool calls, the sources and the checker's verdicts. Nothing is narrated after the fact.
 
 **It's safe to put a frontier model here because it only advises.** HQ's checker rejects any proposal that cites no data, that lowers a priority, that ignores a stale post, or that has an invalid polygon. A human approves every proposal at HQ, **and the post's operator confirms it again locally.** Only anonymised facts reach HQ. If HQ goes down, nothing breaks on the street. Without HQ, every post fights alone. With HQ, the valley's scarce teams go where the most lives are at risk.
+
+### Where Gemini runs (file by file)
+- **Situation fusion at HQ:** [`laptop/hq/neon.py`](laptop/hq/neon.py) runs a manual tool loop (no automatic function calling), so every call is recorded and shown in "How Neon reached this". [`laptop/hq/validator.py`](laptop/hq/validator.py) checks every proposal.
+- **Live second opinion at the post** while the uplink is on, flag only, never executed: [`laptop/cc/globalsvc.py`](laptop/cc/globalsvc.py).
+- **Audit of edge decisions:** [`laptop/hq/audit.py`](laptop/hq/audit.py).
+- **Cloud baseline in our scores:** [`distil/coordinator/preds/gemini.jsonl`](distil/coordinator/preds/gemini.jsonl), the same 136 rows as our models.
+- No keys in the repository: `.env` is git-ignored and the history was checked.
+
+### ClickHouse: offline at the post, one valley in the cloud
+1. **At each post, offline:** an embedded **chDB** event log of every beacon, answer and decision ([`laptop/cc/store.py`](laptop/cc/store.py)).
+2. **When a link returns:** the operator flips the uplink and the post syncs to **ClickHouse Cloud**, into one table keyed by post:
+   ```sql
+   CREATE TABLE events (site String, event_id String, ts DateTime64(3), node String, case_id String, kind String,
+     payload String, source String, model_version String, version UInt64)
+   ENGINE = ReplacingMergeTree(version) ORDER BY (site, event_id)
+   ```
+   Re-sending the same event is harmless: `ReplacingMergeTree` keeps the latest version, and HQ reads with `FINAL`.
+3. **At HQ:** Gemini never writes SQL. It calls typed query tools (`posts_overview`, `cases_in_area`, `trend`, `team_status`, `data_age`) that HQ runs against ClickHouse ([`laptop/hq/tools_ch.py`](laptop/hq/tools_ch.py)). `data_age` is how Neon spotted that Dernau had gone quiet.
 
 ## A small model needs a safety net
 
@@ -312,6 +330,7 @@ docs/        specs per layer (WATCH, PHONE, COMMAND, GLOBAL), MODELS, HARDWARE, 
 > [!IMPORTANT]
 > **One watch is real.** The other street victims and four of the five posts are simulated, and labelled as simulated on every screen.
 
+- **Aikido** appears in our partner diagram and video. Its scan of this repository was set up only once the repo went public at submission time; we haven't published a scan result here.
 - **"Matches its teacher on our task"** refers to the frozen test sets above. We don't claim these models beat frontier models in general.
 - **Speeds** were measured on our hardware: an Apple M4 laptop and a mid-range Android phone. The 4B's speed is an estimate.
 - **Missing-persons matching** at HQ is a concept card and doesn't run.
