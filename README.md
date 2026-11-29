@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="#four-layers-one-case"><strong>Four layers</strong></a> ·
+  <a href="#which-technology-runs-where">Technology</a> ·
   <a href="#the-two-distilled-models">The models</a> ·
   <a href="#results">Results</a> ·
   <a href="#what-worked-and-what-didnt">What we learned</a> ·
@@ -58,6 +59,22 @@ We ran this with the real watch and phone:
 5. The Coordinator triages the case as **life-threatening** and **dispatches the nearest real team itself**, after the checker has verified every word of the brief.
 6. The rescuer sees **one** task card and taps **Accept**. They can then ask questions, send a voice note (it plays on the watch) or **take over** (the AI goes quiet until they give it back).
 7. When a link exists, HQ shows the same case and its journey: found, triaged, dispatched, on the way.
+
+## Which technology runs where
+
+<p align="center">
+  <img src="diagrams/partner_map.png" alt="Which technology runs where: build time (Distil Labs, Gradium, Aikido), the offline field zone (watch, phone with the Interpreter, local post with the Coordinator and chDB), and Global HQ when a link exists (Gemini Neon, Tavily, ClickHouse Cloud)" width="100%">
+</p>
+
+| Partner | Role in CAIRN |
+| --- | --- |
+| **Distil Labs** | Trains both models: the Coordinator (2B and 4B) and the Interpreter (0.8B); both run locally |
+| **Google DeepMind · Gemini** | Gemini Neon situation fusion at HQ: findings and proposals, with the real tool calls shown. Also the cloud baseline in our scores |
+| **ClickHouse** | chDB event log at each post, offline; syncs to ClickHouse Cloud when a link exists; HQ reads the valley from it |
+| **Tavily** | A search tool that Gemini calls itself, restricted to an allowlist of official sources (DWD, BBK, the district authority) |
+| **Gradium** | Text-to-speech for the calm, human voice phrases the watch plays to victims, in English and German |
+
+Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, Jetpack Compose. More diagrams: [command-centre scope](diagrams/command_scope.png) · [phone flows](diagrams/phone_ui/flows.png) · [watch flows](diagrams/watch_ui/flows.png)
 
 ## The two distilled models
 
@@ -162,6 +179,8 @@ HQ receives structured facts. **No names, voice or transcripts leave the street.
 
 ## Under the hood
 
+How data moves, end to end:
+
 ```mermaid
 flowchart LR
   subgraph ZONE["Flood zone: no power, no mobile network, no internet"]
@@ -176,15 +195,6 @@ flowchart LR
   H -- "requests down:<br/>the post accepts or declines" --> C
 ```
 
-| Partner | Role in CAIRN |
-| --- | --- |
-| **Distil Labs** | Trains both models: the Coordinator (2B and 4B) and the Interpreter (0.8B); both run locally |
-| **Google DeepMind · Gemini** | Gemini Neon situation fusion at HQ: findings and proposals, with the real tool calls shown. Also the cloud baseline in our scores |
-| **ClickHouse** | chDB event log at each post, offline; syncs to ClickHouse Cloud when a link exists; HQ reads the valley from it |
-| **Tavily** | A search tool that Gemini calls itself, restricted to an allowlist of official sources (DWD, BBK, the district authority) |
-| **Gradium** | Text-to-speech for the calm, human voice phrases the watch plays to victims, in English and German |
-
-Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, Jetpack Compose. More diagrams: [partner map](diagrams/partner_map.png) · [command-centre scope](diagrams/command_scope.png) · [phone flows](diagrams/phone_ui/flows.png) · [watch flows](diagrams/watch_ui/flows.png)
 
 ## Run it
 
