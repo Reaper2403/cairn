@@ -91,6 +91,12 @@ class Hub:
             if c.get("state") == "closed" and c.get("has_task"):
                 self._release_team(c, "case closed")
                 self.store.save_case(c)
+        for c in self.store.cases():  # a real rescuer must never hold a task for a simulated victim
+            t = self.store.get("task", c.get("has_task")) if c.get("has_task") else None
+            tm = self.store.get("team", t["team_id"]) if t else None
+            if c.get("channel") == "sim" and tm and not tm.get("simulated"):
+                self._release_team(c, "real team never serves a simulated victim")
+                self.store.save_case(c)
         for team in self.store.all("team"):  # orphaned: the team's task is no longer the case's live task
             t = self.store.get("task", team.get("task_id")) if team.get("task_id") else None
             c = self.store.case(t["case_id"]) if t else None
@@ -168,7 +174,14 @@ class Hub:
         if mtype == "ack":
             ob = self.outboxes.get(link.node)
             if ob:
-                ob.ack((msg.get("payload") or {}).get("id"))
+                aid = (msg.get("payload") or {}).get("id")
+                it = ob.items.get(aid)
+                if it and it["env"]["type"] == "task":  # the phone has it: never send this task again (no duplicate cards)
+                    t = self.store.get("task", it["env"]["payload"].get("task_id"))
+                    if t:
+                        t["delivered"] = True
+                        self.store.put("task", t)
+                ob.ack(aid)
         elif mid:
             await link.send(ack("CC", mid))
         # acks are processed at once but still occupy their seq slot
@@ -206,7 +219,7 @@ class Hub:
         queued = {it["env"]["payload"].get("task_id") for it in ob.items.values() if it["env"]["type"] == "task"}
         for team in self.store.all("team"):
             t = self.store.get("task", team.get("task_id")) if team.get("node") == link.node and team.get("task_id") else None
-            if t and t.get("status") == "sent" and t["task_id"] not in queued:
+            if t and t.get("status") == "sent" and not t.get("delivered") and t["task_id"] not in queued:
                 self.send_down(link.node, "task", {"task_id": t["task_id"], "team": t["team_id"], "watch": t.get("case_id") or "",
                                                    "brief": t["brief"], "priority": t.get("priority") or 2})
                 self.note(f"task {t['task_id']} re-sent to {link.node}")

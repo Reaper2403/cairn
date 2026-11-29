@@ -113,6 +113,9 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
             a = call["arguments"]
             task = create_task(hub, case, str(a["team"]), a["text"], a.get("priority") or 1,
                                by="local AI (auto)" + (" · rules" if decision.get("source") == "rule" else ""))
+            if not task:
+                executed.append({"index": i, "name": call["name"], "status": "skipped"})
+                continue
             task["auto"] = True
             hub.store.put("task", task)
             hub.store.save_case(case)
@@ -219,6 +222,13 @@ def auto_dispatch_ok(hub, case: dict, now: float) -> bool:
 
 def create_task(hub, case: dict, team_id: str, brief: str, priority: int, by: str = "operator"):
     team = hub.store.get("team", team_id)
+    if case.get("channel") == "sim" and team and not team.get("simulated"):
+        hub.note(f"refused: real Team {team_id} for simulated {case['case_id']}")
+        return None
+    if case.get("has_task"):
+        old = hub.store.get("task", case["has_task"])
+        if old and old.get("status") not in ("done", "declined", "cancelled"):
+            return old  # one live task per case: a re-plan never creates a second one
     task = {"task_id": new_id("t-"), "team_id": team_id, "case_id": case["case_id"], "brief": brief, "priority": priority,
             "status": "approved", "ts": int(time.time()), "by": by}
     hub.store.put("task", task)

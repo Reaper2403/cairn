@@ -488,3 +488,31 @@ def test_phone_give_back_resumes_ai(server):
         assert c["autopilot"] is True and c["owner"] is None and any("given back" in (j.get("text") or "") for j in c["journey"])
         await ph.close()
     asyncio.run(go())
+
+
+def test_real_team_never_on_sim_case(server):
+    from cc import executor
+    from cc.rules import pick_team
+    hub = server.hub
+    teams = [{"team_id": "1", "status": "busy", "simulated": True}, {"team_id": "2", "status": "free", "node": "P1"}]
+    assert pick_team(teams, {"case_id": "S02", "channel": "sim"}) is None
+    c = hub.store.new_case("S02", "sim", None)
+    c["priority"] = 1
+    hub.store.save_case(c)
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+    assert server.call(executor.create_task, hub, c, "2", "x", 1) is None
+    assert hub.store.get("team", "2")["status"] == "free"
+
+
+def test_delivered_task_not_resent_on_reconnect(server):
+    hub = server.hub
+    hub.store.put("task", {"task_id": "t-d1", "team_id": "2", "case_id": "4DD0", "brief": "b", "priority": 1, "status": "sent",
+                           "ts": int(time.time()), "delivered": True})
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "busy", "task_id": "t-d1", "simulated": False})
+
+    async def go():
+        ph = await connected(server)
+        await asyncio.sleep(0.8)
+        assert not [m for m in ph.received if m["type"] == "task"]
+        await ph.close()
+    asyncio.run(go())

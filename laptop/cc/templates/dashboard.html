@@ -252,7 +252,7 @@ function renderDetail(){const c=caseById(sel);const d=$('detail');
   const tm=c.team?teamOf(c.team):null,task=tm&&tm.task;
   // next step: one sentence, what happens now (the only coloured block, and only when it needs you)
   const ap=S.approvals.find(a=>a.case_id===c.id&&!hidden.has(a.approval_id));const rs=ruleSendFor(c.id);
-  const ftm=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  const ftm=fitTeams(c);
   let next,ncls="",btns="";
   const teamTxt=c.state==="reached"?`Team ${esc(c.team)} reached the victim.`:c.team?`Team ${esc(c.team)} on the way${task?` · sent ${mins(S.now-task.ts)} min ago`:""}.`:"";
   if(!c.autopilot){next=`<b>You are talking to this victim.</b> The AI is paused until you give it back.${teamTxt?" "+teamTxt:""}`;}
@@ -324,13 +324,14 @@ function renderDecide(){const cards=[];
     else if(a.call.name==="merge_reports")cards.push({html:`<div class="what">Is ${esc(x.b)} the same victim as ${esc(x.a)}?</div><div class="eff">Approve merges the two into one case.</div>${byLine(a.source)}`,id:a.approval_id,cid:a.case_id});}
   const seen=new Set(cards.map(c=>c.cid));
   for(const al of S.alerts){if(seen.has(al.case_id))continue;seen.add(al.case_id);const c=caseById(al.case_id);if(!c)continue;
-    const ft=S.teams.find(t=>t.status==="free"&&!optimisticBusy[t.team_id]);const canSend=c.priority===1&&!c.team&&ft;
+    const ft=fitTeams(c)[0];const canSend=c.priority===1&&!c.team&&ft;
     cards.push({alarm:c.priority===1,html:`<div class="what">${esc(al.case_id)}: ${esc(plainReason(al.reason))}</div><div class="eff">${canSend?`Send Team ${esc(ft.team_id)} to ${esc(al.case_id)}?`:"Flagged for you. Open it, or mark it as seen."}</div><div class="by">${canSend?`Proposed by: <b>safety rule</b> (P1, no team on it, Team ${esc(ft.team_id)} free)`:`Flagged by: <b>${alertBy(al)}</b>`}</div>`,alert:al.alert_id,cid:al.case_id,send:canSend?ft.team_id:null});}
   for(const c of S.cases){if(c.taken_s!=null&&c.taken_s+(S.now-S.t0)>=300)cards.unshift({html:`<div class="what">Still talking to ${esc(c.id)}?</div><div class="eff">No input from you for ${mins(c.taken_s+(S.now-S.t0))} min.</div>`,nudge:c.id,cid:c.id});}
   const free=S.teams.some(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
   const offerable=a=>{const tm=teamOf(a.call.arguments.team);return a.call.name==="brief_team"&&!hidden.has(a.approval_id)&&tm&&tm.status==="free"&&!optimisticBusy[a.call.arguments.team];};
   const waiting=S.cases.filter(c=>c.priority===1&&!c.team&&!Object.values(optimisticBusy).includes(c.id)&&c.state==="open"&&!S.approvals.some(a=>a.case_id===c.id&&offerable(a)));
-  const wait=waiting.length&&!free?`<div class="dec alarm"><div class="what hot">No free team – ${waiting.map(c=>esc(c.id)).join(", ")} ${waiting.length>1?"wait":"waits"}</div><div class="eff">The next team that becomes free gets a proposal here.</div></div>`:"";
+  const stuck=waiting.filter(c=>!fitTeams(c).length);
+  const wait=stuck.length?`<div class="dec alarm"><div class="what hot">${stuck.every(c=>c.channel==="sim")?"No free simulated team":"No free team"} – ${stuck.map(c=>esc(c.id)).join(", ")} ${stuck.length>1?"wait":"waits"}</div><div class="eff">The next team that becomes free gets a proposal here.</div></div>`:"";
   const nh=(S.hq&&S.hq.requests||[]).filter(r=>r.status==="pending"&&!hidden.has(r.hq_id)).length;
   $('dcount').innerHTML=cards.length+nh?`<span class="hot">${cards.length+nh}</span>`:"";
   const autoCards=S.teams.filter(t=>t.task&&t.task.auto&&t.status==="busy"&&S.now-t.task.ts<60).map(t=>`<div class="dec act"><div class="what">AI dispatched <b>Team ${esc(t.team_id)}${t.simulated?" (simulated)":" (real)"}</b> to ${esc(t.task.case_id)} · auto (A1)</div><div class="eff">“${esc(t.task.brief)}”</div><div class="by">Decided by: <b>${esc(t.task.by||"local AI (auto)")}</b> · checker passed · you can recall it</div><button class="no" data-canceltask="${esc(t.task.case_id)}">Cancel (${60-(S.now-t.task.ts)} s)</button></div>`).join("");
@@ -359,9 +360,12 @@ function act(c,cid){const a=c.args||c.arguments||{};switch(c.name){
 const lc1=s=>s.charAt(0).toLowerCase()+s.slice(1);
 const AUTC={A0:["auto",""],A1:["told you",""],A2:["needs OK","ok2"]};
 /* who proposes the pending send-team for a case (safety-net check: did the model miss it?) */
+/* teams that may serve a case: simulated victims only simulated teams; real victims real first */
+function fitTeams(c){const f=S.teams.filter(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  if(c&&c.channel==="sim")return f.filter(t=>t.simulated);const r=f.filter(t=>!t.simulated);return r.length?r:f;}
 function ruleSendFor(cid){const c=caseById(cid);if(!c)return null;
   const ap=S.approvals.find(a=>a.case_id===cid&&a.call.name==="brief_team"&&a.status==="pending");if(ap)return ap.source==="rule"?ap.call.arguments.team:null;
-  const al=S.alerts.find(a=>a.case_id===cid);const ft=S.teams.find(t=>t.status==="free"&&!optimisticBusy[t.team_id]);
+  const al=S.alerts.find(a=>a.case_id===cid);const ft=fitTeams(c)[0];
   return al&&c.priority===1&&!c.team&&c.state==="open"&&ft?ft.team_id:null;}
 function heroRows(){const B=S.buddy.slice().reverse();const out=[];const net=new Set();
   for(const b of B){const calls=b.calls||[],ok=calls.filter(okCall),blk=[...calls.filter(c=>!okCall(c)),...(b.model_rejected||[])];

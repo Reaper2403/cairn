@@ -107,7 +107,10 @@ def local_priority(case: dict, w: dict) -> int:
 def pick_team(teams: list[dict], case: dict) -> dict | None:
     free = [t for t in teams if t.get("status") == "free"]
     sim = case.get("channel") == "sim"
-    free = [t for t in free if bool(t.get("simulated")) == sim] or free  # real victim → real team first; exercise → sim team
+    if sim:
+        free = [t for t in free if t.get("simulated")]  # exercise victims get simulated teams only, never a real rescuer
+    else:
+        free = [t for t in free if not t.get("simulated")] or free  # real victim → real team first
     near = [t for t in free if case.get("node") and t.get("node") == case.get("node")]
     return (near or free or [None])[0]
 

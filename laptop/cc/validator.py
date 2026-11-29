@@ -207,8 +207,8 @@ def team_fit(team_id: str, case: dict, teams: list[dict]) -> str:
     free = [x for x in teams if x.get("status") in (None, "free")]
     if case.get("channel") != "sim" and t.get("simulated") and any(not x.get("simulated") for x in free):
         return "rejected:sim_team"
-    if case.get("channel") == "sim" and not t.get("simulated") and any(x.get("simulated") for x in free):
-        return "rejected:real_team_for_exercise"
+    if case.get("channel") == "sim" and not t.get("simulated"):
+        return "rejected:real_team_for_exercise"  # a real rescuer is NEVER tasked to a simulated victim
     return "ok"
 
 
