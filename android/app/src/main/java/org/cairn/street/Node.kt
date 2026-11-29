@@ -215,6 +215,13 @@ class Node(private val ctx: Context) {
                 addresses[id] = address; lastAdvMs[id] = now
                 val t = trackers.getOrPut(id) { ProximityTracker() }; t.txPower1m = b.txPower1m; t.add(rssi, now)
                 var prev = store.get(id)
+                // One rule: every watch boot (beacon seq drops, not a 255→0 wrap) or new SOS press is a NEW incident.
+                val saved = savedClosed[id]?.split(',')
+                val lastS = lastSeqSeen[id] ?: saved?.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 }
+                lastSeqSeen[id] = b.seq
+                val rebooted = lastS != null && b.seq < lastS && !(lastS >= 240 && b.seq <= 15)
+                val newPress = prev?.beacon?.let { pb -> b.sosCount > pb.sosCount } ?: false
+                if (rebooted || newPress) { newIncident(id, if (rebooted) "watch rebooted (seq $lastS→${b.seq})" else "new SOS press (${prev?.beacon?.sosCount}→${b.sosCount})"); prev = store.get(id) }
                 if (prev?.closedByCmd != true) savedClosed[id]?.split(',')?.let { p ->
                     closedCases.add(id)
                     store.mutate(id) { it.copy(closedByCmd = true, closedSosCount = p[0].toIntOrNull() ?: 0, closedBeaconSeq = p[1].toIntOrNull() ?: 0,
@@ -223,7 +230,7 @@ class Node(private val ctx: Context) {
                 }
                 if (prev?.closedByCmd == true) {
                     if (prev.closedBeaconSeq < 0) store.mutate(id) { it.copy(closedSosCount = b.sosCount, closedSosOn = b.sosActive, closedBeaconSeq = b.seq) }
-                    val newSos = prev.closedBeaconSeq >= 0 && b.sosCount > prev.closedSosCount || (b.sosActive && !prev.closedSosOn) || b.seq < prev.closedBeaconSeq
+                    val newSos = prev.closedBeaconSeq >= 0 && b.sosCount > prev.closedSosCount || (b.sosActive && !prev.closedSosOn)
                     if (newSos) {
                         L.i("$id new SOS after command closed the case (count ${prev.closedSosCount}→${b.sosCount}, seq ${prev.closedBeaconSeq}→${b.seq})")
                         closedCases.remove(id); forgetClosed(id); newSosSinceClose.add(id)
@@ -831,6 +838,17 @@ class Node(private val ctx: Context) {
             val line = Activation.command(key, Activation.ACTIVATE, 1, activator.nonce(), nowS())
             oneShot(id4, addr, line)
         }
+    }
+
+    private val lastSeqSeen = ConcurrentHashMap<String, Int>()
+    /** Watch rebooted or SOS pressed again: drop closed-by-command and old local case data for this id; it is a new incident. */
+    private fun newIncident(id4: String, why: String) {
+        L.i("$id4 NEW INCIDENT: $why")
+        closedCases.remove(id4); forgetClosed(id4); newSosSinceClose.add(id4)
+        alerted.keys.removeAll { it.endsWith("|$id4") }
+        dismissAlertsFor(id4)
+        store.mutate(id4) { old -> Case(id4).copy(kind = old.kind, rssi = old.rssi, bars = old.bars, band = old.band, trend = old.trend,
+            lastSeenMs = old.lastSeenMs, gattLinked = old.gattLinked, wifiIp = old.wifiIp, udpIp = old.udpIp).withEvent("Watch", "new incident: $why", "sensor") }
     }
 
     /** Rescuer asks command to reopen a case it closed (SOS still on). */

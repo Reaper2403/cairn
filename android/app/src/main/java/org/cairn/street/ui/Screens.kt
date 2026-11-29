@@ -156,7 +156,9 @@ fun NearMeScreen(node: Node, nav: NavController) {
     var showAuto by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
-    val ranked = remember(cases, now) { node.store.ranked(now) }
+    val ranked0 = remember(cases, now) { node.store.ranked(now) }
+    // CC linked: a case it closed is hidden unless the watch's SOS is still on (then a muted "Reopen?" card)
+    val ranked = ranked0.filter { !(closedHere(it, !node.store.coordinatorFresh(now)) && !it.sosActive) }
     val fresh = node.store.coordinatorFresh(now)
     val needYou = ranked.filter { needsYou(it, !fresh) }
     val auto = ranked.filter { !needsYou(it, !fresh) }.sortedBy { closedHere(it, !fresh) }
