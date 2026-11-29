@@ -201,6 +201,22 @@ flowchart LR
 > [!NOTE]
 > Keys live only in `.env`, which is git-ignored. Copy `.env.example` to `.env` and add your own keys.
 
+### 0. Get the models
+The GGUF files are git-ignored. Rebuild them from the trained students (IDs from [`docs/MODELS.md`](docs/MODELS.md) and the run logs). You need a Distil account; downloads cost no credits.
+```bash
+# Coordinator 2B (student ce4003a0) and Interpreter 0.8B (student 91adb4de)
+distil slm download -d work/coord  ce4003a0-8042-4a1e-902f-153533846a80
+distil slm download -d work/interp 91adb4de-46cc-4e39-a1c8-7ce7d0050b91
+# extract each tarball, then merge the LoRA adapter into the base model
+python3 distil/coordinator/merge_local.py work/coord/<adapter_dir>  work/coord/merged
+python3 distil/coordinator/merge_local.py work/interp/<adapter_dir> work/interp/merged
+# convert with a llama.cpp checkout matching build 12774, then quantise
+python3 llama.cpp/convert_hf_to_gguf.py work/coord/merged  --outtype f16 --outfile work/coord-f16.gguf
+python3 llama.cpp/convert_hf_to_gguf.py work/interp/merged --outtype f16 --outfile work/interp-f16.gguf
+llama-quantize work/coord-f16.gguf  models/cairn-coordinator-2b-distil-Q4_K_M.gguf Q4_K_M
+llama-quantize work/interp-f16.gguf models/cairn-interpreter-0.8b-s3-q8_0.gguf Q8_0   # Q8_0 under 1B
+```
+
 ### 1. Serve the Coordinator
 ```bash
 # llama.cpp (brew install llama.cpp); GGUF built from the Distil download, see docs/MODELS.md
@@ -211,7 +227,7 @@ llama-server -m models/cairn-coordinator-2b-distil-Q4_K_M.gguf --alias coordinat
 ### 2. Start the local post
 ```bash
 cd laptop
-python3 -m venv .venv && .venv/bin/pip install fastapi "uvicorn[standard]" pydantic websockets httpx chdb clickhouse-connect qrcode google-genai tavily-python
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 CAIRN_AUTO_DISPATCH=1 .venv/bin/uvicorn cc.app:app --app-dir . --host 0.0.0.0 --port 8001
 ```
 Dashboard: `http://localhost:8001`. Between demo takes, use **Setup → Reset demo…** or run `laptop/tools/demo_reset.sh`.
@@ -221,7 +237,7 @@ Dashboard: `http://localhost:8001`. Between demo takes, use **Setup → Reset de
 
 ```bash
 cd laptop
-python3 -m venv hq/.venv && hq/.venv/bin/pip install fastapi "uvicorn[standard]" httpx clickhouse-connect google-genai tavily-python
+python3 -m venv hq/.venv && hq/.venv/bin/pip install -r hq/requirements.txt
 hq/.venv/bin/uvicorn hq.app:app --port 8010           # dashboard: http://localhost:8010/hq/
 hq/.venv/bin/python -m hq.synth.replay --reset         # simulated posts, clearly labelled
 ```

@@ -201,16 +201,17 @@ def test_never_propose_busy_team(server):
     asyncio.run(go())
 
 
-def test_gemini_disagreement_flag(server, monkeypatch):
-    """C13: a Gemini disagreement shows as a flag on the case (Gemini call stubbed; never executed)."""
-    import os
+def test_gemini_disagreement_flag(server_nobg, monkeypatch):
+    """C13: a Gemini disagreement shows as a flag on the case (Gemini call stubbed; never executed).
+    Background loops off: with them on, the global loop could pop the queue first (flaky in the full suite)."""
+    server = server_nobg
 
     from cc import globalsvc
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     monkeypatch.setattr(globalsvc, "gemini_calls", lambda inp: [{"name": "update_case", "arguments": {"id": "4DD0", "priority": 2}}])
     hub = server.hub
     g = hub.globalsvc
-    g.uplink = True
+    g.uplink, g.gemini_enabled, g.gemini_last, g.gemini_q = True, True, 0.0, []
     c = hub.store.new_case("4DD0", "watch", "P1")
     c["priority"] = 1
     hub.store.save_case(c)

@@ -420,7 +420,7 @@ function renderHero(){const co=S.coord||{},nm=modelName(),on=S.model.ok;
   const tile=(l,v,d,cls="")=>`<div class="kpi"><div class="lbl">${l}</div><div class="v ${cls}">${v}</div><div class="d">${d}</div></div>`;
   set('h-kpis',tile("10 min",co.decisions_10min??0,`${co.model_10min??0} model · ${(co.decisions_10min??0)-(co.model_10min??0)} rules`)+
     tile("Per decision",co.latency_ms!=null?`~${Math.round(co.latency_ms/1000)}<small> s</small>`:"–","median, offline model")+
-    tile("Blocked",co.rejections??0,`of ${co.decisions??0} by the checker`)+
+    tile("Blocked",co.rejections??0,`rejected tool calls (in ${co.decisions??0} decisions)`)+
     tile("Dispatched",`${co.auto_dispatched??0}<small> auto</small>`,`${co.human_approvals??0} approved by you${pend?` · ${pend} waiting`:""}`,pend?"wait":""));
   const rows=heroRows().slice(0,8);
   const th=Object.entries((S.model&&S.model.thinking)||{}).map(([cid,sec])=>`<div class="row quiet"><span class="t">${hm(S.now)}</span><span class="c">${esc(cid)}</span><span class="s">Local model thinking… ${sec+(S.now-S.t0)} s</span><span class="chips2"><span class="chip mod">model</span></span><span class="lat"></span></div>`).join("");
