@@ -49,7 +49,7 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
             PrimaryButton("Hold to talk", C.talk, enabled = c.linked()) { nav.navigate("talk/$id") }
         }
     }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 160.dp)) {
             if (c.needsHuman) CardBox(bg = C.coordBg, border = Color(0xFFCE93D8)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { SourceDot(c.needsHumanSource.let { if (it == "rule") "rule" else "coordinator" }, dots)
                     Text("Needs a human: ${c.needsHumanReason ?: ""}", color = C.coordText, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
@@ -86,6 +86,18 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
                 }
             }
             Text(if (expanded) "Show less" else "Full timeline (${c.timeline.size})", color = C.radio, fontSize = 13.sp, modifier = Modifier.clickable { expanded = !expanded }.padding(6.dp))
+            if (c.kind != WatchKind.REPORT) {
+                // Ask / voice / take over, right under the conversation
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Trapped?" to "ARE_YOU_TRAPPED", "Hurt?" to "ARE_YOU_HURT", "Breathing?" to "BREATHING_OK", "Can you move?" to "CAN_YOU_MOVE").forEach { (l, q) ->
+                        Chip("Ask: $l", C.coordBg, C.coordText, Modifier.clickable { if (!node.ask(id, q)) node.toast("Not linked") }.padding(vertical = 2.dp))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    SecondaryButton("🎙 Send voice", Modifier.weight(1f), height = 52) { nav.navigate("talk/$id") }
+                    SecondaryButton("Take over", Modifier.weight(1f), height = 52) { node.takeOver(id) }
+                }
+            }
             if (c.kind != WatchKind.REPORT) {
                 val next = c.nextQuestion ?: suggestNext(c)
                 CardBox(bg = C.coordBg, border = C.coord, modifier = Modifier.padding(top = 8.dp)) {

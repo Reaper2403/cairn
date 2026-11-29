@@ -160,8 +160,11 @@ fun NearMeScreen(node: Node, nav: NavController) {
     // CC linked: a case it closed is hidden unless the watch's SOS is still on (then a muted "Reopen?" card)
     val ranked = ranked0.filter { !(closedHere(it, !node.store.coordinatorFresh(now)) && !it.sosActive) }
     val fresh = node.store.coordinatorFresh(now)
-    val needYou = ranked.filter { needsYou(it, !fresh) }
-    val auto = ranked.filter { !needsYou(it, !fresh) }.sortedBy { closedHere(it, !fresh) }
+    // The watch you're tasked to is pinned first; then real watches before simulated/report-only cases at the same priority.
+    val taskW = st.task?.takeIf { it.state == "accepted" || it.state == "new" }?.watch
+    val order = compareBy<org.cairn.street.logic.Case>({ if (it.id4 == taskW) 0 else 1 }, { it.priority }, { if (it.beacon != null || it.lastSeenMs > 0) 0 else 1 })
+    val needYou = ranked.filter { needsYou(it, !fresh) }.sortedWith(order)
+    val auto = ranked.filter { !needsYou(it, !fresh) }.sortedWith(compareBy<org.cairn.street.logic.Case> { closedHere(it, !fresh) }.then(order))
     LaunchedEffect(cmd.connected) { if (cmd.connected && cmd.syncedAt > 0) { node.toast("Synced ${cmd.syncedN}"); delay(3000); node.toast(null) } }
     Screen("Near me", "${st.heard} watches heard" + if (!fresh) " · local ranking" else "", cmd, hs,
         onTitleLong = { nav.navigate("settings") },
@@ -175,7 +178,7 @@ fun NearMeScreen(node: Node, nav: NavController) {
                 }
             }
             st.task?.takeIf { it.state == "accepted" }?.let { t -> item {
-                CardBox(bg = C.coordBg, border = C.coord) {
+                CardBox(bg = C.coordBg, border = C.coord, modifier = Modifier.clickable { t.watch?.let { nav.navigate("victim/$it") } }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("MY TASK · P${t.priority}" + (t.caseId?.let { " · " + caseLabel(it) } ?: ""), color = C.coordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         if (t.viaHq) { Spacer(Modifier.width(8.dp)); Chip("via HQ", C.coordBg, C.coordText) }
@@ -184,6 +187,9 @@ fun NearMeScreen(node: Node, nav: NavController) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         t.watch?.let { w -> SecondaryButton("FIND #$w", Modifier.weight(1f)) { nav.navigate("finder/$w") } }
                         SecondaryButton("Mark reached ✓", Modifier.weight(1f)) { node.taskAck("done") }
+                    }
+                    t.watch?.let { w -> PrimaryButton("Open case / Talk", C.talk, height = 52) { nav.navigate("victim/$w") } }
+                    Row {
                     }
                     Text("Autopilot cases won't interrupt you during this task.", color = C.dim, fontSize = 12.sp)
                 }
@@ -201,7 +207,7 @@ fun NearMeScreen(node: Node, nav: NavController) {
             items(shown, key = { it.id4 }) { c ->
                 Box(Modifier.animateItem()) {
                     VictimCard(c, st.showSourceDots, !fresh, now,
-                        onTap = { nav.navigate(if (c.linked(now) || c.kind == WatchKind.REPORT || c.kind == WatchKind.DORMANT) "victim/${c.id4}" else "link/${c.id4}") },
+                        onTap = { nav.navigate("victim/${c.id4}") },   // case screen always; it offers "Link watch" when not linked
                         onBand = { nav.navigate("finder/${c.id4}") }, onLong = { menuFor = c.id4 }, onReopen = { node.reopen(c.id4) })
                 }
             }
