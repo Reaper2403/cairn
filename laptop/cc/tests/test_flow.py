@@ -381,3 +381,18 @@ def test_reopen_after_reboot_with_latched_sos(server):
         assert server.hub.store.case("4DD0")["state"] == "open"
         await ph.close()
     asyncio.run(go())
+
+
+def test_closed_in_case_view_and_reopen_request(server):
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=False)})
+        await asyncio.sleep(0.5)
+        server.call(server.hub.dash_op, {"op": "close", "case_id": "4DD0"})
+        assert {"watch": "4DD0", "status": "closed"} in server.hub.case_view_for("P1")["cases"]
+        await ph.send("watch_event", {"watch": "4DD0", "name": "reopen_request", "line": "EVT,reopen_request", "args": []})
+        await asyncio.sleep(0.5)
+        c = server.hub.store.case("4DD0")
+        assert c["state"] == "open" and any("asked to reopen" in h for h in c["history"])
+        await ph.close()
+    asyncio.run(go())

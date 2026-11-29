@@ -369,6 +369,10 @@ class Hub:
                 c["sos_since_ts"] = now
             if name in ("sos", "fall"):
                 executor.add_history(c, name)
+        elif name == "reopen_request":  # rescuer pressed "Reopen?" on the phone
+            if c.get("state") == "closed":
+                self.reopen(c, f"rescuer {node or ''} asked to reopen".replace("  ", " "))
+                event = {"type": "sos", "detail": {"reopened_by": "rescuer"}}
         elif name == "screen" and args[:1] == ["TALK"]:
             c["owner"], c["autopilot"], c["quiet_until_ts"] = node or "rescuer", False, int(now + 60)
             executor.add_history(c, f"rescuer {node} talking")
@@ -558,6 +562,9 @@ class Hub:
                 items.append({"watch": c["case_id"], "priority": c.get("priority") or 3, "reason": c.get("reason"),
                               "needs_human": bool(c.get("needs_human")), "autopilot": bool(c.get("autopilot", True)),
                               "facts": c.get("facts") or {}})
+        for c in self.store.cases(include_closed=True):  # closed cases stay visible as closed (phone restart can tell them apart)
+            if c.get("state") == "closed" and c.get("node") == node:
+                items.append({"watch": c["case_id"], "status": "closed"})
         return {"cases": items}
 
     def push_case_view(self, node: str, force: bool = False):
