@@ -81,7 +81,8 @@ class Node(private val ctx: Context) {
 
     val scanner = Scanner(ctx) { a, addr, rssi -> onAdvert(a, addr, rssi) }
     private val udp = UdpLink(ctx, scope) { ip, line -> onUdp(ip, line) }
-    val http = StreetHttp(ctx, ::onVictimClip, ::onHistory)
+    val http = StreetHttp(ctx, ::onVictimClip, ::onHistory).also { h -> h.onClipFetched = { id -> clipFetched[id] = System.currentTimeMillis() } }
+    private val clipFetched = ConcurrentHashMap<String, Long>()
     val cmd = CmdLink(scope, db.outbox(), ::onCmd)
     private val activator = Activator(ctx, scope)
     private var started = false
@@ -473,6 +474,7 @@ class Node(private val ctx: Context) {
     private fun runLocal(id4: String, ev: CoordEvent) {
         val c = store.get(id4) ?: return
         if (c.kind == WatchKind.REPORT || c.kind == WatchKind.LEGACY) return
+        if (c.takenOver) return   // rescuer is talking: no local autopilot
         val calls = runCatching { coordinator.decide(ev, c.toInput(), nowS()) }.getOrElse { L.w("coord", it); emptyList() }
         if (calls.isEmpty()) return
         val fresh = calls.filter { notRedundant(c, it) }
@@ -578,7 +580,7 @@ class Node(private val ctx: Context) {
                         reason = o["reason"]?.jsonPrimitive?.contentOrNull ?: c.reason, reasonSource = "coordinator",
                         needsHuman = nh, needsHumanReason = if (nh) (o["reason"]?.jsonPrimitive?.contentOrNull ?: c.needsHumanReason) else null,
                         needsHumanSource = "coordinator",
-                        autopilot = o["autopilot"]?.jsonPrimitive?.booleanOrNull ?: c.autopilot,
+                        autopilot = if (c.takenOver) false else (o["autopilot"]?.jsonPrimitive?.booleanOrNull ?: c.autopilot),
                         nextQuestion = (o["next_question_id"] ?: o["facts"]?.jsonObject?.get("next_question_id"))?.jsonPrimitive?.contentOrNull ?: c.nextQuestion,
                         facts = (o["facts"] as? JsonObject)?.let { mergeFacts(c.facts ?: VictimFacts(), it) } ?: c.facts) }
                     if (nh && !before) { alertSound(); notify("NEEDS YOU #$w", o["reason"]?.jsonPrimitive?.contentOrNull ?: "") }
@@ -712,8 +714,14 @@ class Node(private val ctx: Context) {
 
     fun dismissAlert() = status.update { it.copy(alerts = it.alerts.drop(1)) }
     fun dismissAlertsFor(id4: String?) = status.update { it.copy(alerts = if (id4 == null) it.alerts else it.alerts.filter { a -> a.id4 != id4 }) }
+    fun giveBack(id4: String) {
+        L.i("give back $id4")
+        store.mutate(id4) { it.copy(takenOver = false, autopilot = true).withEvent("You", "gave back to AI", "rule") }
+        cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,screen,AUTO"); put("name", "give_back"); putJsonArray("args") { add("AUTO") } })
+    }
     fun takeOver(id4: String) {
-        store.mutate(id4) { it.copy(autopilot = false, needsHuman = false).withEvent("You", "took over", "rule") }
+        L.i("take over $id4 → CC watch_event screen,TALK (outbox)")
+        store.mutate(id4) { it.copy(autopilot = false, takenOver = true, needsHuman = false).withEvent("You", "took over", "rule") }
         cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,screen,TALK"); put("name", "screen"); putJsonArray("args") { add("TALK") } })
     }
     fun mute(id4: String) = store.mutate(id4) { it.copy(mutedUntilMs = System.currentTimeMillis() + 5 * 60_000) }
@@ -808,7 +816,24 @@ class Node(private val ctx: Context) {
     fun sendRescuerClip(id4: String, f: File, clipId: String): Boolean {
         val c = store.get(id4) ?: return false
         val ip = Hotspot.localIp(c.wifiIp ?: c.udpIp) ?: return false
-        val ok = sendToWatch(id4, Cmd.playUrl("http://$ip:8000/api/clips/$clipId.wav"))
+        val url = "http://$ip:8000/api/clips/$clipId.wav"
+        val ok = sendToWatch(id4, Cmd.playUrl(url))
+        // Delivery = the watch actually fetches the clip. No fetch in 8 s → resend once (UDP first if Wi-Fi linked), then show failure.
+        store.mutate(id4) { it.copy(voiceState = if (ok) "sending" else "failed") }
+        if (ok) scope.launch {
+            for (attempt in 1..2) {
+                delay(8000)
+                if (clipFetched.remove(clipId) != null) { store.mutate(id4) { it.copy(voiceState = "delivered").withEvent("Watch", "played your voice note", "radio") }; return@launch }
+                if (attempt == 1) {
+                    L.i("voice $clipId not fetched by $id4 → retry")
+                    val cc = store.get(id4)
+                    val sent = if (cc?.udpLinked() == true) { udp.send(cc.udpIp!!, Cmd.playUrl(url)); true } else sendToWatch(id4, Cmd.playUrl(url))
+                    if (!sent) break
+                }
+            }
+            L.w("voice $clipId NOT delivered to $id4")
+            store.mutate(id4) { it.copy(voiceState = "failed").withEvent("System", "voice note not delivered", "radio") }
+        }
         cmd.send("clip", buildJsonObject { put("watch", id4); put("clip_id", clipId); put("dir", "rescuer"); put("duration_s", (Wav.durationS(f) * 10).toInt() / 10.0) })
         store.mutate(id4) { it.withEvent("You", "voice clip ${"%.1f".format(Wav.durationS(f))} s", "rule") }
         return ok

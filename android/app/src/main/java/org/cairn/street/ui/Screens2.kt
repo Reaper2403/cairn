@@ -50,6 +50,19 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
         }
     }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 160.dp)) {
+            if (c.takenOver) CardBox(bg = C.talkFill, border = C.talk) {
+                Text("You're talking · AI paused", color = C.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Command and the local rules won't ask this victim anything until you give it back.", color = C.dim, fontSize = 12.sp)
+                TextButton({ node.giveBack(id) }) { Text("Give back to AI", color = C.coordText, fontWeight = FontWeight.Bold) }
+            }
+            when (c.voiceState) {
+                "sending" -> Text("Voice note sending…", color = C.dim, fontSize = 13.sp)
+                "delivered" -> Text("Voice note played on the watch ✓", color = C.go, fontSize = 13.sp)
+                "failed" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Voice not delivered", color = C.p1, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton({ nav.navigate("talk/$id") }) { Text("Retry", color = C.p1, fontWeight = FontWeight.Bold) }
+                }
+            }
             if (c.needsHuman) CardBox(bg = C.coordBg, border = Color(0xFFCE93D8)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { SourceDot(c.needsHumanSource.let { if (it == "rule") "rule" else "coordinator" }, dots)
                     Text("Needs a human: ${c.needsHumanReason ?: ""}", color = C.coordText, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
@@ -95,7 +108,8 @@ fun VictimScreen(node: Node, id: String, nav: NavController) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                     SecondaryButton("🎙 Send voice", Modifier.weight(1f), height = 52) { nav.navigate("talk/$id") }
-                    SecondaryButton("Take over", Modifier.weight(1f), height = 52) { node.takeOver(id) }
+                    if (c.takenOver) SecondaryButton("Give back to AI", Modifier.weight(1f), height = 52) { node.giveBack(id) }
+                    else SecondaryButton("Take over", Modifier.weight(1f), height = 52) { node.takeOver(id) }
                 }
             }
             if (c.kind != WatchKind.REPORT) {

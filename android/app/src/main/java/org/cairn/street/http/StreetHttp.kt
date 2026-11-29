@@ -26,6 +26,9 @@ class StreetHttp(
     }
     private fun json(s: String) = newFixedLengthResponse(Response.Status.OK, "application/json", s)
 
+    /** The watch fetched a rescuer clip (= PLAYURL delivered). */
+    var onClipFetched: (String) -> Unit = {}
+
     override fun serve(s: IHTTPSession): Response = try {
         val uri = s.uri
         L.i("http ${s.method} $uri")
@@ -47,6 +50,7 @@ class StreetHttp(
             }
             s.method == Method.GET && getClipRx.matches(uri) -> {
                 val f = File(clipsDir, getClipRx.find(uri)!!.groupValues[1] + ".wav")
+                onClipFetched(getClipRx.find(uri)!!.groupValues[1])
                 if (f.exists()) newFixedLengthResponse(Response.Status.OK, "audio/wav", f.inputStream(), f.length())
                 else newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "no clip")
             }

@@ -23,6 +23,10 @@ data class Case(
     val lost: Boolean = false,
     /** CC closed this case while linked; cleared by a NEW SOS (off→on, higher sos count, watch reboot) or the CC reopening it. */
     val closedByCmd: Boolean = false,
+    /** This rescuer took over the conversation: AI (CC + local rules) paused until "Give back to AI". */
+    val takenOver: Boolean = false,
+    /** Last rescuer voice note: null, "sending", "delivered", "failed". */
+    val voiceState: String? = null,
     val closedSosCount: Int = 0,
     val closedSosOn: Boolean = false,
     val closedBeaconSeq: Int = 0,
