@@ -222,10 +222,11 @@ class Node(private val ctx: Context) {
                     prev = store.get(id)
                 }
                 if (prev?.closedByCmd == true) {
-                    val newSos = b.sosCount > prev.closedSosCount || (b.sosActive && !prev.closedSosOn) || b.seq < prev.closedBeaconSeq
+                    if (prev.closedBeaconSeq < 0) store.mutate(id) { it.copy(closedSosCount = b.sosCount, closedSosOn = b.sosActive, closedBeaconSeq = b.seq) }
+                    val newSos = prev.closedBeaconSeq >= 0 && b.sosCount > prev.closedSosCount || (b.sosActive && !prev.closedSosOn) || b.seq < prev.closedBeaconSeq
                     if (newSos) {
                         L.i("$id new SOS after command closed the case (count ${prev.closedSosCount}→${b.sosCount}, seq ${prev.closedBeaconSeq}→${b.seq})")
-                        closedCases.remove(id); forgetClosed(id)
+                        closedCases.remove(id); forgetClosed(id); newSosSinceClose.add(id)
                         store.mutate(id) { it.copy(closedByCmd = false).withEvent("Watch", "new SOS after close", "sensor") }
                     } else {
                         store.mutate(id) { it.copy(closedSosOn = it.closedSosOn && b.sosActive, closedBeaconSeq = b.seq) }
@@ -547,16 +548,21 @@ class Node(private val ctx: Context) {
                 val cases = p["cases"]?.jsonArray ?: return
                 store.caseViewMs = System.currentTimeMillis()
                 val prevOrder = store.caseViewOrder
-                store.caseViewOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
+                fun isClosed(o: JsonObject) = (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in CLOSED_STATES
+                store.caseViewOrder = cases.filterNot { isClosed(it.jsonObject) }.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
                 val explicitlyClosed = cases.mapNotNull { el -> el.jsonObject.takeIf { o -> (o["status"] as? JsonPrimitive)?.contentOrNull?.lowercase() in CLOSED_STATES }?.get("watch")?.jsonPrimitive?.contentOrNull }.toSet()
-                val nowOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
+                val nowOrder = store.caseViewOrder
                 // a case the CC listed before and no longer lists is closed too
                 val gone = explicitlyClosed + (prevOrder - nowOrder.toSet())
                 (nowOrder.toSet() - explicitlyClosed).forEach { w -> forgetClosed(w); if (closedCases.remove(w)) store.mutate(w) { it.copy(closedByCmd = false) } }
-                closedCases.addAll(gone)
-                gone.forEach { caseClosed(it, "case_view") }
+                // case_view repeats closed entries: close only once, and not again after a new SOS until the CC has reopened it
+                val toClose = gone.filter { it !in closedCases && it !in newSosSinceClose }
+                closedCases.addAll(gone - newSosSinceClose)
+                toClose.forEach { caseClosed(it, "case_view") }
+                newSosSinceClose.retainAll(explicitlyClosed)
                 cases.forEach { el ->
                     val o = el.jsonObject; val w = o["watch"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                    if (isClosed(o)) return@forEach   // closed entries only feed caseClosed() above
                     val nh = o["needs_human"]?.jsonPrimitive?.booleanOrNull ?: false
                     val before = store.get(w)?.needsHuman ?: false
                     store.mutate(w) { c -> c.copy(
@@ -605,6 +611,7 @@ class Node(private val ctx: Context) {
 
     // ---------------------------------------------------------------- case closed / task cancelled
     private val closedCases = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val newSosSinceClose = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     /** Closed-by-command signatures survive app restarts (the CC drops closed cases from case_view). id4 → "sosCount,seq,sosOn" */
     private val savedClosed = ConcurrentHashMap<String, String>().apply {
         prefs.getStringSet("closed_by_cmd", emptySet())!!.forEach { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { put(it[0], it[1]) } }
@@ -614,8 +621,9 @@ class Node(private val ctx: Context) {
     private fun forgetClosed(id4: String) { if (savedClosed.remove(id4) != null) persistClosed() }
     private fun caseClosed(id4: String, why: String) {
         L.i("case closed $id4 ($why): dismiss alert + task")
+        // no beacon heard yet (case_view came first): closedBeaconSeq = -1 → the first beacon becomes the baseline, not a "new SOS"
         store.mutate(id4) { c -> c.copy(closedByCmd = true, closedSosCount = c.beacon?.sosCount ?: 0, closedSosOn = c.sosActive,
-            closedBeaconSeq = c.beacon?.seq ?: 0, needsHuman = false).withEvent("Command", "case closed", "coordinator") }
+            closedBeaconSeq = c.beacon?.seq ?: -1, needsHuman = false).withEvent("Command", "case closed", "coordinator") }
         store.get(id4)?.let { saveClosed(id4, "${it.closedSosCount},${it.closedBeaconSeq},${it.closedSosOn}") }
         dismissAlertsFor(id4)
         status.update { st -> if (st.task?.watch == id4 || st.task?.caseId == id4) st.copy(task = null) else st }
@@ -827,7 +835,7 @@ class Node(private val ctx: Context) {
 
     /** Rescuer asks command to reopen a case it closed (SOS still on). */
     fun reopen(id4: String) {
-        closedCases.remove(id4); forgetClosed(id4)
+        closedCases.remove(id4); forgetClosed(id4); newSosSinceClose.add(id4)
         store.mutate(id4) { it.copy(closedByCmd = false).withEvent("You", "asked command to reopen", "rule") }
         cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,reopen_request"); put("name", "reopen_request"); putJsonArray("args") {} })
     }
