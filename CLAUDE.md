@@ -35,8 +35,8 @@ CAIRN (Coordinating Aid In Radio-silent Networks) is an offline rescue buddy bui
 
 ## Layout
 ```
-firmware/   ESP32 sketches (lifeline_watch_ui = main; lifeline_sensor_test; display_probe)
-laptop/     rescuer.py (legacy BLE wake + UDP dev tool); cc/ command centre (COMMAND.md: :8001 ws + dashboard + /v/ virtual watches; tools.json);
+firmware/   ESP32 sketches (lifeline_watch_ui = main; lifeline_sensor_test)
+laptop/     cc/ command centre (COMMAND.md: :8001 ws + dashboard + /v/ virtual watches; tools.json);
             mock_cc.py (fake command centre for the phone), street_server.py (watch-side HTTP test stub),
             tools/gen_phrases.py (Gradium phrase WAVs → phone app assets)
 android/    native Android street node (PHONE.md; hosts the hotspot, BLE, HTTP :8000)
