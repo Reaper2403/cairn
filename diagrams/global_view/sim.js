@@ -57,7 +57,6 @@
   const CONTACT_STEPS = ['contact', 'answered', 'answer', 'reply', 'contacted'];
   function normFeed(f) {
     if (!f || !f.cases) return f;
-    const now = f.ts || Date.now() / 1000, onTask = new Set();
     const cases = f.cases.map((c0) => {
       const c = Object.assign({}, c0);
       let j = (c.journey || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -65,22 +64,19 @@
       if (cut > 0) { prev.push({ closed_ts: j[cut - 1].ts, journey: j.slice(0, cut) }); j = j.slice(cut); }
       c.journey = j; c.previous_journeys = prev;
       const start = j.length ? j[0].ts : null, ch = j.filter((h) => CONTACT_STEPS.includes(h.step));
-      if (ch.length && start) c.first_contact_s = ch[0].ts - start;
+      if (c.first_contact_s == null && ch.length && start) c.first_contact_s = ch[0].ts - start;
       const team = TEAM_STATES.includes(c.state) || j.some((h) => TEAM_STEPS.includes(h.step));
-      c.team_on_way = team; c.needs_human = !!c.needs_human && !team;
-      if (team && liveOpen(c)) j.filter((h) => TEAM_STEPS.includes(h.step)).forEach((h) => ((h.text || '') + ' ' + (h.by || '')).replace(/team\s*(\w+)/gi, (m, id) => onTask.add(String(id))));
+      c.team_on_way = team;
       return c;
     });
-    const teams = (f.teams || []).map((t) => (onTask.has(String(t.id)) && t.status !== 'busy' ? Object.assign({}, t, { status: 'busy' }) : t));
-    const o = cases.filter(liveOpen), kpis = Object.assign({}, f.kpis || {}, { needs_human: o.filter((c) => c.needs_human).length,
-      p1_waiting_no_team: o.filter((c) => c.priority === 1 && !c.team_on_way).length, teams_free: teams.filter((t) => t.status === 'free').length });
-    return Object.assign({}, f, { cases, teams, kpis, needs_human: kpis.needs_human, p1_waiting_no_team: kpis.p1_waiting_no_team });
+    return Object.assign({}, f, { cases });   // KPIs and teams stay exactly as the post sends them
   }
   function liveDerived(L) {
     if (!L) return null;
     const cs = L.cases || [], o = cs.filter(liveOpen), tm = L.teams || [], K = L.kpis || {};
     const pick = (k) => (L[k] != null ? L[k] : K[k] != null ? K[k] : null);   // CC puts these in kpis
-    return { cases: cs, open: o, p1: o.filter((c) => c.priority === 1).length, free: tm.filter((t) => t.status === 'free').length, nteams: tm.length,
+    return { cases: cs, open: o, p1: pick('p1_open') != null ? pick('p1_open') : o.filter((c) => c.priority === 1).length,
+      free: pick('teams_free') != null ? pick('teams_free') : tm.filter((t) => t.status === 'free').length, nteams: tm.length,
       busy: tm.filter((t) => t.status === 'busy').length, needs: pick('needs_human') != null ? pick('needs_human') : o.filter((c) => c.needs_human).length,
       p1wait: pick('p1_waiting_no_team') };
   }
@@ -99,13 +95,16 @@
   }
   function diffLive(prev, cur) {
     if (!prev || !window.CAIRN_TICK) return;
-    const pm = new Map((prev.cases || []).map((c) => [c.id, c])); let nw = 0, p1 = 0, up = 0, done = 0;
-    (cur.cases || []).forEach((c) => { const p = pm.get(c.id);
-      if (!p) { if (liveOpen(c)) { nw++; if (c.priority === 1) p1++; } } else if (liveOpen(p) && !liveOpen(c)) done++; else if (c.priority < p.priority) up++; });
-    if (p1) CAIRN_TICK('+' + p1 + ' life-threatening at Sinzig (live)', 'p1');
-    if (nw - p1 > 0) CAIRN_TICK('+' + (nw - p1) + ' newly found at Sinzig (live)', '');
-    if (up) CAIRN_TICK(up + ' case' + (up > 1 ? 's' : '') + ' at Sinzig now more urgent (live)', 'p1');
-    if (done) CAIRN_TICK(done + ' reached by a team at Sinzig (live)', 'ok');
+    // tag each tick by the case's OWN simulated flag, always at the end: "(live)" or "(simulated)"
+    const pm = new Map((prev.cases || []).map((c) => [c.id, c])), B = { live: { nw: 0, p1: 0, up: 0, done: 0 }, simulated: { nw: 0, p1: 0, up: 0, done: 0 } };
+    (cur.cases || []).forEach((c) => { const p = pm.get(c.id), b = B[c.channel === 'sim' || c.simulated ? 'simulated' : 'live'];
+      if (!p) { if (liveOpen(c)) { b.nw++; if (c.priority === 1) b.p1++; } } else if (liveOpen(p) && !liveOpen(c)) b.done++; else if (c.priority < p.priority) b.up++; });
+    Object.entries(B).forEach(([tag, b]) => {
+      if (b.p1) CAIRN_TICK('+' + b.p1 + ' life-threatening at Sinzig (' + tag + ')', 'p1');
+      if (b.nw - b.p1 > 0) CAIRN_TICK('+' + (b.nw - b.p1) + ' newly found at Sinzig (' + tag + ')', '');
+      if (b.up) CAIRN_TICK(b.up + ' case' + (b.up > 1 ? 's' : '') + ' at Sinzig now more urgent (' + tag + ')', 'p1');
+      if (b.done) CAIRN_TICK(b.done + ' reached by a team at Sinzig (' + tag + ')', 'ok');
+    });
   }
   async function pollFeed() {
     try {
@@ -156,12 +155,13 @@
         else if (c.open && c.priority < p.priority) { b.up.push(c.id + '→P' + c.priority); FX.push({ k: 'up', lat: c.lat, lng: c.lng, pr: c.priority, start: now + Math.random() * 1500 }); }
       });
       Object.entries(per).forEach(([post, b]) => {
+        if (post === 'cc-5') return;   // the live post ticks from its own feed (diffLive), not twice
         const sim = (j.posts.find((x) => x.post === post) || {}).simulated ? ' (simulated)' : '';
-        const nm = placeOf(post) + sim;
-        if (b.p1) tick('+' + b.p1 + ' life-threatening at ' + nm, 'p1');
-        if (b.n - b.p1 > 0) tick('+' + (b.n - b.p1) + ' newly found at ' + nm, '');
-        if (b.up.length) tick(b.up.length + ' case' + (b.up.length > 1 ? 's' : '') + ' at ' + nm + ' now more urgent', 'p1');
-        if (b.done.length) tick(b.done.length + ' reached by a team at ' + nm, 'ok');
+        const nm = placeOf(post);
+        if (b.p1) tick('+' + b.p1 + ' life-threatening at ' + nm + sim, 'p1');
+        if (b.n - b.p1 > 0) tick('+' + (b.n - b.p1) + ' newly found at ' + nm + sim, '');
+        if (b.up.length) tick(b.up.length + ' case' + (b.up.length > 1 ? 's' : '') + ' at ' + nm + ' now more urgent' + sim, 'p1');
+        if (b.done.length) tick(b.done.length + ' reached by a team at ' + nm + sim, 'ok');
       });
     }
     prevCases = cur;
@@ -185,10 +185,11 @@
         return { live: true, liveOk: true, ...(({ cases, open, ...x }) => x)(liveDerived(L)), open: liveDerived(L).open.length,
           on: LIVE.link === 'on', ago: LIVE.link === 'on' ? 0 : Math.round((Date.now() - (LIVE.upAt || Date.now())) / 60000), linkOff: LIVE.link !== 'on', upAt: LIVE.upAt, rows: vp.rows || 0 };
       }
-      const age = vp.last_sync_age_min;
+      // ONE age per post (whole minutes, floored) from the sync time, so row, data line and chips agree
+      const age = vp.last_sync_ts ? Math.floor((Date.now() / 1000 - vp.last_sync_ts) / 60) : vp.last_sync_age_min;
       return { cloud: true, sim: !!vp.simulated, live: i === LIVE_IDX, liveOk: false, p1: vp.p1_open || 0, open: open.filter((v) => v.post === i).length,
         busy: vp.teams_busy || 0, free: vp.teams_free || 0, nteams: (vp.teams || []).length, on: age != null && age < 5, needs: vp.needs_human || 0,
-        ago: age == null ? null : Math.round(age), rows: vp.rows || 0, hasData: !!vp.has_data };
+        ago: age == null ? null : Math.floor(age), rows: vp.rows || 0, hasData: !!vp.has_data };
     });
     const ev = (d.rows_total || 0) + (L ? (L.kpis && L.kpis.events_total) || 0 : 0);
     return { live: true, t, T0s, ls: POSTS.map(() => 1e9), seen, open, ev, rows: d.rows_total || 0, per, qms: d.query_ms };

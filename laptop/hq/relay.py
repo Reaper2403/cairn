@@ -50,7 +50,8 @@ def targets(kind: str, a: dict) -> list[str]:
 
 def outbox(post: str) -> list[dict]:
     out = []
-    for p in db.rows("SELECT * FROM proposal WHERE status='approved' ORDER BY decided_ts"):
+    since = db.kv_get(f"demo_reset:{post}") or 0   # after a demo reset the post gets only requests approved since
+    for p in db.rows("SELECT * FROM proposal WHERE status='approved' AND decided_ts > ? ORDER BY decided_ts", (since,)):
         a = json.loads(p["args"])
         if post not in targets(p["type"], a):
             continue

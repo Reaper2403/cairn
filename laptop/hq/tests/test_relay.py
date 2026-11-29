@@ -15,6 +15,8 @@ def tmpdb(tmp_path, monkeypatch):
     relay._feed_cache.update(t=0, reqs={})
     yield
     db._conn = None
+    tools_ch._LAST_UP.update(feed=None, ts=None)   # don't leak a fake live feed into other tests
+    tools_ch._cache.clear()
 
 
 def add(pid, kind, args, status="approved", decided=None):
@@ -75,3 +77,47 @@ def test_answer_not_downgraded_after_post_restart(tmpdb, monkeypatch):
     monkeypatch.setattr(tools_ch, "_live_feed", lambda: {"uplink": True, "hq_requests": [{"hq_id": "p-9", "status": "received", "ts": time.time()}]})
     relay._feed_cache.update(t=0, reqs={})
     assert relay.status(p, "cc-5")["text"].startswith("Zone acknowledged by Sinzig")
+
+
+def test_demo_reset_clears_live_post_only(tmpdb, monkeypatch):
+    from hq import app as hqapp
+    monkeypatch.setitem(hqapp.STATE, "uplink", False)   # no Gemini call in tests
+    live = config.LIVE_SITE
+    add("p-live", "reprioritise", {"post": live, "case_ids": ["4DD0"], "to_priority": 1, "reason": "x"})
+    add("p-sim", "reprioritise", {"post": "cc-3", "case_ids": ["S1"], "to_priority": 1, "reason": "x"})
+    add("p-zone", "risk_zone", {"reason": "x"}, decided=time.time() - 5)
+    add("p-pend", "preposition", {"resource": "team", "from_post": live, "to_post": "cc-2", "reason": "x"}, status="pending")
+    db.kv_set("first_seen:4DD0", 1.0)
+    db.kv_set("relay:p-live", {"status": "accepted"})
+    db.kv_set("summary", {"text": "old", "ts": 1.0})
+    tools_ch._LAST_UP.update(feed={"cases": [1]}, ts=1.0)
+    assert len(relay.outbox(live)) == 2
+    r = hqapp.demo_reset()
+    assert r["withdrawn"] == 2 and not r["reassess_started"]
+    st = {p["id"]: p["status"] for p in db.rows("SELECT id, status FROM proposal")}
+    assert st == {"p-live": "withdrawn", "p-sim": "approved", "p-zone": "approved", "p-pend": "withdrawn"}
+    assert relay.outbox(live) == [] and len(relay.outbox("cc-3")) == 2   # sim post keeps its requests and the shared zone
+    assert db.kv_get("first_seen:4DD0") is None and db.kv_get("relay:p-live") is None
+    assert db.kv_get("summary") == {"text": "old", "ts": 1.0, "stale": True}
+    assert tools_ch._LAST_UP["feed"] is None
+    add("p-new", "reprioritise", {"post": live, "case_ids": ["4DD0"], "to_priority": 1, "reason": "x"}, decided=time.time() + 1)
+    assert [i["id"] for i in relay.outbox(live)] == ["p-new"]
+
+
+def test_live_post_kpis_straight_from_feed_and_drift(tmpdb, monkeypatch):
+    from hq import app as hqapp, neon
+    feed = {"schema": "cairn.hq.v1", "uplink": True, "ts": time.time(),
+            "kpis": {"located": 5, "p1_open": 3, "teams_free": 1, "needs_human": 3, "p1_waiting_no_team": 2},
+            "teams": [{"id": "1", "status": "free"}, {"id": "2", "status": "busy"}],
+            "cases": [{"id": "S01", "channel": "sim", "simulated": True, "priority": 1, "state": "open", "needs_human": False, "journey": []}]}
+    monkeypatch.setattr(tools_ch, "_live_feed", lambda: feed)
+    posts = {config.LIVE_SITE: {"simulated": True}}
+    tools_ch._merge_live_feed(posts, [], time.time())
+    p = posts[config.LIVE_SITE]
+    assert (p["p1_open"], p["teams_free"], p["needs_human"], p["p1_waiting_no_team"], p["simulated"]) == (3, 1, 3, 2, False)
+    v = {"posts": posts}
+    db.kv_set("summary", {"text": "x", "live_kpis": neon.live_kpis(v)})
+    assert hqapp.live_drift(v) == {}
+    feed["kpis"] = dict(feed["kpis"], p1_open=0, teams_free=2)
+    tools_ch._merge_live_feed(posts, [], time.time())
+    assert hqapp.live_drift({"posts": posts}) == {"p1_open": (3, 0), "teams_free": (1, 2)}

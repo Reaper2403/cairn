@@ -179,6 +179,15 @@ def _brief(name: str, args: dict, out) -> str:
     return name
 
 
+LIVE_KEYS = ("p1_open", "teams_free", "p1_waiting_no_team")
+
+
+def live_kpis(v: dict) -> dict:
+    """The live post's numbers the assessment used: if they change, the assessment is out of date."""
+    p = v["posts"].get(config.LIVE_SITE) or {}
+    return {k: p.get(k) for k in LIVE_KEYS} if p.get("live_feed") else {}
+
+
 def run_fusion(trigger: str = "manual") -> dict:
     """One situation-fusion run. Returns a summary dict; everything is logged to hq.sqlite and ClickHouse (kind hq_decision)."""
     from google.genai import types
@@ -276,7 +285,8 @@ def run_fusion(trigger: str = "manual") -> dict:
                                   "new_sources": new_sources, "withdrawn": withdrawn, "rounds": len(trace), "model": config.GEMINI_MODEL,
                                   "rejected": [{"name": r["name"], "verdict": r["verdict"]} for r in rejected],
                                   "post_p1": {s_: p_["p1_open"] for s_, p_ in v["posts"].items()},
-                                  "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()}})
+                                  "post_age": {s_: p_["last_sync_age_min"] for s_, p_ in v["posts"].items()},
+                                  "live_kpis": live_kpis(v)})
         ok = True
     except Exception as e:
         ok = False

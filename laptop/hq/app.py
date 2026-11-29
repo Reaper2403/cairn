@@ -33,6 +33,19 @@ def _bg(fn, *a):
 
 
 # ------------------------------------------------------------------ state
+def live_drift(v: dict | None = None) -> dict:
+    """{kpi: (assessed, now)} for the live post's numbers that changed since the last assessment ({} if none)."""
+    snap = (db.kv_get("summary") or {}).get("live_kpis") or {}
+    if not snap:
+        return {}
+    try:
+        v = v or tools_ch.valley()
+    except Exception:
+        return {}
+    cur = neon.live_kpis(v)
+    return {k: (snap.get(k), cur.get(k)) for k in snap if k in cur and snap.get(k) != cur.get(k)}
+
+
 def retire_contradicted() -> None:
     """A proposal the current data contradicts is withdrawn (e.g. 'no contact with Sinzig' while Sinzig is connected)."""
     if not STATE["uplink"]:
@@ -56,6 +69,12 @@ def retire_contradicted() -> None:
             a["dropped_case_ids"] = [i for i in a["case_ids"] if i not in keep]
             a["case_ids"] = keep
             db.ex("UPDATE proposal SET args=? WHERE id=?", (json.dumps(a), p["id"]))
+    # a pending resource move that takes from the live post is re-checked against its feed now (same rules as the validator)
+    lp = v["posts"].get(config.LIVE_SITE) or {}
+    if lp.get("live_feed"):
+        for p in db.rows("SELECT id, args FROM proposal WHERE status='pending' AND type='preposition'"):
+            if json.loads(p["args"]).get("from_post") == config.LIVE_SITE and ((lp.get("teams_free") or 0) == 0 or (lp.get("p1_waiting_no_team") or 0) > 0):
+                db.ex("UPDATE proposal SET status='superseded', decided_ts=? WHERE id=?", (time.time(), p["id"]))
     for p in db.rows("SELECT id, type, args, status FROM proposal WHERE status IN ('pending','approved') AND type='blind_spot'"):
         post = json.loads(p["args"]).get("post")
         vp = v["posts"].get(post) if post else None
@@ -65,13 +84,15 @@ def retire_contradicted() -> None:
 
 def hq_state() -> dict:
     retire_contradicted()
+    drift = live_drift() if STATE["uplink"] else {}
     zones = [{"id": z["id"], "polygon": json.loads(z["polygon"]), "hazard": z["hazard"], "level": z["level"], "outlook": z["outlook"],
               "rationale": z["rationale"], "sources": json.loads(z["sources"] or "[]"), "confidence": z["confidence"], "status": z["status"],
               "proposal_id": z["proposal_id"]}
              for z in db.rows("SELECT * FROM risk_zone WHERE status IN ('proposed','approved') ORDER BY created_ts DESC LIMIT 12")]
     props = [{"id": p["id"], "type": p["type"], "args": json.loads(p["args"]), "rationale": p["rationale"], "confidence": p["confidence"],
               "status": p["status"], "created_ts": p["created_ts"], "decided_ts": p["decided_ts"], "sources": json.loads(p["sources"] or "[]"),
-              "relay": relay.status(p) if p["status"] == "approved" else None}
+              "relay": relay.status(p) if p["status"] == "approved" else None,
+              "live_changed": bool(drift) and p["status"] == "pending" and config.LIVE_SITE in relay.targets(p["type"], json.loads(p["args"])) and p["type"] not in ("risk_zone",)}
              for p in db.rows("SELECT * FROM proposal WHERE status='pending' OR (status='approved' AND decided_ts > ?) ORDER BY status='approved', rank, created_ts DESC LIMIT 12", (time.time() - 3600,))]
     summ = db.kv_get("summary") or {}
     last = db.kv_get("last_fusion") or {}
@@ -79,6 +100,8 @@ def hq_state() -> dict:
             "risk_zones": zones, "proposals": props, "audit": audit.health(), "sources": sources.listing(),
             "assessment": {k: summ.get(k) for k in ("data_ts", "post_p1", "post_age", "ts", "searches", "findings", "headline", "tools", "sources_used",
                                                    "filtered", "new_sources", "withdrawn", "rounds", "model", "rejected")},
+            "assessment_stale": bool(summ.get("stale")),
+            "assessment_out_of_date": {k: {"assessed": a, "now": b} for k, (a, b) in drift.items()},
             # additive, read-only extras for the dashboard (not part of the frozen core keys)
             "model": {"name": config.GEMINI_MODEL, "available": neon.STATUS["available"] if neon.STATUS["available"] is not None else (last.get("ok") if last else None), "running": neon.STATUS["running"],
                       "last_error": neon.STATUS["last_error"], "last_assessed_ts": summ.get("ts") or last.get("ts"), "last_run": last}}
@@ -118,6 +141,9 @@ def get_case(post: str, id: str):
     return tools_ch.case_timeline(post, id)
 
 
+CLOSED_KEEP_S = 30 * 60   # closed cases leave the map 30 min after their last row
+
+
 @app.get("/api/valley")
 def get_valley():
     """Posts + anonymised case positions for the HQ map, from ClickHouse Cloud (FINAL). Positions are approximate (street-node sector)."""
@@ -132,7 +158,8 @@ def get_valley():
     keys = ("id", "post", "channel", "priority", "open", "needs_human", "body_state", "still_min", "trapped", "injury", "hazards", "first_ts", "last_ts", "contact_min", "lat", "lng", "simulated")
     tot = sum(p["rows"] for p in v["posts"].values())
     return {"schema": "cairn.hqvalley.v1", "ts": int(v["ts"]), "uplink": True, "query_ms": v["query_ms"], "rows_total": tot,
-            "posts": list(v["posts"].values()), "cases": [{k: c[k] for k in keys} for c in v["cases"]],
+            "posts": list(v["posts"].values()),
+            "cases": [{k: c[k] for k in keys} for c in v["cases"] if c["open"] or time.time() - (c["last_ts"] or 0) < CLOSED_KEEP_S],
             "positions": "approximate: street-node sector + deterministic offset (events carry no coordinates)"}
 
 
@@ -233,6 +260,37 @@ def hq_outbox(post: str):
     return {"post": target, "items": relay.outbox(target)}
 
 
+def demo_reset() -> dict:
+    """Live post only (cc-5 Sinzig): forget its cases, journeys and HQ requests; the simulated posts are untouched."""
+    live, now = config.LIVE_SITE, time.time()
+    withdrawn = 0
+    for p in db.rows("SELECT * FROM proposal WHERE status IN ('pending','approved')"):
+        a = json.loads(p["args"] or "{}")
+        tg = relay.targets(p["type"], a)
+        if live in tg and p["type"] not in ("risk_zone", "blind_spot") or tg == [live]:
+            db.ex("UPDATE proposal SET status='withdrawn', decided_ts=? WHERE id=?", (now, p["id"]))
+            withdrawn += 1
+    with db._lock:
+        n_kv = db.conn().execute("DELETE FROM kv WHERE k LIKE 'first_seen:%' OR k LIKE 'relay:%'").rowcount
+    db.kv_set(f"demo_reset:{live}", now)   # shared warnings approved before this are not re-sent to the live post
+    tools_ch._LAST_UP.update(feed=None, ts=None)
+    relay._feed_cache.update(t=0, reqs={})
+    summ = db.kv_get("summary")
+    if summ:
+        db.kv_set("summary", dict(summ, stale=True))
+    started = False
+    if STATE["uplink"] and not neon.STATUS.get("running"):
+        _bg(neon.run_fusion, "demo_reset")
+        started = True
+    return {"ok": True, "post": live, "withdrawn": withdrawn, "kv_cleared": n_kv, "reassess_started": started, "ts": now}
+
+
+@app.post("/api/demo_reset")
+def post_demo_reset():
+    """Called by the command centre's 'Reset demo' (best effort). Keeps the assessment history but marks it stale."""
+    return demo_reset()
+
+
 @app.get("/api/live_case/{case_id}")
 def live_case(case_id: str):
     """HQ-side hops of a live-post case: when HQ first got it, HQ requests that name it and their status."""
@@ -264,6 +322,9 @@ async def loop():
                 last = db.kv_get("last_fusion") or {}
                 burst = STATE["last_rows"] is not None and rows - STATE["last_rows"] >= 200
                 due = time.time() - last.get("ts", 0) > config.FUSION_EVERY_S
+                drift = live_drift(v)
+                if drift and not (burst or due) and time.time() - last.get("ts", 0) > config.FUSION_MIN_GAP_S and not neon.STATUS["running"]:
+                    _bg(neon.run_fusion, "live_changed")
                 if (burst or due) and time.time() - last.get("ts", 0) > config.FUSION_MIN_GAP_S and not neon.STATUS["running"]:
                     _bg(neon.run_fusion, "sync_burst" if burst else "timer")
                 STATE["last_rows"] = rows
