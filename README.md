@@ -108,7 +108,9 @@ Also used: llama.cpp, Google Maps, Arduino-ESP32, NimBLE-Arduino, Arduino_GFX, J
 
 ## Results
 
-All scores are on **frozen test sets we never trained on**, with every model run on the same rows.
+Every model was run on the same frozen rows, and none of them were in the training data:
+- **Coordinator:** a test set we didn't use for any tuning.
+- **Interpreter:** this set was also used to tune the prompt and correct labels, so it's a **dev set**, not an untouched test set.
 
 ### The Coordinator matches its teacher, and the 4B exceeds it
 *Frozen test set, n = 136*
@@ -124,6 +126,7 @@ All scores are on **frozen test sets we never trained on**, with every model run
 - **The 4B** matches or exceeds its teacher on every metric of our task.
 - **The 2B** matches or exceeds it on every metric except priority (0.90 vs 0.93).
 - **We deploy the 2B for speed:** about **6–13 s per decision** on an Apple M4 laptop, fully offline. The 4B, about twice the size, is estimated at about 2× slower; we didn't measure it locally.
+- **The deployed file, checked locally:** the 2B's Q4_K_M file, run on the laptop on the first 36 test rows, gave exact 0.78 and handed to a human in 0.96 of the cases that need one. Its hard-rule error rate there was **2.8% (1 of 36 rows)**, against **0.7%** on the platform's full 136 rows.
 - **The number that matters most for safety** is recall on handing cases to a human. It rose from 0.10 (untrained) to **0.91** and **0.95**, above the teacher's 0.78.
 
 ### The Interpreter matches its teacher, on a phone

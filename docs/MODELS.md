@@ -58,7 +58,7 @@ Notes:
 - Platform judge = the Distil evaluation with the rubric in `distil/coordinator/job_description.json`. The other columns come from `distil/coordinator/score_coord.py`.
 - Teacher figures are the means of its runs.
 - The test set has no `released` events, so `resume_autopilot` is not measured.
-- Untrained bases were run locally with Q4_K_M. The students' scores come from the platform's predictions; a local Q4_K_M check of the 2B on 33 rows was in line with them.
+- Untrained bases were run locally with Q4_K_M. The students' scores come from the platform's predictions; a local Q4_K_M check of the 2B (llama-server, the first 36 rows) gave exact 0.78, priority 0.94, `request_human` recall 0.96, but **2.8% hard-rule errors (1 of 36) vs 0.7% on the platform's 136**. 36 rows are too few to separate a quantisation effect from the sample.
 
 ## Model B: Interpreter (phone, ~0.8B; also try 1.7B). Priority P2 (phone task S12; rule-v1 in S9 has the same JSON)
 - **Job:** one transcribed utterance becomes a JSON object with fixed values. **Two task families** (one model, selected by `speaker`):
