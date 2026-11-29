@@ -254,7 +254,13 @@ static void handleCommand(String in, int src) {
   }
   else if (name == "LANG") { if (args != "de" && args != "en" && args != "ar") { evt("error,bad_args"); return; } lang = args; storeSaveLang(); updateInfo(); evt("lang,%s", lang.c_str()); }
   else if (name == "RECORD") { int s = args.length() ? args.toInt() : CLIP_MAX_S; requestOverlay(OV_TALK, "", "", constrain(s, 1, CLIP_MAX_S)); }
-  else if (name == "PLAYURL") { if (!args.length()) { evt("error,bad_args"); return; } requestOverlay(OV_TALK, args, "", CLIP_MAX_S); }
+  else if (name == "PLAYURL") {
+    if (!args.length()) { evt("error,bad_args"); return; }
+    if (mode == M_DORMANT) { evt("error,playurl_dormant"); return; }
+    if (ov == OV_TALK) { if (talkSt == TK_REC) { evt("error,playurl_recording"); return; } talkStartPlayUrl(args); return; }   // Talk screen already open: play now
+    int r = requestOverlay(OV_TALK, args, "", CLIP_MAX_S);
+    if (r == 1) evt("error,playurl_queued,%s", SCREEN_NAMES[currentScreenId()]); else if (r == 2) evt("error,playurl_queue_full");
+  }
   else if (name == "HISTORY") historyUpload(args.length() ? (uint32_t)args.toInt() : HISTORY_S);
   else if (name == "SYNCPHRASES") { syncPhrases(args); updateInfo(); }
   else if (name == "TIME") { uint32_t t = strtoul(args.c_str(), nullptr, 10); if (!t) { evt("error,bad_args"); return; } timeSet = true; timeBaseUnix = t; timeBaseMs = millis(); evt("time,%lu", (unsigned long)t); }
