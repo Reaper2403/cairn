@@ -141,7 +141,16 @@ fun SettingsBlock(node: Node) {
 @Composable
 fun SettingsScreen(node: Node, nav: NavController) {
     val cmd by node.cmd.state.collectAsStateWithLifecycle(); val hs by node.hotspot.state.collectAsStateWithLifecycle()
-    Screen("Settings", null, cmd, hs, onBack = { nav.popBackStack() }) { Column(Modifier.verticalScroll(rememberScrollState())) { SettingsBlock(node) } }
+    Screen("Settings", null, cmd, hs, onBack = { nav.popBackStack() }) { Column(Modifier.verticalScroll(rememberScrollState())) {
+        SettingsBlock(node)
+        var confirm by remember { mutableStateOf(false) }
+        Spacer(Modifier.height(16.dp))
+        SecondaryButton("Reset local data (demo)") { confirm = true }
+        if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Reset local data?") },
+            text = { Text("Wipes all cases, alerts, tasks, conversations and the offline queue on this phone. Keeps the shift, command centre address, hotspot and scanning.") },
+            confirmButton = { TextButton({ node.demoReset("settings"); confirm = false; nav.navigate("near") { launchSingleTop = true } }) { Text("Reset") } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
+    } }
 }
 
 // ------------------------------------------------------------------ S2 NEAR ME (+ S8 OFFLINE)

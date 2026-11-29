@@ -97,6 +97,7 @@ class CaseStore {
 
     fun get(id: String) = _cases.value[id]
     fun mutate(id: String, f: (Case) -> Case) = _cases.update { m -> m + (id to f(m[id] ?: Case(id))) }
+    fun replaceAll(m: Map<String, Case>) { _cases.value = m; caseViewOrder = emptyList(); caseViewMs = 0 }
     fun mutateAll(f: (Case) -> Case) = _cases.update { m -> m.mapValues { f(it.value) } }
 
     fun coordinatorFresh(nowMs: Long = System.currentTimeMillis()) = nowMs - caseViewMs <= 60_000

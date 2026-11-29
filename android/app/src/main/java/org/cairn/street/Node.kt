@@ -590,6 +590,7 @@ class Node(private val ctx: Context) {
                 calls.firstOrNull { it.name == "ask_victim" }?.let { a -> w?.let { store.mutate(it) { c -> c.copy(nextQuestion = a.str("question_id")) } } }
                 execute(w, calls, "coordinator", e.id)
             }
+            "demo_reset" -> demoReset("command centre")
             "task_cancel", "task_cancelled", "task_update" -> {
                 fun str(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
                 val st = str("status")?.lowercase()
@@ -719,6 +720,23 @@ class Node(private val ctx: Context) {
 
     var alertSound: () -> Unit = {}
     var notify: (String, String) -> Unit = { _, _ -> }
+    var clearNotifications: () -> Unit = {}
+
+    /** Demo reset (CC `demo_reset` or Settings): wipe all local case state; keep shift, cc_host, hotspot, BLE scan and links. */
+    fun demoReset(why: String) {
+        L.i("DEMO RESET ($why)")
+        val now = System.currentTimeMillis()
+        closedCases.clear(); newSosSinceClose.clear(); savedClosed.clear(); persistClosed()
+        alerted.clear(); lastBeaconUp.clear(); lastProxSent.clear(); lastSeqSeen.clear(); joinRetries.clear()
+        // currently heard watches come back as fresh cases (radio/link fields only); everything else goes
+        store.replaceAll(store.cases.value.values.filter { it.kind != WatchKind.REPORT && now - it.lastSeenMs < 30_000 }.associate { old ->
+            old.id4 to Case(old.id4).copy(kind = old.kind, rssi = old.rssi, bars = old.bars, band = old.band, trend = old.trend,
+                lastSeenMs = old.lastSeenMs, gattLinked = old.gattLinked, wifiIp = old.wifiIp, udpIp = old.udpIp) })
+        lastVictimClip.value = null
+        status.update { it.copy(alerts = emptyList(), task = null, toast = "Local data reset") }
+        scope.launch { db.outbox().all().map { it.id }.takeIf { it.isNotEmpty() }?.let { db.outbox().deleteAll(it) }; delay(4000); toast(null) }
+        main.post { clearNotifications() }
+    }
     var setMic: (Boolean) -> Unit = {}
 
     // ---------------------------------------------------------------- victim clips + rescuer talk (S10)

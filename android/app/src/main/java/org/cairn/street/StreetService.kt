@@ -34,6 +34,7 @@ class StreetService : Service() {
         node.notify = { t, b -> nm.notify((System.currentTimeMillis() % 100000).toInt(), Notification.Builder(this, CH_ALERT)
             .setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(t).setContentText(b).setContentIntent(open()).setAutoCancel(true).build()) }
         node.setMic = { on -> startFg(on) }
+        node.clearNotifications = { nm.activeNotifications.filter { it.id != ID }.forEach { nm.cancel(it.id) } }
         // Keep the CPU (and so BLE scan callbacks, beacon forwarding, WS) alive with the screen off during a shift.
         wake = getSystemService(android.os.PowerManager::class.java)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "cairn:shift").apply { setReferenceCounted(false) }
