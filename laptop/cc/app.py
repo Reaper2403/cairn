@@ -592,6 +592,16 @@ class Hub:
             self.sim.start("ahr_street")
         self.note("DEMO RESET: all cases forgotten (archived), teams free, sim restarted")
         self.dash_dirty()
+        try:  # tell Global HQ too (best effort, after our own reset so its next feed read is clean)
+            asyncio.get_event_loop().create_task(self._hq_reset())
+        except RuntimeError:
+            pass
+
+    async def _hq_reset(self):
+        try:
+            await self.hqlink.client.post(f"{self.hqlink.url}/api/demo_reset", timeout=2)
+        except Exception as e:
+            self.note(f"HQ reset not reached: {type(e).__name__}")
 
     def close_case(self, cid: str, by: str = "operator"):
         c = self.store.case(cid)
