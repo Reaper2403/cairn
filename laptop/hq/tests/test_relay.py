@@ -15,6 +15,8 @@ def tmpdb(tmp_path, monkeypatch):
     relay._feed_cache.update(t=0, reqs={})
     yield
     db._conn = None
+    tools_ch._LAST_UP.update(feed=None, ts=None)   # don't leak a fake live feed into other tests
+    tools_ch._cache.clear()
 
 
 def add(pid, kind, args, status="approved", decided=None):
@@ -100,3 +102,22 @@ def test_demo_reset_clears_live_post_only(tmpdb, monkeypatch):
     assert tools_ch._LAST_UP["feed"] is None
     add("p-new", "reprioritise", {"post": live, "case_ids": ["4DD0"], "to_priority": 1, "reason": "x"}, decided=time.time() + 1)
     assert [i["id"] for i in relay.outbox(live)] == ["p-new"]
+
+
+def test_live_post_kpis_straight_from_feed_and_drift(tmpdb, monkeypatch):
+    from hq import app as hqapp, neon
+    feed = {"schema": "cairn.hq.v1", "uplink": True, "ts": time.time(),
+            "kpis": {"located": 5, "p1_open": 3, "teams_free": 1, "needs_human": 3, "p1_waiting_no_team": 2},
+            "teams": [{"id": "1", "status": "free"}, {"id": "2", "status": "busy"}],
+            "cases": [{"id": "S01", "channel": "sim", "simulated": True, "priority": 1, "state": "open", "needs_human": False, "journey": []}]}
+    monkeypatch.setattr(tools_ch, "_live_feed", lambda: feed)
+    posts = {config.LIVE_SITE: {"simulated": True}}
+    tools_ch._merge_live_feed(posts, [], time.time())
+    p = posts[config.LIVE_SITE]
+    assert (p["p1_open"], p["teams_free"], p["needs_human"], p["p1_waiting_no_team"], p["simulated"]) == (3, 1, 3, 2, False)
+    v = {"posts": posts}
+    db.kv_set("summary", {"text": "x", "live_kpis": neon.live_kpis(v)})
+    assert hqapp.live_drift(v) == {}
+    feed["kpis"] = dict(feed["kpis"], p1_open=0, teams_free=2)
+    tools_ch._merge_live_feed(posts, [], time.time())
+    assert hqapp.live_drift({"posts": posts}) == {"p1_open": (3, 0), "teams_free": (1, 2)}

@@ -100,7 +100,7 @@ def _current_incident(c: dict, feed_ts: float) -> dict:
     start = j[0]["ts"] if j and j[0].get("ts") else None
     contact_hops = [h for h in j if h.get("step") in _CONTACT_STEPS]
     fc = c.get("first_contact_s")
-    if contact_hops and start:
+    if fc is None and contact_hops and start:
         fc = contact_hops[0]["ts"] - start
     # else: first_contact_s is the post's time-to-first-contact for the current incident (it resets on reopen)
     c["contact_min"] = round(fc / 60, 1) if fc else None
@@ -108,7 +108,7 @@ def _current_incident(c: dict, feed_ts: float) -> dict:
     c["answering"] = bool(contact_hops) or (la is not None and la < 600)
     team = c.get("state") in _TEAM_STATES or any(h.get("step") in ("task", "approved", "assigned", "accepted", "on_way", "en_route") for h in j)
     c["team_on_way"] = team
-    c["needs_human"] = bool(c.get("needs_human")) and not team
+    c["needs_human"] = bool(c.get("needs_human"))   # the post's own flag (false once a team is tasked)
     return c
 
 
@@ -140,31 +140,18 @@ def _merge_live_feed(posts: dict, cases: list, now: float) -> None:
                       "team_on_way": c["team_on_way"],
                       "model_version": None, "lat": lat, "lng": lng, "simulated": c.get("channel") == "sim" or bool(c.get("simulated")), "live_feed": True})
     oc = [c for c in cases if c["post"] == site and c["open"]]
-    teams = [dict(t) for t in f.get("teams") or []]
-    # a team named in an open case's current-incident task/accept hop is busy, whatever an older team row says
-    import re
-    on_task = set()
-    for c in f.get("cases") or []:
-        ci = _current_incident(c, f.get("ts") or now)
-        if ci.get("state") in ("closed", "reached") or not ci["team_on_way"]:
-            continue
-        for h in ci["journey"]:
-            if h.get("step") in ("task", "accepted", "assigned", "approved"):
-                on_task.update(re.findall(r"[Tt]eam\s*(\w+)", f"{h.get('text') or ''} {h.get('by') or ''}"))
-    for t in teams:
-        if str(t.get("id")) in on_task and t.get("status") != "busy":
-            t["status"] = "busy"
+    teams = f.get("teams") or []   # as the post sends them
     age = 0.0 if link_on else round((now - (_LAST_UP["ts"] or now)) / 60, 1)
-    posts[site].update({"has_data": True, "live_feed": True, "connected": link_on, "link": "on" if link_on else "off", "last_sync_age_min": age,
-                        "p1_waiting_no_team": f.get("p1_waiting_no_team", (f.get("kpis") or {}).get("p1_waiting_no_team")), "located_total": len([c for c in cases if c["post"] == site]),
+    K = f.get("kpis") or {}
+    kp = lambda k, d: f.get(k, K.get(k, d))   # the post's own KPIs win: HQ shows the live post exactly as Sinzig sees itself
+    posts[site].update({"has_data": True, "live_feed": True, "simulated": False, "connected": link_on, "link": "on" if link_on else "off", "last_sync_age_min": age,
+                        "p1_waiting_no_team": kp("p1_waiting_no_team", sum(1 for c in oc if c["priority"] == 1 and not c.get("team_on_way"))),
+                        "located_total": kp("located", len([c for c in cases if c["post"] == site])),
                         "open_by_priority": {str(k): sum(1 for c in oc if c["priority"] == k) for k in (1, 2, 3)},
-                        "p1_open": sum(1 for c in oc if c["priority"] == 1), "needs_human": sum(1 for c in oc if c["needs_human"]),
+                        "p1_open": kp("p1_open", sum(1 for c in oc if c["priority"] == 1)), "needs_human": kp("needs_human", sum(1 for c in oc if c["needs_human"])),
                         "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
-                        "teams_free": sum(1 for t in teams if t.get("status") == "free"), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
-                        "events_per_min": f.get("events_per_min", 0)})
-    # needs_human / p1_waiting_no_team are derived from the same per-case state as the table (not the post's KPI copy)
-    posts[site]["p1_waiting_no_team"] = sum(1 for c in oc if c["priority"] == 1 and not c.get("team_on_way"))
-
+                        "teams_free": kp("teams_free", sum(1 for t in teams if t.get("status") == "free")), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
+                        "events_per_min": f.get("events_per_min", 0), "feed_ts": f.get("ts")})
 
 def _j(s, default):
     try:
@@ -227,7 +214,7 @@ def valley(table: str = TABLE, fresh: bool = False) -> dict:
                        "located_total": sum(1 for c in cases if c["post"] == site),
                        "teams_free": sum(1 for t in teams if t.get("status") == "free"), "teams_busy": sum(1 for t in teams if t.get("status") == "busy"),
                        "teams": [{"id": t.get("id"), "status": t.get("status"), **({"simulated": True} if t.get("simulated") else {})} for t in teams],
-                       "last_sync_ts": last_sync, "last_sync_age_min": round((now - last_sync) / 60, 1) if last_sync else None,
+                       "last_sync_ts": last_sync, "last_sync_age_min": int((now - last_sync) // 60) if last_sync else None,   # whole minutes, floored: the dashboard uses the same rule
                        "events_per_min": round((pr_["rows_10min"] if pr_ else 0) / 10, 1)}
     _merge_live_feed(posts, cases, now)
     out = {"ts": now, "query_ms": int((time.time() - t0) * 1000), "posts": posts, "cases": cases}

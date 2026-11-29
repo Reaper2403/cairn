@@ -178,7 +178,7 @@
       const why = p.type === 'preposition' ? (costLine(p) ? costLine(p) + ' · ' : '') + a.reason + ' · ' + a.expected_effect : p.type === 'risk_zone' ? a.rationale + ' ' + (a.sources || []).map((x) => '[' + x + ']').join('') : (a.reason || p.rationale || '');
       const act = plain(actText(p)), ids = p.type === 'reprioritise' ? (a.case_ids || []) : null;
       const actH = ids && ids.length ? esc(act).replace(/(\d+ cases?)/, '<span class="clink" data-post="' + esc(targetPost(p)) + '" data-ids="' + esc(ids.join(',')) + '">$1</span>') : esc(act);
-      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, rawType: p.type, act, actH, why: plain(why, fn), conf: p.confidence, decided: p.decided_ts, created: p.created_ts, post: targetPost(p),
+      return { id: p.id, status: p.status, type: TYPE[p.type] || p.type, rawType: p.type, act, actH, why: (p.live_changed ? 'Sinzig\u2019s numbers changed since this was proposed · re-checking · ' : '') + plain(why, fn), conf: p.confidence, decided: p.decided_ts, created: p.created_ts, post: targetPost(p),
         ids, relayText: p.relay ? p.relay.text : '', because: a.because || [] };
     });
     return { summary: plain(d.summary || '', fn), items };
@@ -225,7 +225,10 @@
     setH($('kchips'), kchips());
     // meta: one line
     const age = A.data_ts ? Math.round((Date.now() / 1000 - A.data_ts) / 60) : null;
-    setH($('herometa'), lv ? (A.ts ? (HQ.data.assessment_stale ? '<span class="kc amber">Stale after demo reset · re-assessing</span> ' : '') + 'Re-assessed <b>' + hm(A.ts) + '</b> · data ' + (age != null ? age + ' min old' : '–') + ' · ' + (A.sources_used || []).length + ' sources' +
+    const OOD = HQ.data.assessment_out_of_date || {}, OODL = { p1_open: 'life-threatening', teams_free: 'free teams', p1_waiting_no_team: 'P1 waiting for a team' };
+    const ood = Object.keys(OOD).length ? '<span class="kc amber" title="Sinzig\u2019s live numbers differ from the ones this assessment used">Out of date · Sinzig now ' +
+      Object.keys(OOD).map((k) => OOD[k].now + ' ' + (OODL[k] || k) + ' (was ' + OOD[k].assessed + ')').join(', ') + ' · re-assessing</span> ' : '';
+    setH($('herometa'), lv ? (A.ts ? (HQ.data.assessment_stale ? '<span class="kc amber">Stale after demo reset · re-assessing</span> ' : '') + ood + '<b>Data as of ' + hm(A.data_ts || A.ts) + '</b> · re-assessed <b>' + hm(A.ts) + '</b> · data ' + (age != null ? age + ' min old' : '–') + ' · ' + (A.sources_used || []).length + ' sources' +
       ((A.new_sources || []).length ? ' (' + A.new_sources.length + ' new)' : '') + ' · ' + (A.withdrawn || 0) + ' withdrawn' : 'Not assessed yet') : 'Simulated replay · start the HQ API for Neon’s real assessment');
     let bar = $('hqbarwrap'); setH(bar, lv ? hqBar() : '');
     setH($('hqmode'), lv ? '' : '<span class="simtag">simulated</span>');
@@ -413,13 +416,13 @@
     const rows = SIM.POSTS.map((p, i) => {
       const a = lv ? (HQ.data.audit.posts || []).find((x) => x.post === p.id) : null;
       const s = SIM_AUDIT[i], t = Math.floor(S.t / 40);
-      return lv ? { id: p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr'), ag: a ? a.agreement_pct : null, fl: a ? a.flagged : 0, co: a ? a.confirmed : 0, mv: a && a.model_version ? a.model_version.replace('.Q4_K_M.gguf', '').replace('cairn-coordinator-', '') : '—', live: true, n: a ? a.audited : 0 }
-        : { id: p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr'), ag: s[0] - (t + i) % 3, fl: s[1] + (t % 2), co: s[2], mv: i === 3 ? 'coord-4b-v2' : 'coord-4b-v1', live: false };
+      return lv ? { id: p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr'), ag: a ? a.agreement_pct : null, fl: a ? a.flagged : 0, co: a ? a.confirmed : 0, mv: a && a.model_label ? a.model_label : '—', live: true, n: a ? (a.sample_n != null ? a.sample_n : a.audited) : 0 }
+        : { id: p.name.replace('Bad Neuenahr-Ahrweiler', 'Bad Neuenahr'), ag: s[0] - (t + i) % 3, fl: s[1] + (t % 2), co: s[2], mv: 'simulated post · Coordinator (simulated)', live: false };
     });
     const topup = lv ? HQ.data.audit.next_topup_rows : rows.reduce((a, r) => a + r.co, 0);
     setH($('healthmode'), lv ? 'AI re-checks a sample of each post\'s decisions · last 2 h' : 'HQ review of post decisions · last 2 h · simulated');
     setH($('health'), '<table><colgroup><col style="width:38%"><col style="width:36%"><col style="width:26%"></colgroup><tr><th>Post</th><th title="Share of sampled decisions where the HQ AI agreed with the post’s AI">Agrees with HQ</th><th title="Mistakes confirmed by a human reviewer">Confirmed errors</th></tr>' +
-      rows.map((r) => '<tr' + (r.live ? ' class="live"' : '') + ' title="Post AI version ' + esc(r.mv) + '"><td>' + r.id + '</td><td>' + (r.ag == null ? '<span class="muted">not checked yet</span>' : '<i class="bar" style="width:' + Math.max(2, Math.round((r.ag - 50) * 0.6)) + 'px"></i>' + r.ag + '%') +
+      rows.map((r) => '<tr' + (r.live ? ' class="live"' : '') + ' title="Post AI version ' + esc(r.mv) + '"><td>' + r.id + '</td><td>' + (r.ag == null ? '<span class="muted">' + (r.n ? 'sample of ' + r.n + ' · too few to rate' : 'not checked yet') + '</span>' : '<i class="bar" style="width:' + Math.max(2, Math.round((r.ag - 50) * 0.6)) + 'px"></i>' + r.ag + '%') +
         '</td><td>' + r.co + '</td></tr>').join('') +
       '</table><p class="topup">' + topup + ' confirmed error' + (topup === 1 ? '' : 's') + ' → used to retrain the post AI' +
       (lv ? ' · <button class="btn" data-hq="review" type="button">' + (HQ.data.audit.pending_review || 0) + ' decisions to review</button> <button class="btn" data-hq="auditrun" type="button">Audit now</button>' : '') + '</p>');
@@ -431,7 +434,7 @@
     try { items = (await (await fetch(API + '/api/audit?status=pending', { cache: 'no-store' })).json()).items || []; } catch (e) { /* offline */ }
     rv.innerHTML = '<h3>Audit-and-teach · review queue <span class="muted">edge 4B decision vs Gemini re-decision on the same §7.1 input</span>' +
       '<button class="btn pri" data-hq="export" type="button">Export confirmed → Distil top-up</button><button class="btn" data-hq="closereview" type="button">Close</button></h3>' +
-      (items.length ? items.map((it) => '<div class="ritem"><div class="hd"><b>' + esc(it.post) + ' · case ' + esc(it.case_id) + '</b> · ' + hm(it.decision_ts) + ' · ' + esc(it.model_version || '') +
+      (items.length ? items.map((it) => '<div class="ritem"><div class="hd"><b>' + esc(it.post) + ' · case ' + esc(it.case_id) + '</b> · ' + hm(it.decision_ts) + ' · ' + esc(it.post === 'cc-5' ? 'CAIRN Coordinator 2B (distilled)' : 'simulated post · Coordinator (simulated)') +
         ' · event ' + esc((it.event || {}).type) + ' · case P' + esc(it.case_priority) + (it.simulated ? ' <span class="simtag">SIM</span>' : ' <span class="ltag">real</span>') + '</div>' +
         '<div><span class="muted">Edge model (post)</span><pre>' + esc(callsTxt(it.edge_calls)) + '</pre></div><div><span class="muted">Gemini (HQ)</span><pre>' + esc(callsTxt(it.neon_calls)) + '</pre></div>' +
         '<div class="fl">' + esc((it.flags || []).join(' · ')) + '</div><div class="act"><button class="btn" type="button" data-verdict="edge" data-id="' + it.id + '">Edge right</button>' +

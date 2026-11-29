@@ -241,17 +241,28 @@ def review(aid: str, verdict: str, corrected=None) -> dict:
     return {"ok": True, "id": aid, "verdict": verdict}
 
 
+MIN_SAMPLE = 10   # below this an agreement % is not shown (too few decisions to mean anything)
+
+
+def model_label(post: str) -> str:
+    """Display name of a post's AI: the simulated posts have no real model."""
+    if config.POSTS.get(post, {}).get("simulated", post != config.LIVE_SITE):
+        return "simulated post · Coordinator (simulated)"
+    return "CAIRN Coordinator 2B (distilled)"
+
+
 def health() -> dict:
     since = time.time() - 7200
     posts = []
     for p in config.POSTS:
         its = db.rows("SELECT agree, status, verdict, model_version, decision_ts FROM audit_item WHERE post=? AND created_ts > ? ORDER BY decision_ts", (p, since))
         if not its:
-            posts.append({"post": p, "agreement_pct": None, "audited": 0, "flagged": 0, "confirmed": 0, "model_version": None})
+            posts.append({"post": p, "agreement_pct": None, "audited": 0, "flagged": 0, "confirmed": 0, "model_version": None, "model_label": model_label(p), "sample_n": 0})
             continue
         # 'edge' or 'both' verdicts count as agreement after human review
         ok = sum(1 for i in its if i["agree"] or i["verdict"] in ("edge", "both"))
-        posts.append({"post": p, "agreement_pct": round(100 * ok / len(its)), "audited": len(its), "flagged": sum(1 for i in its if not i["agree"]),
+        posts.append({"post": p, "agreement_pct": round(100 * ok / len(its)) if len(its) >= MIN_SAMPLE else None, "sample_n": len(its),
+                      "model_label": model_label(p), "audited": len(its), "flagged": sum(1 for i in its if not i["agree"]),
                       "confirmed": sum(1 for i in its if i["verdict"] == "neon"), "model_version": its[-1]["model_version"]})
     n = db.one("SELECT count(*) n FROM audit_item WHERE verdict='neon' AND exported IS NULL")["n"]
     return {"posts": posts, "next_topup_rows": n, "pending_review": db.one("SELECT count(*) n FROM audit_item WHERE status='pending'")["n"]}
