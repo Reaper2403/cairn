@@ -53,5 +53,9 @@ class Scanner(ctx: Context, private val onAdvert: (Advert, String, Int) -> Unit)
             .onFailure { L.w("scan start", it) }
     }
 
+    /** Force a fresh scan (stop + start); used by the watchdog when results stop arriving. */
+    fun restart(foreground: Boolean) { stop(); start(foreground) }
+    val isRunning get() = running
+
     fun stop() { if (running) runCatching { bt?.bluetoothLeScanner?.stopScan(cb) }; running = false }
 }

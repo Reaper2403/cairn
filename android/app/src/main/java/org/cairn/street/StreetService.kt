@@ -34,6 +34,12 @@ class StreetService : Service() {
         node.notify = { t, b -> nm.notify((System.currentTimeMillis() % 100000).toInt(), Notification.Builder(this, CH_ALERT)
             .setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(t).setContentText(b).setContentIntent(open()).setAutoCancel(true).build()) }
         node.setMic = { on -> startFg(on) }
+        // Keep the CPU (and so BLE scan callbacks, beacon forwarding, WS) alive with the screen off during a shift.
+        wake = getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "cairn:shift").apply { setReferenceCounted(false) }
+        scope.launch { node.status.collect { st -> if (st.shiftStarted) { if (wake?.isHeld == false) { wake?.acquire(); L.i("wake lock on (shift)") } } else wake?.takeIf { it.isHeld }?.release() } }
+        // Watchdog: if the scanner stopped delivering results (OS throttled/stopped it), restart it.
+        scope.launch { while (isActive) { delay(20_000); node.scanWatchdog() } }
         scope.launch {
             while (isActive) {
                 delay(3000)
@@ -61,7 +67,8 @@ class StreetService : Service() {
         }
     }
 
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    private var wake: android.os.PowerManager.WakeLock? = null
+    override fun onDestroy() { wake?.takeIf { it.isHeld }?.release(); scope.cancel(); super.onDestroy() }
 
     companion object {
         const val ID = 1; const val CH_ONGOING = "ongoing"; const val CH_ALERT = "alerts"

@@ -106,9 +106,20 @@ class Node(private val ctx: Context) {
         scope.launch { hotspot.state.collect { h -> if (h.on) gatt.values.filter { it.state == "linked" }.forEach { sendJoin(it.id4) } } }
     }
 
-    fun setForeground(fg: Boolean) = scanner.start(fg)
+    // During a shift the scan stays LOW_LATENCY with screen off / app in background (the service holds a wake lock).
+    fun setForeground(fg: Boolean) = scanner.start(fg || status.value.shiftStarted)
 
-    fun startShift() { prefs.edit().putBoolean("shift", true).apply(); status.update { it.copy(shiftStarted = true) } }
+    private var lastScanRestartMs = 0L
+    fun scanWatchdog() {
+        val now = System.currentTimeMillis()
+        val quiet = now - scanner.lastResultMs > 30_000
+        if ((!scanner.isRunning || quiet) && now - lastScanRestartMs > 60_000) {   // Android allows ≤5 scan starts / 30 s
+            lastScanRestartMs = now
+            L.i("scan watchdog: running=${scanner.isRunning} quiet=${(now - scanner.lastResultMs) / 1000}s → restart")
+            scanner.restart(status.value.shiftStarted)
+        }
+    }
+    fun startShift() { prefs.edit().putBoolean("shift", true).apply(); status.update { it.copy(shiftStarted = true) }; scanner.start(true) }
     fun setCcHost(h0: String) { val h = h0.trim().ifBlank { DEFAULT_CC }; prefs.edit().putString("cc_host", h).commit(); status.update { it.copy(ccHost = h) }; cmd.start(h) }
     fun setTts(on: Boolean) { prefs.edit().putBoolean("tts_on", on).apply(); status.update { it.copy(ttsOn = on) } }
     fun setDots(on: Boolean) { prefs.edit().putBoolean("dots", on).apply(); status.update { it.copy(showSourceDots = on) } }
@@ -203,7 +214,24 @@ class Node(private val ctx: Context) {
                 val b = a.beacon; val id = b.id4
                 addresses[id] = address; lastAdvMs[id] = now
                 val t = trackers.getOrPut(id) { ProximityTracker() }; t.txPower1m = b.txPower1m; t.add(rssi, now)
-                val prev = store.get(id)
+                var prev = store.get(id)
+                if (prev?.closedByCmd != true) savedClosed[id]?.split(',')?.let { p ->
+                    closedCases.add(id)
+                    store.mutate(id) { it.copy(closedByCmd = true, closedSosCount = p[0].toIntOrNull() ?: 0, closedBeaconSeq = p[1].toIntOrNull() ?: 0,
+                        closedSosOn = p[2].toBoolean(), needsHuman = false) }
+                    prev = store.get(id)
+                }
+                if (prev?.closedByCmd == true) {
+                    val newSos = b.sosCount > prev.closedSosCount || (b.sosActive && !prev.closedSosOn) || b.seq < prev.closedBeaconSeq
+                    if (newSos) {
+                        L.i("$id new SOS after command closed the case (count ${prev.closedSosCount}→${b.sosCount}, seq ${prev.closedBeaconSeq}→${b.seq})")
+                        closedCases.remove(id); forgetClosed(id)
+                        store.mutate(id) { it.copy(closedByCmd = false).withEvent("Watch", "new SOS after close", "sensor") }
+                    } else {
+                        store.mutate(id) { it.copy(closedSosOn = it.closedSosOn && b.sosActive, closedBeaconSeq = b.seq) }
+                        store.get(id)?.let { c -> saveClosed(id, "${c.closedSosCount},${c.closedBeaconSeq},${c.closedSosOn}") }
+                    }
+                }
                 store.mutate(id) { it.copy(kind = WatchKind.V1, beacon = b, rssi = t.smoothedRssi, bars = t.bars(), band = t.band, trend = t.trend, lastSeenMs = now, lost = false) }
                 // beacon up: 1 per 5 s, or immediately on a significant change
                 val last = lastBeaconUp[id]
@@ -524,7 +552,8 @@ class Node(private val ctx: Context) {
                 val nowOrder = cases.mapNotNull { it.jsonObject["watch"]?.jsonPrimitive?.contentOrNull }
                 // a case the CC listed before and no longer lists is closed too
                 val gone = explicitlyClosed + (prevOrder - nowOrder.toSet())
-                closedCases.removeAll(nowOrder.toSet() - explicitlyClosed); closedCases.addAll(gone)
+                (nowOrder.toSet() - explicitlyClosed).forEach { w -> forgetClosed(w); if (closedCases.remove(w)) store.mutate(w) { it.copy(closedByCmd = false) } }
+                closedCases.addAll(gone)
                 gone.forEach { caseClosed(it, "case_view") }
                 cases.forEach { el ->
                     val o = el.jsonObject; val w = o["watch"]?.jsonPrimitive?.contentOrNull ?: return@forEach
@@ -576,8 +605,18 @@ class Node(private val ctx: Context) {
 
     // ---------------------------------------------------------------- case closed / task cancelled
     private val closedCases = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    /** Closed-by-command signatures survive app restarts (the CC drops closed cases from case_view). id4 → "sosCount,seq,sosOn" */
+    private val savedClosed = ConcurrentHashMap<String, String>().apply {
+        prefs.getStringSet("closed_by_cmd", emptySet())!!.forEach { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { put(it[0], it[1]) } }
+    }
+    private fun persistClosed() = prefs.edit().putStringSet("closed_by_cmd", savedClosed.map { "${it.key}=${it.value}" }.toSet()).apply()
+    private fun saveClosed(id4: String, sig: String) { savedClosed[id4] = sig; persistClosed() }
+    private fun forgetClosed(id4: String) { if (savedClosed.remove(id4) != null) persistClosed() }
     private fun caseClosed(id4: String, why: String) {
         L.i("case closed $id4 ($why): dismiss alert + task")
+        store.mutate(id4) { c -> c.copy(closedByCmd = true, closedSosCount = c.beacon?.sosCount ?: 0, closedSosOn = c.sosActive,
+            closedBeaconSeq = c.beacon?.seq ?: 0, needsHuman = false).withEvent("Command", "case closed", "coordinator") }
+        store.get(id4)?.let { saveClosed(id4, "${it.closedSosCount},${it.closedBeaconSeq},${it.closedSosOn}") }
         dismissAlertsFor(id4)
         status.update { st -> if (st.task?.watch == id4 || st.task?.caseId == id4) st.copy(task = null) else st }
     }
@@ -626,6 +665,7 @@ class Node(private val ctx: Context) {
     private val alerted = ConcurrentHashMap<String, Long>()
     private fun checkAlerts(id4: String, now: Long) {
         val c = store.get(id4) ?: return
+        if (c.closedByCmd && cmd.state.value.connected) return
         if (now < c.mutedUntilMs) return
         val stopped = (c.missedCheckins >= 2 && (c.stillS ?: 0) > 120)
         if (stopped && alerted.putIfAbsent("stopped|$id4", now) == null) {
@@ -783,6 +823,13 @@ class Node(private val ctx: Context) {
             val line = Activation.command(key, Activation.ACTIVATE, 1, activator.nonce(), nowS())
             oneShot(id4, addr, line)
         }
+    }
+
+    /** Rescuer asks command to reopen a case it closed (SOS still on). */
+    fun reopen(id4: String) {
+        closedCases.remove(id4); forgetClosed(id4)
+        store.mutate(id4) { it.copy(closedByCmd = false).withEvent("You", "asked command to reopen", "rule") }
+        cmd.send("watch_event", buildJsonObject { put("watch", id4); put("line", "EVT,reopen_request"); put("name", "reopen_request"); putJsonArray("args") {} })
     }
 
     fun disarm(id4: String) {

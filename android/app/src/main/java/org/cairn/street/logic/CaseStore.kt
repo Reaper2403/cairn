@@ -21,6 +21,11 @@ data class Case(
     val trend: Int = 0,
     val lastSeenMs: Long = 0,
     val lost: Boolean = false,
+    /** CC closed this case while linked; cleared by a NEW SOS (off→on, higher sos count, watch reboot) or the CC reopening it. */
+    val closedByCmd: Boolean = false,
+    val closedSosCount: Int = 0,
+    val closedSosOn: Boolean = false,
+    val closedBeaconSeq: Int = 0,
     val snapshot: Snapshot? = null,
     val gattLinked: Boolean = false,
     val gattState: String = "idle",              // idle|connecting|linked|failed

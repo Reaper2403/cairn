@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -156,9 +157,9 @@ fun NearMeScreen(node: Node, nav: NavController) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val ranked = remember(cases, now) { node.store.ranked(now) }
-    val needYou = ranked.filter { needsYou(it) }
-    val auto = ranked.filter { !needsYou(it) }
     val fresh = node.store.coordinatorFresh(now)
+    val needYou = ranked.filter { needsYou(it, !fresh) }
+    val auto = ranked.filter { !needsYou(it, !fresh) }.sortedBy { closedHere(it, !fresh) }
     LaunchedEffect(cmd.connected) { if (cmd.connected && cmd.syncedAt > 0) { node.toast("Synced ${cmd.syncedN}"); delay(3000); node.toast(null) } }
     Screen("Near me", "${st.heard} watches heard" + if (!fresh) " · local ranking" else "", cmd, hs,
         onTitleLong = { nav.navigate("settings") },
@@ -199,7 +200,7 @@ fun NearMeScreen(node: Node, nav: NavController) {
                 Box(Modifier.animateItem()) {
                     VictimCard(c, st.showSourceDots, !fresh, now,
                         onTap = { nav.navigate(if (c.linked(now) || c.kind == WatchKind.REPORT || c.kind == WatchKind.DORMANT) "victim/${c.id4}" else "link/${c.id4}") },
-                        onBand = { nav.navigate("finder/${c.id4}") }, onLong = { menuFor = c.id4 })
+                        onBand = { nav.navigate("finder/${c.id4}") }, onLong = { menuFor = c.id4 }, onReopen = { node.reopen(c.id4) })
                 }
             }
             if (filter == null && !showAuto && auto.size > 4) item {
@@ -228,7 +229,9 @@ fun NearMeScreen(node: Node, nav: NavController) {
     }
 }
 
-fun needsYou(c: Case) = c.needsHuman || c.missedCheckins >= 2
+/** With the CC linked, its case_view is the truth: a case it closed doesn't need you (until a new SOS). Offline: local rules. */
+fun closedHere(c: Case, local: Boolean) = c.closedByCmd && !local
+fun needsYou(c: Case, local: Boolean = false) = !closedHere(c, local) && (c.needsHuman || c.missedCheckins >= 2)
 
 @Composable
 private fun SplitTile(text: String, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) =
@@ -239,9 +242,10 @@ private fun SplitTile(text: String, color: Color, selected: Boolean, modifier: M
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VictimCard(c: Case, dots: Boolean, local: Boolean, now: Long, onTap: () -> Unit, onBand: () -> Unit, onLong: () -> Unit) {
-    val ny = needsYou(c)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.surface)
+fun VictimCard(c: Case, dots: Boolean, local: Boolean, now: Long, onTap: () -> Unit, onBand: () -> Unit, onLong: () -> Unit, onReopen: () -> Unit = {}) {
+    val ny = needsYou(c, local)
+    val closed = closedHere(c, local)
+    Row(Modifier.fillMaxWidth().alpha(if (closed) 0.6f else 1f).clip(RoundedCornerShape(16.dp)).background(C.surface)
         .let { if (ny) it.border(2.dp, C.p1, RoundedCornerShape(16.dp)) else it }
         .combinedClickable(onClick = onTap, onLongClick = onLong).height(IntrinsicSize.Min)) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(C.prio(c.priority)))
@@ -253,6 +257,7 @@ fun VictimCard(c: Case, dots: Boolean, local: Boolean, now: Long, onTap: () -> U
                 Spacer(Modifier.weight(1f))
                 when {
                     ny -> Chip("NEEDS YOU", C.p1, Color.Black)
+                    closed -> Chip("CLOSED BY COMMAND", C.surfaceHi, C.dim)
                     c.kind == WatchKind.DORMANT -> Chip("DORMANT", C.surfaceHi, C.p2)
                     c.kind == WatchKind.LEGACY -> Chip("LEGACY", C.surfaceHi, C.dim)
                     c.kind == WatchKind.REPORT -> Chip("REPORT", C.surfaceHi, C.dim)
@@ -271,6 +276,10 @@ fun VictimCard(c: Case, dots: Boolean, local: Boolean, now: Long, onTap: () -> U
                 SourceDot(if (c.reasonSource == "coordinator") "coordinator" else "rule", dots)
                 Text((if (local && c.reasonSource == "rule" && !c.reason.startsWith("[local]")) "[local] " else "") + c.reason,
                     color = if (c.reasonSource == "coordinator") C.coordText else C.dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (closed) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (c.sosActive) "Closed by command · SOS still on" else "Closed by command", color = C.dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (c.sosActive) androidx.compose.material3.TextButton(onClick = onReopen) { Text("Reopen?", color = C.p2, fontWeight = FontWeight.Bold) }
             }
             if (c.checkinFlag) Text("check-in due", color = C.p2, fontSize = 13.sp)
             if (c.fromReport) Text("NEW · from your report", color = C.interpText, fontSize = 12.sp)
