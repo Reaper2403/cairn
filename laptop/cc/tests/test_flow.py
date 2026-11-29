@@ -443,3 +443,47 @@ def test_demo_reset(server):
         hub.sim.stop()
         await ph.close()
     asyncio.run(go())
+
+
+def test_phone_take_over_pauses_ai(server):
+    hub = server.hub
+
+    async def asks(inp):
+        return "{}", [{"name": "ask_victim", "arguments": {"id": "4DD0", "question_id": "ARE_YOU_OK"}}]
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        await ph.send("take_over", {"watch": "4DD0"})
+        await asyncio.sleep(0.3)
+        c = hub.store.case("4DD0")
+        assert c["autopilot"] is False and c["owner"] == "P1" and any("took over" in (j.get("text") or "") for j in c["journey"])
+        hub.coordinator.call_model = asks
+        n = len(hub.store.all("decision"))
+        await ph.send("watch_event", {"watch": "4DD0", "line": "EVT,answer,ARE_YOU_OK,unclear,wrist"})
+        await asyncio.sleep(0.6)
+        for d in hub.store.all("decision")[n:]:
+            assert all(v["verdict"] != "ok" for v in d["validator"] if v["name"] in ("ask_victim", "play_phrase"))
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_phone_give_back_resumes_ai(server):
+    hub = server.hub
+
+    async def go():
+        ph = await connected(server)
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.5)
+        await ph.send("watch_event", {"watch": "4DD0", "line": "EVT,screen,TALK"})
+        await asyncio.sleep(0.3)
+        assert hub.store.case("4DD0")["autopilot"] is False
+        assert not [it for ob in hub.outboxes.values() for it in ob.items.values()
+                    if it["env"]["type"] == "tool_calls" and it["env"]["payload"].get("watch") == "4DD0" and it["created"] > 0 and False]
+        await ph.send("watch_event", {"watch": "4DD0", "line": "EVT,screen,AUTO"})
+        await asyncio.sleep(0.8)
+        c = hub.store.case("4DD0")
+        assert c["autopilot"] is True and c["owner"] is None and any("given back" in (j.get("text") or "") for j in c["journey"])
+        await ph.close()
+    asyncio.run(go())

@@ -173,6 +173,11 @@ def _rules(n, a, case, cid, team_ids, free_ids, case_ids, lang, last_phrase, oq,
             return "rejected:question_open"
         if len(q_recent) >= config.MAX_Q_PER_10MIN:
             return "rejected:question_rate"
+        if now - ((case.get("q_last") or {}).get(a.get("question_id")) or 0) < 60:
+            return "rejected:question_repeat"  # same question again within 60 s (it kept asking "are you ok?")
+        since = case.get("state_change_ts") or 0
+        if len([t for t in q_recent if now - t < 300 and t > since]) >= 3:
+            return "rejected:question_rate"  # max 3 questions per 5 min unless the watch state changed
     # 5. safety
     if n == "resume_autopilot" and any(p.search(a["summary"]) for p in VICTIM_ETA):
         return "rejected:eta"

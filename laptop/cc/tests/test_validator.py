@@ -133,3 +133,13 @@ def test_team_fit_and_not_responding():
     assert [x["verdict"] for x in validate([br("2")], case(channel="sim"), teams, {"4DD0"})] == ["rejected:real_team_for_exercise"]
     answered = case(last_answer_ts=time.time() - 60)
     assert [x["verdict"] for x in validate([br("2", "4DD0 not responding, no answers")], answered, teams, {"4DD0"})] == ["rejected:unsupported_fact"]
+
+
+def test_question_cooldown():
+    now = time.time()
+    c = case(q_last={"ARE_YOU_OK": now - 30})
+    assert [x["verdict"] for x in validate([call("ask_victim", id="4DD0", question_id="ARE_YOU_OK")], c, TEAMS, {"4DD0"}, now)] == ["rejected:question_repeat"]
+    c = case(q_times=[now - 200, now - 150, now - 100])
+    assert [x["verdict"] for x in validate([call("ask_victim", id="4DD0", question_id="CAN_YOU_MOVE")], c, TEAMS, {"4DD0"}, now)] == ["rejected:question_rate"]
+    c = case(q_times=[now - 200, now - 150, now - 100], state_change_ts=now - 90)
+    assert [x["verdict"] for x in validate([call("ask_victim", id="4DD0", question_id="CAN_YOU_MOVE")], c, TEAMS, {"4DD0"}, now)] == ["ok"]

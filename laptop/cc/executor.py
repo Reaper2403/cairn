@@ -71,6 +71,7 @@ def apply_call(hub, case: dict, call: dict, autonomy: str, now: float):
         add_history(case, f"play {a['phrase_id']}", now)
     elif n == "ask_victim":
         case["open_question"] = {"qid": a["question_id"], "sent_ts": int(now)}
+        case.setdefault("q_last", {})[a["question_id"]] = int(now)
         case["q_times"] = [t for t in case.get("q_times", []) if now - t < 600] + [now]
         case["questions_10min"] = len(case["q_times"])
         case["q_since_checkin"] = True

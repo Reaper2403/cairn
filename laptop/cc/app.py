@@ -311,6 +311,8 @@ class Hub:
             c["sos_since_ts"] = now
             executor.add_history(c, "sos")
         changed = [k for k in WATCHED if after.get(k) != before.get(k)]
+        if changed:
+            c["state_change_ts"] = now  # re-opens the 3-questions-per-5-min budget
         self.store.save_case(c)
         if changed and c.get("state") != "closed":
             self.coordinator.enqueue(c["case_id"], {"type": "snapshot_change", "detail": {
@@ -404,8 +406,13 @@ class Hub:
                 self.reopen(c, f"rescuer {node or ''} asked to reopen".replace("  ", " "))
                 event = {"type": "sos", "detail": {"reopened_by": "rescuer"}}
         elif name == "screen" and args[:1] == ["TALK"]:
-            c["owner"], c["autopilot"], c["quiet_until_ts"] = node or "rescuer", False, int(now + 60)
-            executor.add_history(c, f"rescuer {node} talking")
+            self._rescuer_take_over(c, node)
+        elif name == "give_back" or (name == "screen" and args[:1] == ["AUTO"]):
+            if not c.get("autopilot", True):
+                executor.journey(c, "decision", f"rescuer {node}", "given back to AI")
+                self.store.save_case(c)
+                self.release(c["case_id"])
+                c = self.store.case(cid)
         self.store.save_case(c)
         if event:
             self.coordinator.enqueue(cid, event)
@@ -451,6 +458,37 @@ class Hub:
             return
         t.append({"ts": int(time.time()), "node": node, "speaker": speaker, "text": text[:1000]})
         del t[:-100]
+
+    def _rescuer_take_over(self, c: dict, node):
+        if c.get("owner") == (node or "rescuer") and not c.get("autopilot", True):
+            return
+        c["owner"], c["autopilot"], c["quiet_until_ts"], c["taken_ts"] = node or "rescuer", False, int(time.time() + 60), int(time.time())
+        c["open_question"], c["next_checkin_ts"] = None, None
+        for n, ob in self.outboxes.items():  # AI calls queued before the take-over must not reach the victim late
+            for k in [k for k, it in ob.items.items() if it["env"]["type"] == "tool_calls" and it["env"]["payload"].get("watch") == c["case_id"]]:
+                del ob.items[k]
+        executor.add_history(c, f"rescuer {node} talking")
+        executor.journey(c, "decision", f"rescuer {node}", f"rescuer {node} took over")
+        self.note(f"{c['case_id']}: rescuer {node} took over (AI paused)")
+        self.dash_dirty()
+
+    def up_take_over(self, node, p):
+        c = self.store.case(p.get("watch") or p.get("case_id") or "")
+        if c:
+            self._rescuer_take_over(c, node)
+            self.store.save_case(c)
+
+    def up_release(self, node, p):
+        c = self.store.case(p.get("watch") or p.get("case_id") or "")
+        if c and not c.get("autopilot", True):
+            executor.journey(c, "decision", f"rescuer {node}", "given back to AI")
+            self.release(c["case_id"])
+
+    def up_op(self, node, p):  # phone sends {"op": "take_over"|"release", "watch": ...}
+        if p.get("op") == "take_over":
+            self.up_take_over(node, p)
+        elif p.get("op") == "release":
+            self.up_release(node, p)
 
     def up_clip(self, node, p):
         c = self.store.case(p.get("watch") or "")
@@ -532,7 +570,7 @@ class Hub:
     def release(self, cid: str):
         c = self.store.case(cid)
         if c:
-            c["owner"] = None
+            c["owner"], c["quiet_until_ts"] = None, 0  # the take-over quiet window must not block the AI resuming
             executor.add_history(c, "released")
             self.store.save_case(c)
             self.coordinator.enqueue(cid, {"type": "released", "detail": {}})
