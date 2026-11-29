@@ -59,6 +59,8 @@ class Hub:
         self.notes: list[str] = []
         self.coordinator = Coordinator(self)
         self.coordinator.use_model = use_model
+        kv = self.store.kv_get("auto_dispatch", None)  # Setup toggle (persisted) wins over the env default
+        self.auto_dispatch = bool(kv) if kv is not None else config.AUTO_DISPATCH
         self.caseview_state: dict[str, dict] = {}
         self.sim = None
         self.globalsvc = None
@@ -644,7 +646,8 @@ class Hub:
         coord = {"decisions_10min": len(recent), "model_10min": sum(1 for x in recent if x.get("source") == "model"),
                  "latency_ms": int(sorted(lat)[len(lat) // 2]) if lat else None,
                  "decisions": len(alld), "rejections": sum(1 for x in alld for v in x.get("validator") or [] if str(v.get("verdict", "")).startswith("rejected")),
-                 "human_approvals": sum(1 for a in self.store.all("approval") if a["status"] == "approved")}
+                 "human_approvals": sum(1 for a in self.store.all("approval") if a["status"] == "approved"),
+                 "auto_dispatched": sum(1 for t in self.store.all("task") if t.get("auto"))}
         return {"t": "state", "now": int(time.time()), "cases": out_cases, "coord": coord,
                 "approvals": [{**a, **self._why(a)} for a in self.store.all("approval") if a["status"] == "pending"],
                 "alerts": [a for a in self.store.all("alert") if not a.get("acked")],
@@ -654,7 +657,7 @@ class Hub:
                                                      "enabled": self.coordinator.use_model, "thinking": {k: int(time.time() - v) for k, v in self.coordinator.thinking.items()},
                                                      "display": model_display(self.coordinator.model_version, self.coordinator.model_ok and self.coordinator.use_model), "prompt": self.coordinator.prompt_source},
                 "global": g.status() if g else {}, "sim": {"running": bool(self.sim and self.sim.running), "scenario": self.sim.scenario_name if self.sim else None},
-                "judges": self.store.all("judge"),
+                "judges": self.store.all("judge"), "auto_dispatch": self.auto_dispatch,
                 "updates": [u for u in self.store.all("official_update") if u["status"] == "pending"],
                 "hq_queue": max(0, int(self.store.kv_get("chdb_version", 0)) - int(self.store.kv_get("last_synced_version", 0))),
                 "post": {"site": config.SITE, "name": config.POST_NAME},
@@ -701,6 +704,18 @@ class Hub:
             executor.decide_approval(self, op["approval_id"], True)
         elif o == "decline":
             executor.decide_approval(self, op["approval_id"], False)
+        elif o == "auto_dispatch":
+            self.auto_dispatch = bool(op.get("on"))
+            self.store.kv_set("auto_dispatch", self.auto_dispatch)
+            self.note(f"auto-dispatch (A1) {'on' if self.auto_dispatch else 'off'}")
+        elif o == "cancel_task":  # operator recalls an auto-dispatched team; no auto-dispatch for this case for 10 min
+            c = self.store.case(op["case_id"])
+            if c and c.get("has_task"):
+                self._release_team(c, "cancelled by operator")
+                c["no_auto_until"] = int(time.time()) + 600
+                executor.add_history(c, "you cancelled the AI's dispatch")
+                self.store.save_case(c)
+                self.coordinator.enqueue(c["case_id"], {"type": "approval", "detail": {"tool": "brief_team", "status": "declined"}})
         elif o == "send_team":  # manual dispatch by the operator (a human decided: no approval card)
             c, t = self.store.case(op["case_id"]), self.store.get("team", str(op.get("team")))
             if c and t and t.get("status") == "free" and not c.get("has_task"):

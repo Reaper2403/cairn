@@ -103,6 +103,20 @@ def execute(hub, decision: dict, case: dict, verdicts: list[dict], now: float | 
             executed.append({"index": i, "name": v["call"]["name"], "status": "skipped"})
             continue
         call = v["call"]
+        if v["autonomy"] == "A2" and call["name"] == "brief_team" and auto_dispatch_ok(hub, case, now):
+            # auto-dispatch (A1, COMMAND §8): P1, validator passed (free team, real/sim fit, facts grounded), no other pending brief
+            v["autonomy"] = "A1"
+            for dv in decision.get("validator") or []:
+                if dv["name"] == "brief_team":
+                    dv["autonomy"] = "A1"
+            a = call["arguments"]
+            task = create_task(hub, case, str(a["team"]), a["text"], a.get("priority") or 1,
+                               by="local AI (auto)" + (" · rules" if decision.get("source") == "rule" else ""))
+            task["auto"] = True
+            hub.store.put("task", task)
+            hub.store.save_case(case)
+            executed.append({"index": i, "name": call["name"], "status": "auto_dispatched", "task_id": task["task_id"]})
+            continue
         if v["autonomy"] == "A2":
             dup = next((x for x in hub.store.all("approval") if x["status"] == "pending" and x["case_id"] == case["case_id"]
                         and x["call"]["name"] == call["name"]
@@ -193,12 +207,21 @@ def decide_approval(hub, approval_id: str, approved: bool, by: str = "operator",
     return ap
 
 
-def create_task(hub, case: dict, team_id: str, brief: str, priority: int):
+def auto_dispatch_ok(hub, case: dict, now: float) -> bool:
+    if not hub.auto_dispatch or case.get("priority") != 1 or case.get("has_task"):
+        return False
+    if (case.get("no_auto_until") or 0) > now:  # the operator cancelled an auto-dispatch for this case
+        return False
+    return not any(x["status"] == "pending" and x["case_id"] == case["case_id"] and x["call"]["name"] == "brief_team"
+                   for x in hub.store.all("approval"))
+
+
+def create_task(hub, case: dict, team_id: str, brief: str, priority: int, by: str = "operator"):
     team = hub.store.get("team", team_id)
     task = {"task_id": new_id("t-"), "team_id": team_id, "case_id": case["case_id"], "brief": brief, "priority": priority,
-            "status": "approved", "ts": int(time.time())}
+            "status": "approved", "ts": int(time.time()), "by": by}
     hub.store.put("task", task)
-    journey(case, "task", "operator", f"Team {team_id} tasked")
+    journey(case, "task", by, f"Team {team_id} tasked" + (" · dispatched by local AI (auto)" if by != "operator" else ""))
     case["has_task"] = task["task_id"]
     case["state"] = "assigned"
     case["owner"] = case.get("owner") or f"team {team_id}"

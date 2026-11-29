@@ -315,3 +315,49 @@ def test_close_with_latched_sos_stays_closed(server):
         assert server.hub.store.case("4DD0")["state"] == "closed"
         await ph.close()
     asyncio.run(go())
+
+
+def test_auto_dispatch_p1_and_cancel(server):
+    """Auto-dispatch (A1): a checker-passed brief for a P1 case runs at once; operator Cancel recalls it and blocks re-auto."""
+    hub = server.hub
+    hub.auto_dispatch = True
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def brief(inp):
+        return "{}", [{"name": "update_case", "arguments": {"id": "4DD0", "priority": 1, "reason": "SOS, not yet contacted"}},
+                      {"name": "brief_team", "arguments": {"id": "4DD0", "team": "2", "text": "4DD0: SOS active, go check", "priority": 1}}]
+
+    async def go():
+        ph = await connected(server)
+        hub.coordinator.call_model = brief
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        t = await ph.wait_for(lambda x: x["type"] == "task")
+        assert t["payload"]["team"] == "2"
+        c = hub.store.case("4DD0")
+        assert c["priority"] == 1 and c["has_task"]
+        assert not [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "4DD0"]
+        assert any("dispatched by local AI" in (j.get("text") or "") for j in c["journey"])
+        server.call(hub.dash_op, {"op": "cancel_task", "case_id": "4DD0"})
+        await ph.wait_for(lambda x: x["type"] == "task_cancel")
+        assert hub.store.get("team", "2")["status"] == "free" and hub.store.case("4DD0")["no_auto_until"] > time.time()
+        await ph.close()
+    asyncio.run(go())
+
+
+def test_auto_dispatch_off_or_not_p1_needs_ok(server):
+    hub = server.hub
+    hub.store.put("team", {"team_id": "2", "node": "P1", "status": "free", "task_id": None, "simulated": False})
+
+    async def brief(inp):
+        return "{}", [{"name": "brief_team", "arguments": {"id": "4DD0", "team": "2", "text": "4DD0: SOS active", "priority": 1}}]
+
+    async def go():
+        ph = await connected(server)
+        hub.coordinator.call_model = brief
+        hub.auto_dispatch = False
+        await ph.send("snapshot", {"watch": "4DD0", "snapshot": snap(sos=True)})
+        await asyncio.sleep(0.8)
+        assert [a for a in hub.store.all("approval") if a["status"] == "pending" and a["case_id"] == "4DD0"]
+        assert not hub.store.case("4DD0").get("has_task")
+        await ph.close()
+    asyncio.run(go())

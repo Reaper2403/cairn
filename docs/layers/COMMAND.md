@@ -235,6 +235,8 @@ Snapshot `cairn.watch.v1`, the beacon fields, events and IDs are defined in WATC
 
 **Approvals expire after 10 min** (→ `expired`; re-plan).
 
+**Auto-dispatch option (A1 for `brief_team`, user-approved 2026-11-29).** Setting "Auto-dispatch (A1)" (Setup toggle, persisted in kv `auto_dispatch`; env default `CAIRN_AUTO_DISPATCH=1`). When on, a `brief_team` that passed the validator runs immediately at A1 (task created and sent to the team's phone, operator told) only if **all** hold: case is P1; the case has no task; no other pending `brief_team` approval for the case; the operator has not cancelled an auto-dispatch for this case in the last 10 min. The validator gates still apply (team free; real team for a real victim / simulated team for an exercise case; brief states only reported facts; no ETA). Anything else stays A2. The dashboard shows "AI dispatched Team N to <case> · auto (A1)" with **Cancel** for 60 s; Cancel recalls the task (`task_cancel` to the phone), frees the team and re-plans (proposals then need the operator's OK). Journey hop: "dispatched by local AI (auto)". Default for the demo: on.
+
 ### 8.1 Routing, outbox and case lifecycle (normative)
 - **Where executed calls go:**
   - A0/A1 victim-directed calls for `channel:watch` cases → **one** `tool_calls` message (PHONE §5) to `case.node`, with all of that decision's executable calls in order.
@@ -474,6 +476,7 @@ Test sets are owned by the distillation work (`distil/coordinator/`, `distil/int
 - **Decisions:** C-D1…C-D6 approved (§2).
 
 ## 20. Change log
+- 2026-11-29: auto-dispatch A1 option for P1 with checker pass (§8), user-approved 2026-11-29; default on for the demo, operator can cancel. Also: `task_cancel` down message (case closed/reopened/cancelled), reopen on a new SOS/fall, team-fit and fact-grounding checks for `brief_team`.
 - 2026-11-28: **HQ relay loop, user-approved 2026-11-28** (G8): §14.7 poller of HQ `/api/hq_outbox` with From HQ cards; §14.6 feed gains `post`, `hq_requests`, case `label`/`simulated`/`journey`, kpis `teams_free`/`needs_human`/`p1_waiting_no_team`; `SITE` = `cc-5`.
 - 2026-11-28: added §14.6 `GET /api/hq_feed` (user-requested addition, read-only, no change to existing interfaces) for the HQ global view's live post.
 - 2026-11-28: **FROZEN.** C-D1…C-D6 approved by the user.
